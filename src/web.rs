@@ -44,7 +44,9 @@ fn is_same_origin(headers: &HeaderMap) -> bool {
 /// Pages opened on another host name under the canonical host's parent domain (the old teams.galsever.com) move to
 /// CANONICAL_HOST; API and MCP calls are answered on any name.
 pub async fn canonical_host(State(app): State<App>, req: Request, next: Next) -> Response {
-    if let Some(target) = app.config.canonical_host.as_deref().and_then(|canonical| redirect(canonical, &req)) {
+    if let Some(target) =
+        app.config.canonical_host.as_deref().filter(|h| !h.is_empty()).and_then(|canonical| redirect(canonical, &req))
+    {
         return Redirect::permanent(&target).into_response();
     }
     next.run(req).await

@@ -20,7 +20,7 @@ pub struct Config {
     #[arg(long, env = "SECURE_COOKIES", default_value = "1", value_parser = BoolishValueParser::new(), action = ArgAction::Set)]
     pub secure_cookies: bool,
 
-    /// The public host name; page requests on another name under the same parent domain are redirected to it.
+    /// The public host name; empty is none. Page requests on another name under the same parent domain are redirected to it.
     #[arg(long, env = "CANONICAL_HOST")]
     pub canonical_host: Option<String>,
 
@@ -39,7 +39,7 @@ pub struct Config {
     #[arg(long, env = "OIDC_CLIENT_ID")]
     pub oidc_client_id: Option<String>,
 
-    /// Absent for a public client (PKCE only).
+    /// Absent or empty for a public client (PKCE only).
     #[arg(long, env = "OIDC_CLIENT_SECRET", hide_env_values = true)]
     pub oidc_client_secret: Option<String>,
 

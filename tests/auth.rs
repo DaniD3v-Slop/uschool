@@ -60,6 +60,10 @@ async fn idp() -> Idp {
 }
 
 fn app(idp: &Idp) -> Server {
+    app_with_secret(idp, "s3cret")
+}
+
+fn app_with_secret(idp: &Idp, secret: &str) -> Server {
     let issuer = idp.mock.uri();
     server(&[
         "--app-auth",
@@ -69,7 +73,7 @@ fn app(idp: &Idp) -> Server {
         "--oidc-client-id",
         "school",
         "--oidc-client-secret",
-        "s3cret",
+        secret,
         "--public-url",
         "https://school.example",
     ])
@@ -255,4 +259,16 @@ async fn unfinished_logins_never_block_a_new_one() {
         assert_eq!(s.get("/api/auth/login").await.status(), 303);
     }
     login(&s, &idp, "alice").await;
+}
+
+/// `OIDC_CLIENT_SECRET=` in a compose file means a public client, not an empty password.
+#[tokio::test]
+async fn an_empty_secret_is_a_public_client() {
+    let idp = idp().await;
+    let s = app_with_secret(&idp, "");
+    login(&s, &idp, "alice").await;
+
+    let token = idp.mock.received_requests().await.unwrap().into_iter().find(|r| r.url.path() == "/token").unwrap();
+    assert!(!token.headers.contains_key("authorization"));
+    assert!(String::from_utf8_lossy(&token.body).contains("client_id=school"));
 }

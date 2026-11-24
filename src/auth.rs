@@ -84,7 +84,7 @@ impl Auth {
                 Mode::Oidc(Box::new(Oidc {
                     issuer: IssuerUrl::new(issuer.clone())?,
                     client_id: ClientId::new(client_id.clone()),
-                    secret: config.oidc_client_secret.clone().map(ClientSecret::new),
+                    secret: config.oidc_client_secret.clone().filter(|s| !s.is_empty()).map(ClientSecret::new),
                     redirect: RedirectUrl::from_url(public.join("/api/auth/callback")?),
                     http: reqwest::Client::builder()
                         .redirect(reqwest::redirect::Policy::none())
