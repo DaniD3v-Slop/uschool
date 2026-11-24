@@ -18,9 +18,9 @@ AI-written (fullslop mode).
   (2026-11-24).
 - Better app login and multi-user support (2026-11-24).
 - A clean compose file that other users can mostly copy (2026-11-24).
-- Drafts of the MCP and the RAG (unified search) design for the user to review; then research, plan and start the RAG
-  (2026-11-24).
+- Design the API, the MCP and the RAG with the user, then build them (2026-11-24, 2026-11-25).
 - Teams assignments: upload files and turn in again, also after the work was turned in or returned (2026-11-25).
+- Teams people search to open new chats; people can be renamed and hidden (2026-11-25).
 
 ## Decisions (from the user)
 
@@ -49,8 +49,64 @@ AI-written (fullslop mode).
     when the service says their content changed, through its change feed or content hash (2026-11-25).
   - Indexing must not turn into stale serving: what the user opens is always fetched fresh.
   - File text extraction runs in a container or a light sandbox.
+  - Identical documents (books, class files) are stored and embedded once by content hash and shared; a user reaches
+    one only through a link row their own sync created (2026-11-25).
+  - The file size limit is configurable (`RAG_FILE_LIMIT`) (2026-11-25).
+  - The embedding model is picked by an eval over the user's whole data, not a small sample (2026-11-25).
+  - Store: sqlite-vec or Postgres with pgvector, decided by measuring both on the whole data (2026-11-25).
+
+- HTTP API v1 (2026-11-25):
+  - Versioned under `/api/v1`; the OIDC routes stay unversioned at `/auth/{login,callback,logout}`, because the
+    callback URL is registered at the IdP.
+  - Named by feature where several services merge, else under the service: `/api/v1/microsoft/...`,
+    `/api/v1/untis/...`, `/api/v1/moodle/...`; books stay at `/api/v1/books`.
+  - Merged: `/api/v1/tasks` (Teams and Moodle assignments in one shape), `/api/v1/courses` (one mixed list of
+    Teams class teams and Moodle courses, renamed, hidden and reordered together; each opens its own backend's
+    page), one file route `/api/v1/files/{ref}` for every source, `/api/v1/search`.
+  - Grades stay as they are: Moodle's Grades tab and the points on a Teams assignment.
+  - Routes and shapes change freely together with the website; no aliases for old routes.
+  - The server publishes an OpenAPI document; the website's types are generated from it.
+  - A client forces a fresh fetch with the request header `Cache-Control: no-cache`.
+  - Details, agreed as proposed:
+    - OpenAPI from utoipa with utoipa-axum, served at `/api/v1/openapi.json`; openapi-typescript writes the website's
+      types, and a check fails when they are stale. The website keeps its own fetch wrapper.
+    - One login API: `GET /api/v1/me` (user and connections), `PUT`/`DELETE /api/v1/connections/{service}`,
+      Microsoft's device login at `/api/v1/connections/microsoft/device`.
+    - Errors `{error, detail, service?}` with `bad_request`, `login_required`, `not_found`, `not_connected` (409),
+      `upstream` (502); lists `{items, cursor?}`; resources nested under their real parent.
+    - Ids are opaque strings that carry their source (`teams:{class}:{id}`, `moodle:{course}:{cmid}`); file refs too.
+    - A task: `{id, source, title, course {id, name}, due?, closes?, state (open, submitted, returned, graded),
+      points?, maxPoints?}`; its detail adds instructions, material, own work `{files, text?, canEdit, canTurnIn,
+      canUndo}` and feedback. Moodle's draft upload, save and submit hide behind the same calls as Teams.
+    - People: `GET /api/v1/microsoft/people?q=` (school directory and recent contacts) serves both the new-chat search
+      and mail addresses; `POST /api/v1/microsoft/chats {members: [id]}` opens the existing one-to-one chat or creates
+      one. Own names and hidden flags for people are prefs of kind `person`.
+
+- MCP tools (2026-11-25):
+  - Few tools that each do more, organized like API v1 and taking its opaque ids; one-line descriptions, compact
+    text answers (one line per item with its id, lists capped with a cursor), no outputSchema. A test fails when the
+    `tools/list` answer grows past a fixed size.
+  - Read (`readOnlyHint`):
+    - `list(kind, in?, query?, state?, since?, until?, cursor?, limit)`: one tool for every kind (tasks, courses,
+      chats, messages, files, mail, people, absences, choices), so the filters are described once in a table.
+    - `read(ref, page?)`: the text of any id (task, file, mail, Moodle page or course, book page).
+    - `search(query, kind?, in?, limit)`: the RAG across every source; hits carry refs for `read`.
+  - Write: `send(to, text)` (chat, channel or people; opens a new one-to-one chat), `mail_send(to, subject, text,
+    reply_to?)`, `upload(target, name, text | from)` for tasks and Moodle publications (`from` copies a file the server
+    already has; no binary from the agent), `remove_file(target, file)`, `toggle_turn_in(task)` (answers whether it
+    turned in or undid), `excuse(day, reason)`, `vote(choice, options)`. Logins, sync, marking as read and the PDF
+    letter stay out.
+  - The client asks before write calls; descriptions don't repeat warnings.
+  - OAuth with scopes: the school server is the MCP's authorization server (protected resource metadata, client ID
+    metadata documents with dynamic registration as fallback, PKCE). The user signs in with the app session and picks
+    scopes on a consent page: one per kind, ticked by default, and one per write tool, unticked by default. A token
+    sees only its granted kinds and tools; `read` and `search` refuse ids of other kinds. Short-lived access tokens,
+    rotating refresh tokens, stored as hashes, revocable on the website. The hand-made bearer tokens are removed.
 
 ## Proposals (fullslop, not confirmed by the user)
+
+- People prefs: the own name shows wherever the person appears (search, one-to-one chat titles, senders); a
+  hidden person is left out of the search and their one-to-one chat moves to Hidden.
 
 - Item prefs: table `item_prefs (user, kind, item, name, hidden, position)` for kinds team, channel, chat, course
   and book. `PUT /api/prefs/{kind}/{id}` takes `{name?, hidden?}`, `PUT /api/prefs/{kind}` takes `{order: [id]}` for
@@ -84,11 +140,16 @@ AI-written (fullslop mode).
   - The frontend's login page redirects to `/api/auth/login?redirect=` instead of asking for a password.
 - Per-user runtime state: one Microsoft account object per user, kept for the process lifetime (no eviction, so two
   objects never race on the rotating refresh token).
-- MCP until its planslop: per-user bearer tokens stored as hashes, issued by `POST /api/mcp/token` (rotates).
 - Unified search, open points:
-  - Store: Postgres with pgvector (HNSW, iterative scans for the per-user filter), with Postgres's German full text
-    search alongside, replacing SQLite for the whole app. The alternative is SQLite plus a separate vector database.
-  - Embeddings: text-embeddings-inference (CPU image) serving Qwen3-Embedding-0.6B.
+  - Embedding candidates, all 0.6B: pplx-embed-v1 (native int8, TEI 1.9.2 and later), pplx-embed-context-v1 (embeds a
+    chunk with its document in view; ONNX or Transformers only) and Qwen3-Embedding (TEI on CPU). The eval needs
+    questions with known target documents; they stay out of the repository.
+  - The embedder runs as its own local container in a compose profile `rag`; without it, search is full text only.
+  - Reconciler: one cursor per (user, source); one sync per user at a time, two at most overall, `Retry-After`
+    honored, users who haven't signed in for a while are skipped. A drive item already stored under the same
+    `quickXorHash` is not downloaded again.
+  - Ranking: FTS5 or Postgres full text fused with the vector hits by reciprocal rank fusion, filtered by kind, parent
+    and date; every hit carries a ref and a snippet.
   - Extraction: Kreuzberg 4.x (MIT; its successor Xberg ships an HTTP server image) in its own container without
     network access.
   - Chunking along structure (book paragraphs with their page, a few consecutive chat messages, mail bodies without
@@ -103,11 +164,12 @@ AI-written (fullslop mode).
    a wiremock IdP login works end to end and two users see only their own data.
 2. Mail. 3. Absences, WebUntis, letter, timetable. 4. Moodle. 5. Books. Each done when its ported Python tests pass,
    per user.
-6. MCP planslop: propose the tool set and its auth, implement after approval.
+6. MCP: the designed tools and OAuth with scopes, on top of API v1. Done when a client signs in through OAuth and
+   sees only the tools and kinds it was granted.
 7. Container image and compose; the website moved to `frontend/web/`; docs/API.md updated; Python removed. Done when `podman build` succeeds and the image serves
    the frontend and `/healthz`.
 8. Review rounds (security, correctness, performance); findings fixed or listed.
-9. Unified search: settle the open points with the user, then build it in slices.
+9. Unified search: the reconciler first, then the store and embedding measurements on the whole data, then search.
 10. Rename, hide and reorder for teams, channels, chats, Moodle courses and books (the user's choice of scope
     replaces separate designs for team rearranging and for renaming more items).
 11. Pins in the Mail tab: design them with the user first.
@@ -115,4 +177,5 @@ AI-written (fullslop mode).
     (`mobile.webuntis.com/ms/schoolquery2`, `searchSchool`), which returns the server and login name.
 13. Cleaner upstream calls, auth and multi-user improvements, the copyable compose file, a security audit.
 14. One task list for Teams and Moodle assignments: design it with the user first.
-15. Drafts for the MCP and the RAG design; then RAG research and plan before building.
+15. API v1: the agreed routes, shapes and errors, an OpenAPI document and generated website types. Done when the
+    website runs on v1 alone and the type check fails on a stale schema.
