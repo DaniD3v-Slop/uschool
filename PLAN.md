@@ -8,6 +8,7 @@ AI-written (fullslop mode).
 - Keep the frontend; keep the HTTP API compatible wherever that isn't bad design.
 - Equivalent behavior to the Python server, but secure, fast and with a low memory footprint.
 - Multiple reviews at the end.
+- Rearranging teams in the website; designed together with the user before any work (2026-11-24).
 
 ## Decisions (from the user)
 
@@ -86,3 +87,4 @@ AI-written (fullslop mode).
    the frontend and `/healthz`.
 8. Review rounds (security, correctness, performance); findings fixed or listed.
 9. Unified search: settle the open points with the user, then build it in slices.
+10. Team rearranging in the website: design it with the user first.
