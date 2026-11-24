@@ -35,6 +35,7 @@ AI-written (fullslop mode).
 
 ## Proposals (fullslop, not confirmed by the user)
 
+- Embeddings for unified search: the user suggested trying the PPLX v2 Context 0.6B model, later (2026-11-24).
 - One crate at the repo root: axum, tokio, reqwest (rustls), rusqlite (bundled, FTS5), rmcp for MCP, typst for the letter PDF,
   pdf_oxide for PDF text, scraper for Moodle HTML, wiremock for upstream mocks in tests.
 - Cargo and npm run only in podman containers through the justfile, offline on a read-only tree after `fetch`/`npm-ci`.
