@@ -8,7 +8,7 @@ use std::{
 
 use base64::{Engine, prelude::BASE64_STANDARD};
 use bytes::Bytes;
-use futures_util::StreamExt;
+use futures_util::{StreamExt, TryStreamExt, stream};
 use mail_parser::{MessageParser, PartKind};
 use percent_encoding::utf8_percent_encode;
 use regex::Regex;
@@ -440,7 +440,8 @@ impl Microsoft {
         msgs.sort_by_cached_key(|m| time(m).unwrap_or_default().to_owned());
         let old = msgs.len().saturating_sub(30);
         msgs.drain(..old);
-        let messages = futures_util::future::try_join_all(msgs.into_iter().map(|m| self.with_files(m))).await?;
+        // A few at a time: each mail with files is another Graph call.
+        let messages = stream::iter(msgs).map(|m| self.with_files(m)).buffered(4).try_collect().await?;
         Ok(Thread { subject: show(&first["subject"]), messages })
     }
 

@@ -182,7 +182,13 @@ impl Untis {
             .connect_timeout(Duration::from_secs(10))
             .timeout(Duration::from_secs(30))
             .build()?;
-        Ok(Self { http, up, db, users: Arc::default(), models: moka::sync::Cache::new(256) })
+        Ok(Self {
+            http,
+            up,
+            db,
+            users: Arc::default(),
+            models: moka::sync::Cache::builder().max_capacity(256).time_to_idle(Duration::from_secs(3600)).build(),
+        })
     }
 
     fn state(&self, user: UserId) -> Arc<UserState> {

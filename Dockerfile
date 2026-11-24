@@ -21,6 +21,8 @@ COPY --from=server /school /school
 COPY --from=web /web/dist /app/web
 # The Python image's uid, so an existing data volume stays writable.
 COPY --from=server --chown=1000:1000 /data /data
+# Two malloc arenas instead of eight per core: far less memory held by idle Tokio threads.
+ENV MALLOC_ARENA_MAX=2
 USER 1000:1000
 EXPOSE 8000
 ENTRYPOINT ["/school"]

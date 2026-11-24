@@ -474,8 +474,10 @@ impl Books {
     }
 
     fn known(&self, user: UserId, id: i64, n: usize) -> Result<()> {
-        let s = self.stored(user, id)?.ok_or_else(|| not_found("Book not downloaded"))?;
-        if !(1..=s.pages.len()).contains(&n) {
+        let sql = "SELECT json_array_length(pages) FROM books WHERE user_id = ?1 AND id = ?2";
+        let pages: Option<i64> = self.db.with(|c| c.query_row(sql, (user, id), |r| r.get(0)).optional())?;
+        let pages = pages.ok_or_else(|| not_found("Book not downloaded"))?;
+        if !(1..=pages).contains(&(n as i64)) {
             return Err(not_found("No such page"));
         }
         Ok(())

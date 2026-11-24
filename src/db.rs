@@ -58,6 +58,8 @@ impl Db {
         let mut conn = Connection::open(path)?;
         conn.pragma_update_and_check(None, "journal_mode", "WAL", |_| Ok(()))?;
         conn.pragma_update(None, "foreign_keys", true)?;
+        // With WAL, NORMAL never corrupts; a power cut can only lose the last commits.
+        conn.pragma_update(None, "synchronous", "NORMAL")?;
         conn.busy_timeout(Duration::from_secs(5))?;
         MIGRATIONS.to_latest(&mut conn)?;
         Ok(Self(Mutex::new(conn)))

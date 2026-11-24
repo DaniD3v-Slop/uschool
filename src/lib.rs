@@ -76,7 +76,8 @@ impl App {
             ms: microsoft::Accounts::new(http, config.upstreams.clone(), db.clone()),
             untis: untis::Untis::new(config.upstreams.clone(), db.clone())?,
             moodle: moodle::Moodle::new(&config, db.clone())?,
-            books: books::Books::new(&config, db.clone()),
+            // Its own connection: storing a book's text is one long write that must not hold up every request.
+            books: books::Books::new(&config, Arc::new(Db::open(&config.data_dir.join("school.db"))?)),
             db,
             config,
         })))
