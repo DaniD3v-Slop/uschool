@@ -17,6 +17,21 @@ AI-written (fullslop mode).
 - One shared SQLite database with versioned migrations; it also holds the service logins (2026-11-24).
 - Service logins use the integrated sign-in wherever the service offers one; report what each service supports
   (2026-11-24).
+- Order: finish and verify the current port first, then build unified search on it (2026-11-24).
+- Frontends live under `frontend/`, the website directly in `frontend/web/`, no deeper nesting; a terminal frontend
+  may follow one day (2026-11-24).
+- Unified search (after the port, 2026-11-24):
+  - One search across every source (books, Moodle, Teams, mail, WebUntis): `GET /api/search?q&source=` and an MCP
+    `search` tool, both returning `{source, ref, title, link, snippet}`. The website gets a search bar over all sources.
+  - Which sources are indexed, and which of them the MCP may read, is configurable (chat messages are sensitive).
+  - Hybrid ranking: full text plus vectors. Embeddings are computed locally, possibly in their own container.
+  - Embeddings are stored in a content-hash → embedding table, so equal text is embedded once.
+  - A real vector store with an ANN index, not a brute-force scan. Postgres is allowed if it has advantages; more
+    containers in the one compose file are fine.
+  - Sync by a reconciler that compares upstream listings with the index: a nightly run plus runs on demand, using
+    the change feeds services offer.
+  - Indexing must not turn into stale serving: what the user opens is always fetched fresh.
+  - File text extraction runs in a container or a light sandbox.
 
 ## Proposals (fullslop, not confirmed by the user)
 
@@ -47,6 +62,17 @@ AI-written (fullslop mode).
 - Per-user runtime state: one Microsoft account object per user, kept for the process lifetime (no eviction, so two
   objects never race on the rotating refresh token).
 - MCP until its planslop: per-user bearer tokens stored as hashes, issued by `POST /api/mcp/token` (rotates).
+- Unified search, open points:
+  - Store: Postgres with pgvector (HNSW, iterative scans for the per-user filter), with Postgres's German full text
+    search alongside, replacing SQLite for the whole app. The alternative is SQLite plus a separate vector database.
+  - Embeddings: text-embeddings-inference (CPU image) serving Qwen3-Embedding-0.6B.
+  - Extraction: Kreuzberg 4.x (MIT; its successor Xberg ships an HTTP server image) in its own container without
+    network access.
+  - Chunking along structure (book paragraphs with their page, a few consecutive chat messages, mail bodies without
+    quotes, file sections by heading), without overlap.
+  - Books: every book's text is indexed from `assets/content.xml` without downloading its pages.
+  - Change feeds: Graph delta for mail, chat messages and drive items; Moodle `core_course_check_updates`.
+  - A shared `school-api` crate of request and response types for the server and a terminal frontend.
 
 ## Next steps
 
@@ -55,6 +81,7 @@ AI-written (fullslop mode).
 2. Mail. 3. Absences, WebUntis, letter, timetable. 4. Moodle. 5. Books. Each done when its ported Python tests pass,
    per user.
 6. MCP planslop: propose the tool set and its auth, implement after approval.
-7. Container image and compose; docs/API.md updated; Python removed. Done when `podman build` succeeds and the image serves
+7. Container image and compose; the website moved to `frontend/web/`; docs/API.md updated; Python removed. Done when `podman build` succeeds and the image serves
    the frontend and `/healthz`.
 8. Review rounds (security, correctness, performance); findings fixed or listed.
+9. Unified search: settle the open points with the user, then build it in slices.
