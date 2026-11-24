@@ -10,6 +10,7 @@ AI-written (fullslop mode).
 - Multiple reviews at the end.
 - Rearranging teams in the website; designed together with the user before any work (2026-11-24).
 - Pins in the Mail tab; what they do is settled with the user before any work (2026-11-24).
+- WebUntis settings: search for the school instead of typing server and school name (2026-11-24).
 
 ## Decisions (from the user)
 
@@ -90,3 +91,5 @@ AI-written (fullslop mode).
 9. Unified search: settle the open points with the user, then build it in slices.
 10. Team rearranging in the website: design it with the user first.
 11. Pins in the Mail tab: design them with the user first.
+12. WebUntis school search in Settings. Proposal: the public school search Untis Mobile uses
+    (`mobile.webuntis.com/ms/schoolquery2`, `searchSchool`), which returns the server and login name.
