@@ -10,7 +10,7 @@ All JSON unless noted. Errors: `{"error": code, "detail": text}`.
 | 409 | `ms_not_connected` | sign in at `/connect` |
 | 502 | `upstream` | any other Microsoft error |
 
-The website does not retry 400, 401, 404 and 409. Types: `web/src/lib/types.ts`.
+The website does not retry 400, 401, 404 and 409. Types: `frontend/web/src/lib/types.ts`.
 
 ## Account
 

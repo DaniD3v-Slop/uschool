@@ -1,8 +1,8 @@
 # School
 
-Personal school hub for HTL Spengergasse at **https://school.galsever.com** (tailnet only, Pocket ID login): a fast Microsoft Teams client (chats, channels, meeting chats, teams, assignments), the school mail, the WebUntis absences with own reasons per day, the Entschuldigung PDF and attendance per subject (the former excuses app), the school Moodle (courses, files, assignments with hand-in, grades) and the digi4school books (reader, full text search). One MCP endpoint at `/api/mcp` for all of it, plus WebUntis timetable, exams and homework (docs/API.md).
+Personal school hub for HTL Spengergasse at **https://school.galsever.com** (tailnet only, Pocket ID login, one account per user): a fast Microsoft Teams client (chats, channels, meeting chats, teams, assignments), the school mail, the WebUntis absences with own reasons per day, the Entschuldigung PDF and attendance per subject (the former excuses app), the school Moodle (courses, files, assignments with hand-in, grades) and the digi4school books (reader, full text search). One MCP endpoint at `/api/mcp` for all of it, plus WebUntis timetable, exams and homework (docs/API.md).
 
-- Server: Python 3.12, FastAPI, httpx. Talks to Microsoft, WebUntis, Moodle and digi4school directly, no browser, no app registration.
+- Server: Rust, axum, reqwest, SQLite. Talks to Microsoft, WebUntis, Moodle and digi4school directly, no browser, no app registration. The clients for WebUntis, Moodle and digi4school are their own crates in `crates/`.
 - Website: React 19, TypeScript, Tailwind, shadcn/ui, TanStack Router / Query (same stack as earworm). Contract: [docs/API.md](docs/API.md).
 - Android app: planned, native Kotlin like earworm, same API.
 
@@ -22,28 +22,21 @@ Personal school hub for HTL Spengergasse at **https://school.galsever.com** (tai
 **Own names and hiding (Teams tab).** Right click a team or channel (long press on the phone): *Rename* gives it your own display name, *Hide* moves it into the folded *Hidden* group at the bottom of the list (*Show* brings it back).
 - The name is used everywhere: teams list, channel header, class name in assignments, notifications, MCP tools. Search finds both your name and Microsoft's. An empty name puts Microsoft's back.
 - Hidden also means muted: never unread, no notification. Assignments of a hidden class stay in the Assignments tab.
-- Stored on the server (`/data/prefs.json`), so every device shows the same. Microsoft never sees it.
+- Stored on the server per user, so every device shows the same. Microsoft never sees it.
 
 ## Data
 
-Everything the app keeps is in the `data` volume (`/data`):
+Everything the app keeps is in the `data` volume (`/data`). It holds every user's school logins: back it up like a password.
 
-| File | What |
+| Path | What |
 |---|---|
-| `tokens.json` | Microsoft refresh token of the school account: treat it like a password |
-| `prefs.json` | own display names and hidden flags: `{names: {id: name}, hidden: [id]}`, keys are team ids and channel ids |
-| `untis.json` | WebUntis login (0600) |
-| `absences.db` | SQLite: the raw WebUntis pull, own reasons per day, subject groups |
-| `moodle.json`, `moodle-token.json` | Moodle login (0600) and the web service token it got |
-| `digi4school.json`, `digi4school-state.json` | digi4school login (0600), blocked mark |
-| `books/` | downloaded books (`<id>/meta.json`, `p/<n>.svg`, `cover.jpg`) and `books.db` (text, full text index) |
-| `moodle-uploads/` | files on their way into a Moodle submission or publication, removed after an hour |
-| `mcp-token` | bearer token of the MCP endpoint |
-| `session-secret`, `app-password` | only used with `APP_AUTH=password` |
+| `school.db` | SQLite (0600): users, logins of every service, MCP token hashes, own names and hidden flags, the WebUntis pull with own reasons, Moodle and book metadata, book text with its full text index |
+| `books/<user>/<book>/` | downloaded book pages and cover |
+| `moodle-uploads/<user>/` | files on their way into a submission or publication, removed after an hour |
 
 ## Microsoft sign-in
 
-Once, in the app under `/connect`: a device code you enter on microsoft.com/devicelogin with the school account. The server signs in as the official Teams public client (`1fec8e78-bce4-4aaf-ab1b-5451cc387264`), so the school tenant needs no consent. One refresh token (`/data/tokens.json`, 0600) is exchanged per resource:
+Once, in the app under `/connect`: a device code you enter on microsoft.com/devicelogin with the school account. The server signs in as the official Teams public client (`1fec8e78-bce4-4aaf-ab1b-5451cc387264`), so the school tenant needs no consent. Each user's refresh token (in `school.db`) is exchanged per resource:
 
 | Resource | Used for |
 |---|---|
@@ -53,7 +46,7 @@ Once, in the app under `/connect`: a device code you enter on microsoft.com/devi
 
 ## WebUntis
 
-The login (server, school, user, password, place for the letter) is entered once under Settings and checked once at WebUntis before it is stored (`/data/untis.json`, 0600). School is the WebUntis login name (`spengergasse`); the real name or an empty field is looked up. Each sync is one login, the whole school year, and a logout; data older than 30 minutes is pulled when the Absences page or an MCP tool asks. A rejected login blocks all syncing until the login is changed: the school locks accounts, so nothing retries. The raw pull, the own reasons per day and the subject groups live in `/data/absences.db` (SQLite). How a pull works, how days and attendance are counted, the letter, the MCP tools and how to test without WebUntis: [docs/ABSENCES.md](docs/ABSENCES.md).
+The login (server, school, user, password, place for the letter) is entered once under Settings and checked once at WebUntis before it is stored. School is the WebUntis login name (`spengergasse`); the real name or an empty field is looked up. Each sync is one login, the whole school year, and a logout; data older than 30 minutes is pulled when the Absences page or an MCP tool asks. A rejected login blocks all syncing until the login is changed: the school locks accounts, so nothing retries. How a pull works, how days and attendance are counted, the letter, the MCP tools and how to test without WebUntis: [docs/ABSENCES.md](docs/ABSENCES.md).
 
 ## Moodle
 
@@ -66,15 +59,19 @@ The digi4school books: reader, contents, full text search, MCP `books_*`. The te
 ## How it runs
 
 - Home server `ghs`, Docker Compose project `school`, deployed by doco-cd (every commit on `main` goes live within about a minute).
-- `school.galsever.com` is a personal-infra app (`apps/school-hub`): relay in k3s behind the tailnet gateway and the Pocket ID gate, forwarding to `ghs:8788`. The app has no own login (`APP_AUTH=none`). The old name teams.galsever.com still reaches it: pages redirect, API and MCP calls are answered.
+- `school.galsever.com` is a personal-infra app (`apps/school-hub`): relay in k3s behind the tailnet gateway, forwarding to `ghs:8788`. Users log in through Pocket ID (OIDC); `.env` next to `compose.yaml` sets `PUBLIC_URL`, `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` (empty for a public client) and `SCHOOL_BIND`. The old name teams.galsever.com still reaches it: pages redirect, API and MCP calls are answered.
 
 ## Develop
 
+Cargo and npm run in podman containers, never on the host (see `justfile`):
+
 ```
-python3 -m venv .venv && .venv/bin/pip install -r server/requirements.txt
-cd server && DATA_DIR=../data APP_AUTH=none SECURE_COOKIES=0 ../.venv/bin/uvicorn school.main:app
-cd server && ../.venv/bin/python -m pytest tests
-cd web && npm install && npm run dev   # proxies /api to 127.0.0.1:8000
+just image            # Rust image with clippy and rustfmt
+just fetch            # dependencies, the only networked cargo step
+just check            # clippy, rustfmt, tests
+just npm-ci
+just web-build
+just container        # the production image
 ```
 
-`npm run build` (in `web/`) must pass before a push. It is the real school account: never test send, reply, turn-in or delete without asking. Reading is safe; for mail use `mail.get_mail(id, mark_read=False)` so nothing gets marked read. How to test the mail view without a browser: [docs/MAIL.md](docs/MAIL.md).
+The tests mock every school service. It is the real school account: never test send, reply, turn-in or delete against it without asking. How to test the mail view without a browser: [docs/MAIL.md](docs/MAIL.md).

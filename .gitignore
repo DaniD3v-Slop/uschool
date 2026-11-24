@@ -1,5 +1,5 @@
 node_modules/
-web/dist/
+frontend/web/dist/
 __pycache__/
 *.pyc
 .venv/

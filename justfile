@@ -27,8 +27,12 @@ test *args: (cargo "test" args)
 check: (cargo "clippy" "--workspace" "--all-targets" "--" "-D" "warnings") (cargo "fmt" "--all" "--check") (cargo "test" "--workspace")
 
 npm-ci:
-    nice -n 19 podman run --rm -v slop-evaluate-school-node-modules:/src/web/node_modules -v {{justfile_directory()}}/web:/src/web:Z -w /src/web {{node}} npm ci --ignore-scripts --no-audit --no-fund
+    nice -n 19 podman run --rm -v slop-evaluate-school-node-modules:/src/web/node_modules -v {{justfile_directory()}}/frontend/web:/src/web:Z -w /src/web {{node}} npm ci --ignore-scripts --no-audit --no-fund
 
 web-build:
-    mkdir -p web/dist web/node_modules
-    nice -n 19 podman run --rm --network none -v slop-evaluate-school-node-modules:/src/web/node_modules -v {{justfile_directory()}}/web:/src/web:ro,Z -v {{justfile_directory()}}/web/dist:/src/web/dist:Z -w /src/web {{node}} npm run build
+    mkdir -p frontend/web/dist frontend/web/node_modules
+    nice -n 19 podman run --rm --network none -v slop-evaluate-school-node-modules:/src/web/node_modules -v {{justfile_directory()}}/frontend/web:/src/web:ro,Z -v {{justfile_directory()}}/frontend/web/dist:/src/web/dist:Z -w /src/web {{node}} npm run build
+
+# The production image, at idle priority on at most 8 cores.
+container tag="localhost/school":
+    nice -n 19 podman build --cpuset-cpus 0-7 -t {{tag}} .

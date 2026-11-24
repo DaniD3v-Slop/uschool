@@ -4,14 +4,18 @@ The Moodle tab is the school Moodle (moodle.spengergasse.at) inside the hub: cou
 
 | Part | File |
 |---|---|
-| client: login, calls, cache, files, shapes, submissions, choices, publications | `server/school/moodle.py` |
-| routes, uploads waiting for a submission, text of files, MCP tools | `server/school/moodle_api.py` |
-| course list, course page, grades | `web/src/routes/moodle.tsx` |
-| assignment panel | `web/src/routes/moodle-assignment.tsx` |
-| choice and publication (open inside the course) | `web/src/routes/moodle-choice.tsx` |
-| types, calls, queries, browser cache | `web/src/lib/moodle.ts` |
-| Moodle card in Settings | `web/src/routes/settings.tsx` |
-| tests (fake Moodle, no network) | `server/tests/test_moodle.py` |
+| client: web service, website login, files, publications | `crates/moodle` |
+| login, token, cache | `src/moodle/mod.rs` |
+| shapes the tab reads | `src/moodle/views.rs`, `src/moodle/html.rs` |
+| submissions, choices, publication changes | `src/moodle/submit.rs` |
+| uploads waiting for a submission | `src/moodle/uploads.rs` |
+| routes | `src/moodle/routes.rs` |
+| course list, course page, grades | `frontend/web/src/routes/moodle.tsx` |
+| assignment panel | `frontend/web/src/routes/moodle-assignment.tsx` |
+| choice and publication (open inside the course) | `frontend/web/src/routes/moodle-choice.tsx` |
+| types, calls, queries, browser cache | `frontend/web/src/lib/moodle.ts` |
+| Moodle card in Settings | `frontend/web/src/routes/settings.tsx` |
+| tests (fake Moodle, no network) | `tests/moodle.rs` |
 
 ## What the user sees
 
@@ -89,6 +93,8 @@ The plugin (`mod_publication`) has no web service functions, so the server uses 
 The limits from the form (6 files, 50 MB each on *Themenvorstellung_Informationen*) are checked before anything changes. A page that still shows the form after saving is an error; its message is passed on. Tested live by the user on 2026-11-10.
 
 ## MCP tools
+
+Not ported yet: the MCP tool set is designed in planslop (PLAN.md). The Python server had these:
 
 | Tool | What |
 |---|---|

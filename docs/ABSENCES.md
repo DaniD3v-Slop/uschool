@@ -4,12 +4,14 @@ The Absences tab shows the school absences from WebUntis, keeps an own reason pe
 
 | Part | File |
 |---|---|
-| WebUntis client, one full pull | `server/school/untis.py` |
-| model, attendance, storage, login, sync | `server/school/absences.py` |
-| the letter (PDF) | `server/school/letter.py` |
-| routes and MCP tools | `server/school/absences_api.py` |
-| page, WebUntis card in Settings | `web/src/routes/absences.tsx`, `web/src/routes/settings.tsx`, `web/src/lib/absences.ts` |
-| tests | `server/tests/test_absences.py` |
+| WebUntis client | `crates/webuntis` |
+| one full pull | `src/untis/pull.rs` |
+| model, attendance | `src/untis/model.rs` |
+| storage, login, sync | `src/untis/mod.rs` |
+| the letter (PDF) | `src/untis/letter.rs` |
+| routes | `src/untis/routes.rs` |
+| page, WebUntis card in Settings | `frontend/web/src/routes/absences.tsx`, `frontend/web/src/routes/settings.tsx`, `frontend/web/src/lib/absences.ts` |
+| tests | `tests/absences.rs`, unit tests in `src/untis/` |
 
 ## What the user sees
 
@@ -81,7 +83,7 @@ Counted in grid lessons, never in minutes.
 4. `percent = present / held * 100`, `present = held - excused - unexcused`.
 5. Grouped subjects are added up into one row named after the group.
 
-## The letter (`letter.py`)
+## The letter (`letter.rs`)
 
 German, A4, Helvetica (a PDF base font, WinAnsi: characters outside it print as `?`), written with pdf-writer. Name and class top left, `<place>, am <date>` top right, title *Entschuldigung*, a table (Datum, Uhrzeit, Stunden, Grund), the closing and 140 pt of empty space for the ID Austria signature. No subjects in it. File name `Entschuldigung_<Name>_<date>.pdf`.
 
@@ -99,7 +101,7 @@ Per user in `school.db` (migration `0002_untis.sql`):
 
 ## MCP tools
 
-Same shapes as the old excuses MCP. All answers are JSON text with a `sync` object `{last_sync, error, login_blocked}`.
+Not ported yet: the MCP tool set is designed in planslop (PLAN.md). The Python server had these, with the shapes of the old excuses MCP. All answers are JSON text with a `sync` object `{last_sync, error, login_blocked}`.
 
 | Tool | Arguments | Returns |
 |---|---|---|
@@ -107,7 +109,7 @@ Same shapes as the old excuses MCP. All answers are JSON text with a `sync` obje
 | `new_open_days` | none | open days of the last 14 days that this tool has not returned before; marks them `asked_at` |
 | `set_reason` | `date`, `reason` | saves the own reason; an empty one clears it; fails when the date has no absence |
 | `attendance` | `range` (semester, s1, s2, year) or `from` + `to` | `range`, `total`, `subjects[] {subject, name, held, present, excused, unexcused, present_percent}` |
-| `excuse_pdf` | `dates[]` | `url`: a signed link valid 15 min (`/api/mcp/pdf`, HMAC with the MCP token, no login); downloading marks the days exported |
+| `excuse_pdf` | `dates[]` | `url`: a signed link valid 15 min (`/api/mcp/pdf`, no login); downloading marks the days exported |
 | `refresh` | none | pulls now |
 
 *Open* = not excused in WebUntis, no own reason, not in a PDF yet.
@@ -116,9 +118,9 @@ Same shapes as the old excuses MCP. All answers are JSON text with a `sync` obje
 
 | | excuses | hub |
 |---|---|---|
-| stack | Next.js 16, better-sqlite3, @react-pdf | FastAPI, sqlite3, reportlab, React page in the hub |
-| app login | own login with the WebUntis user, setup code from the pod log | none: Pocket ID gate in front, like the rest of the hub |
-| WebUntis login | AES-256-GCM in the database, key file next to it | `/data/untis.json` (0600), next to the Microsoft token |
+| stack | Next.js 16, better-sqlite3, @react-pdf | Rust, SQLite, pdf-writer, React page in the hub |
+| app login | own login with the WebUntis user, setup code from the pod log | the hub's Pocket ID login, like the rest of the hub |
+| WebUntis login | AES-256-GCM in the database, key file next to it | per user in `school.db`, next to the other logins |
 | website | German | English like the hub; the letter stays German |
 | where | k3s on ovh-3 (`p-excuses`), excuses.galsever.com | ghs, school.galsever.com/absences |
 | MCP | own endpoint and token | part of the hub's `/api/mcp` |
@@ -138,4 +140,4 @@ just check
 
 - Nothing is written to WebUntis: an excuse is not handed in there, the signed PDF still goes to the teacher by hand.
 - Only the current school year.
-- Timetable, exams and homework are MCP tools only (`server/school/timetable.py`, the former Go untis-mcp; same login and block, 5 min cache), not in the web UI.
+- Timetable, exams and homework are MCP tools only (the former Go untis-mcp; same login and block, 5 min cache; not ported yet), not in the web UI.

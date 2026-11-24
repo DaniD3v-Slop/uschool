@@ -9,9 +9,9 @@ The Books tab is the digi4school.at shelf inside the hub: every school book of t
 | download | `src/books/download.rs` |
 | text placement | `src/books/place.rs` |
 | routes | `src/books/routes.rs` |
-| shelf, reader, contents, search | `web/src/routes/books.tsx` |
-| types, calls, queries, word matching | `web/src/lib/books.ts` |
-| digi4school card in Settings | `web/src/routes/settings.tsx` |
+| shelf, reader, contents, search | `frontend/web/src/routes/books.tsx` |
+| types, calls, queries, word matching | `frontend/web/src/lib/books.ts` |
+| digi4school card in Settings | `frontend/web/src/routes/settings.tsx` |
 | tests (fake digi4school, no network) | `tests/books.rs` |
 
 ## What the user sees

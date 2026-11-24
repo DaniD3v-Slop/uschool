@@ -1,20 +1,26 @@
 # syntax=docker/dockerfile:1
-FROM node:22.20-slim AS web
+FROM docker.io/library/node:24-trixie-slim AS web
 WORKDIR /web
-COPY web/package.json web/package-lock.json ./
-RUN npm ci --no-audit --no-fund
-COPY web/ ./
+COPY frontend/web/package.json frontend/web/package-lock.json ./
+RUN npm ci --ignore-scripts --no-audit --no-fund
+COPY frontend/web/ ./
 RUN npm run build
 
-FROM python:3.12-slim
-ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 DATA_DIR=/data WEB_DIR=/app/web HOME=/tmp
-WORKDIR /app
-COPY server/requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
-COPY server/school ./school
-COPY --from=web /web/dist ./web
-RUN useradd --uid 1000 --no-create-home school && mkdir -p /data && chown school /data
-USER 1000
+FROM docker.io/library/rust:1-trixie AS server
+WORKDIR /src
+COPY Cargo.toml Cargo.lock ./
+COPY crates crates
+COPY migrations migrations
+COPY src src
+RUN --mount=type=cache,target=/usr/local/cargo/registry --mount=type=cache,target=/src/target \
+    cargo build --release --locked && cp target/release/school /school && mkdir /data
+
+# Only glibc and libgcc at run time: rustls and the bundled SQLite need nothing else (AI-written).
+FROM gcr.io/distroless/cc-debian13
+COPY --from=server /school /school
+COPY --from=web /web/dist /app/web
+# The Python image's uid, so an existing data volume stays writable.
+COPY --from=server --chown=1000:1000 /data /data
+USER 1000:1000
 EXPOSE 8000
-HEALTHCHECK --interval=30s --timeout=5s CMD python -c "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/healthz')"
-CMD ["uvicorn", "school.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--forwarded-allow-ips", "*"]
+ENTRYPOINT ["/school"]

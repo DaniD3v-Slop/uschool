@@ -1,0 +1,7 @@
+.git
+.jj
+target
+frontend/web/node_modules
+frontend/web/dist
+server
+data

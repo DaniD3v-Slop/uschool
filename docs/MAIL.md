@@ -1,6 +1,6 @@
 # Mail
 
-The Mail tab is the school Outlook mailbox through Graph, with the same sign-in as Teams (no extra consent). Server: `server/school/mail.py`. Website: `web/src/routes/mail.tsx`, body handling in `web/src/lib/format.ts` (`mailHtml`), styles `.tm-msg` / `.tm-mail` in `web/src/index.css`.
+The Mail tab is the school Outlook mailbox through Graph, with the same sign-in as Teams (no extra consent). Server: `src/microsoft/mail.rs`, routes in `src/microsoft/routes.rs`. Website: `frontend/web/src/routes/mail.tsx`, body handling in `frontend/web/src/lib/format.ts` (`mailHtml`), styles `.tm-msg` / `.tm-mail` in `frontend/web/src/index.css`.
 
 ## What the user sees
 
@@ -54,18 +54,14 @@ Signed mails (the ZID ticket system) come from Graph with the body, but their in
 
 ## Testing without a browser
 
-There is no headless browser on the dev box. Both of these only read:
+There is no headless browser on the dev box. `tests/mail.rs` runs the mail routes against a mocked Graph:
 
 ```
-# server, against the real mailbox (dev token in data/). Never name the script inspect.py.
-cd server && PYTHONPATH=. DATA_DIR=../data APP_AUTH=none ../.venv/bin/python script.py
-#   from school import mail;  await mail.get_mail(id, mark_read=False)
-#   from fastapi.testclient import TestClient; from school.main import app   (routes; GET /api/mail/{id} marks read)
-
-# mailHtml on saved mail HTML: bundle format.ts and run it under jsdom (jsdom@24 on Node 20)
-npx esbuild web/src/lib/format.ts --bundle --format=esm --outfile=/tmp/format.mjs
-#   in the test: globalThis.window = new JSDOM('').window before `await import('/tmp/format.mjs')`
+just test --test mail
 ```
+
+`mailHtml` on saved mail HTML: bundle `frontend/web/src/lib/format.ts` with esbuild and run it under jsdom
+(`globalThis.window = new JSDOM('').window` before the import), in the node container like `just web-build`.
 
 In the live site, check with Claude in Chrome and open only mails that are already read.
 
