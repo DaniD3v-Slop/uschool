@@ -1,0 +1,637 @@
+//! What the Moodle tab reads, built from web service answers. Written by an AI; docs/API.md has the shapes.
+
+use std::{cmp::Reverse, collections::HashMap, sync::LazyLock};
+
+use futures_util::{StreamExt, stream};
+use moodle::{
+    publication::{OwnFile, Published},
+    ws::{self, FileInfo},
+};
+use regex::Regex;
+use serde::Serialize;
+
+use super::{
+    Moodle,
+    html::{iso, plain, text, view_url},
+};
+use crate::{
+    db::{UserId, now},
+    error::{Error, Result},
+};
+
+/// Turns a Moodle error into `default`, so one failed read doesn't break a whole page. A missing or rejected
+/// login still fails, since nothing else on the page would load either.
+fn fallback<T>(r: Result<T>, default: T) -> Result<T> {
+    match r {
+        Err(Error::Api { code: "moodle", .. }) => Ok(default),
+        other => other,
+    }
+}
+
+fn not_found(what: &str) -> Error {
+    Error::new(axum::http::StatusCode::NOT_FOUND, "moodle", format!("{what} not found in your courses"))
+}
+
+/// Moodle answers "new" or nothing for an assignment the user hasn't touched yet.
+fn status_name(s: &str) -> String {
+    if matches!(s, "" | "new") { "none".into() } else { s.into() }
+}
+
+/// Moodle formats whole grades as "100.00".
+fn whole(number: &str) -> String {
+    static PAD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(\d)[.,]00\b").expect("static regex"));
+    PAD.replace_all(number, "$1").into_owned()
+}
+
+/// Requests for "all courses" leave the course list empty.
+fn courses(course: i64) -> Vec<i64> {
+    if course == 0 { vec![] } else { vec![course] }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FileLink {
+    name: String,
+    url: String,
+    view: String,
+    mime: String,
+    size: u64,
+    modified: Option<String>,
+}
+
+impl From<&FileInfo> for FileLink {
+    fn from(f: &FileInfo) -> Self {
+        let dir = f.filepath.trim_matches('/');
+        Self {
+            name: if dir.is_empty() { f.filename.0.clone() } else { format!("{dir}/{}", &*f.filename) },
+            url: f.fileurl.0.clone(),
+            view: view_url(&f.fileurl),
+            mime: f.mimetype.0.clone(),
+            size: f.filesize.unwrap_or(0),
+            modified: iso(f.timemodified),
+        }
+    }
+}
+
+fn links<'a>(files: impl IntoIterator<Item = &'a FileInfo>) -> Vec<FileLink> {
+    files.into_iter().map(FileLink::from).collect()
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Course {
+    id: i64,
+    name: String,
+    short: String,
+    progress: Option<i64>,
+    last_access: Option<String>,
+    ended: bool,
+    favourite: bool,
+    grade: Option<String>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Deadline {
+    cmid: Option<i64>,
+    name: String,
+    course: String,
+    course_id: Option<i64>,
+    #[serde(rename = "type")]
+    kind: String,
+    due: Option<String>,
+    overdue: bool,
+    action: Option<String>,
+    url: String,
+}
+
+#[derive(Serialize)]
+pub struct Home {
+    due: Vec<Deadline>,
+    courses: Vec<Course>,
+}
+
+#[derive(Serialize)]
+pub struct Section {
+    id: i64,
+    number: i64,
+    name: String,
+    summary: String,
+    modules: Vec<Module>,
+}
+
+#[derive(Serialize)]
+pub struct Module {
+    cmid: i64,
+    name: String,
+    #[serde(rename = "type")]
+    kind: String,
+    instance: Option<i64>,
+    url: String,
+    description: String,
+    files: Vec<FileLink>,
+    link: Option<String>,
+    done: bool,
+    /// Why the user can't open it yet; such modules are listed but not filled in.
+    restricted: Option<String>,
+    /// For assignments: none, draft, submitted or reopened.
+    status: Option<String>,
+    grade: Option<String>,
+    dates: Vec<ModuleDate>,
+}
+
+impl Module {
+    /// Only assignments the user can open have a submission status.
+    fn has_status(&self) -> bool {
+        self.kind == "assign" && self.restricted.is_none() && self.instance.is_some()
+    }
+}
+
+#[derive(Serialize)]
+pub struct ModuleDate {
+    /// Moodle's name for the date, such as duedate or timeopen; the label is in the site's language.
+    id: String,
+    label: String,
+    time: Option<String>,
+}
+
+#[derive(Serialize)]
+pub struct CourseDetail {
+    id: i64,
+    name: String,
+    total: Option<String>,
+    /// Graded items that no assignment in `sections` shows already.
+    grades: Vec<GradeRow>,
+    sections: Vec<Section>,
+}
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct GradeRow {
+    name: String,
+    #[serde(rename = "type")]
+    kind: String,
+    total: bool,
+    cmid: Option<i64>,
+    grade: String,
+    range: String,
+    percentage: String,
+    weight: String,
+    feedback: String,
+    graded_at: Option<String>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Assignment {
+    id: i64,
+    cmid: i64,
+    course_id: i64,
+    course: String,
+    name: String,
+    url: String,
+    opens: Option<String>,
+    due: Option<String>,
+    cutoff: Option<String>,
+    extension_due: Option<String>,
+    description: String,
+    attachments: Vec<FileLink>,
+    files: bool,
+    max_files: Option<i64>,
+    max_bytes: Option<i64>,
+    file_types: String,
+    online_text: bool,
+    submit_button: bool,
+    team: bool,
+    submission: Option<Submission>,
+    feedback: Option<Feedback>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Submission {
+    status: String,
+    grading: String,
+    modified: Option<String>,
+    can_edit: bool,
+    /// A draft that still has to be handed in with the submit button.
+    needs_submit: bool,
+    locked: bool,
+    files: Vec<FileLink>,
+    text: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Feedback {
+    grade: String,
+    graded_at: Option<String>,
+    comments: String,
+    files: Vec<FileLink>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Choice {
+    id: i64,
+    cmid: i64,
+    name: String,
+    intro: String,
+    multiple: bool,
+    answered: bool,
+    can_answer: bool,
+    /// Moodle's reason when the choice is closed or not open yet.
+    note: String,
+    options: Vec<ChoiceOption>,
+    /// Who hasn't answered, if the teacher shows it.
+    unanswered: Vec<String>,
+}
+
+#[derive(Serialize)]
+pub struct ChoiceOption {
+    id: i64,
+    text: String,
+    checked: bool,
+    disabled: bool,
+    count: Option<i64>,
+    max: Option<i64>,
+    /// Who picked it, if the teacher shows it.
+    people: Vec<String>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Publication {
+    cmid: i64,
+    own: Vec<OwnFile>,
+    files: Vec<Published>,
+    can_upload: bool,
+}
+
+impl Moodle {
+    async fn enrolled(&self, user: UserId) -> Result<Vec<ws::Course>> {
+        let userid = self.userid(user).await?;
+        self.get(user, &ws::UsersCourses { userid }).await
+    }
+
+    /// Timeline events from `overdue_days` ago to `days` ahead. Moodle drops an event once it's submitted.
+    async fn deadlines(&self, user: UserId, days: i64, overdue_days: i64) -> Result<Vec<Deadline>> {
+        // Rounding to the hour keeps the cache key stable between page loads.
+        let hour = now() / 3600 * 3600;
+        let q = ws::ActionEvents {
+            timesortfrom: hour - overdue_days * 86400,
+            timesortto: hour + 3600 + days.clamp(1, 180) * 86400,
+            limitnum: 50,
+            limittononsuspendedevents: true,
+        };
+        let out = self.get(user, &q).await?;
+        Ok(out
+            .events
+            .iter()
+            .map(|e| {
+                let course = e.course.clone().unwrap_or_default();
+                let action = e.action.clone().unwrap_or_default();
+                // Moodle 5 doesn't say which id `instance` holds, but the view address always ends in the cmid.
+                let cmid = url::Url::parse(&e.url)
+                    .ok()
+                    .and_then(|u| u.query_pairs().find(|(k, _)| k == "id").and_then(|(_, v)| v.parse().ok()));
+                Deadline {
+                    cmid,
+                    name: plain(if e.activityname.is_empty() { &e.name } else { &e.activityname }),
+                    course: plain(&course.fullname),
+                    course_id: course.id,
+                    kind: e.modulename.0.clone(),
+                    due: iso(e.timesort),
+                    overdue: e.overdue.0,
+                    action: action.actionable.0.then(|| action.name.0.clone()),
+                    url: e.url.0.clone(),
+                }
+            })
+            .collect())
+    }
+
+    /// Current courses, most recently used first, and what's due in the next half year or overdue by up to a
+    /// month.
+    pub async fn home(&self, user: UserId) -> Result<Home> {
+        let grades_query = ws::CourseGrades {};
+        let (mut enrolled, grades, due) =
+            tokio::try_join!(self.enrolled(user), self.get(user, &grades_query), self.deadlines(user, 180, 30))?;
+
+        let grades: HashMap<i64, &str> = grades.grades.iter().map(|g| (g.courseid, g.grade.trim())).collect();
+        let now = now();
+        enrolled.sort_by_key(|c| Reverse(c.lastaccess));
+        let courses = enrolled
+            .iter()
+            .filter(|c| !c.enddate.is_some_and(|e| e != 0 && e < now))
+            .map(|c| Course {
+                id: c.id,
+                name: plain(&c.fullname),
+                short: plain(&c.shortname),
+                progress: c.progress.map(|p| p.round() as i64),
+                last_access: iso(c.lastaccess),
+                ended: false,
+                favourite: c.isfavourite.0,
+                grade: grades.get(&c.id).filter(|g| !matches!(**g, "" | "-")).map(|g| g.to_string()),
+            })
+            .collect();
+        Ok(Home { due, courses })
+    }
+
+    /// Hidden modules are left out unless Moodle explains when they open.
+    fn module(&self, m: &ws::Module) -> Option<Module> {
+        let visible = m.uservisible.0;
+        if !visible && m.availabilityinfo.is_empty() {
+            return None;
+        }
+
+        let restricted = (!visible)
+            .then(|| Some(text(&m.availabilityinfo)).filter(|t| !t.is_empty()).unwrap_or("Not available".into()));
+        let dates = m
+            .dates
+            .iter()
+            .map(|d| ModuleDate {
+                id: d.dataid.0.clone(),
+                label: plain(&d.label).trim_end_matches(':').into(),
+                time: iso(d.timestamp),
+            })
+            .collect();
+        Some(Module {
+            cmid: m.id,
+            name: plain(&m.name),
+            kind: m.modname.0.clone(),
+            instance: m.instance,
+            url: m.url.0.clone(),
+            description: self.html.local(&m.description),
+            files: links(m.contents.iter().filter(|c| &*c.kind == "file" && !c.isexternalfile.0)),
+            link: m.contents.iter().rfind(|c| &*c.kind == "url").map(|c| c.fileurl.0.clone()),
+            done: m.completiondata.as_ref().is_some_and(|c| c.state > 0),
+            restricted,
+            status: None,
+            grade: None,
+            dates,
+        })
+    }
+
+    /// The course's sections; assignments carry the user's submission status and grade.
+    pub async fn course(&self, user: UserId, id: i64) -> Result<CourseDetail> {
+        let contents_query = ws::CourseContents { courseid: id };
+        let (contents, enrolled, items) =
+            tokio::try_join!(self.get(user, &contents_query), self.enrolled(user), async {
+                fallback(self.grade_items(user, id).await, vec![])
+            },)?;
+
+        let mut sections = vec![];
+        for s in &contents {
+            let modules: Vec<Module> = s.modules.iter().filter_map(|m| self.module(m)).collect();
+            let summary = self.html.local(&s.summary);
+            if modules.is_empty() && text(&summary).is_empty() {
+                continue;
+            }
+            sections.push(Section { id: s.id, number: s.section, name: plain(&s.name), summary, modules });
+        }
+
+        let assignments = || sections.iter().flat_map(|s| &s.modules).filter(|m| m.has_status());
+        let instances: Vec<i64> = assignments().filter_map(|m| m.instance).collect();
+        let shown: Vec<i64> = assignments().map(|m| m.cmid).collect();
+        let statuses: Vec<Result<ws::Status>> = stream::iter(instances)
+            .map(|assignid| async move {
+                fallback(self.get(user, &ws::SubmissionStatus { assignid }).await, ws::Status::default())
+            })
+            .buffered(6)
+            .collect()
+            .await;
+
+        let graded: Vec<&GradeRow> = items.iter().filter(|g| g.grade != "-").collect();
+        let by_cmid: HashMap<i64, &str> = graded.iter().filter_map(|g| Some((g.cmid?, g.grade.as_str()))).collect();
+        let assignments = sections.iter_mut().flat_map(|s| &mut s.modules).filter(|m| m.has_status());
+        for (m, status) in assignments.zip(statuses) {
+            m.status = Some(status_name(status?.submission().map_or("", |s| &s.status)));
+            m.grade = by_cmid.get(&m.cmid).map(|g| g.to_string());
+        }
+
+        Ok(CourseDetail {
+            id,
+            name: enrolled.iter().find(|c| c.id == id).map(|c| plain(&c.fullname)).unwrap_or_default(),
+            total: graded.iter().find(|g| g.kind == "course").map(|g| g.grade.clone()),
+            grades: graded
+                .into_iter()
+                .filter(|g| g.kind != "course" && g.cmid.is_none_or(|c| !shown.contains(&c)))
+                .cloned()
+                .collect(),
+            sections,
+        })
+    }
+
+    /// The user's visible grade items in a course, totals included.
+    pub async fn grade_items(&self, user: UserId, course: i64) -> Result<Vec<GradeRow>> {
+        let userid = self.userid(user).await?;
+        let out = self.get(user, &ws::GradeItems { courseid: course, userid }).await?;
+        let items = out.usergrades.first().map_or(&[][..], |g| &g.gradeitems);
+        Ok(items
+            .iter()
+            .filter(|it| !it.gradeishidden.0)
+            .map(|it| {
+                let kind = &*it.itemtype;
+                let unnamed = match kind {
+                    "course" => "Course total",
+                    "category" => "Category total",
+                    _ => "(unnamed)",
+                };
+                let grade = whole(&plain(&it.gradeformatted));
+                GradeRow {
+                    name: Some(plain(&it.itemname)).filter(|n| !n.is_empty()).unwrap_or(unnamed.into()),
+                    kind: if it.itemmodule.is_empty() { kind.into() } else { it.itemmodule.0.clone() },
+                    total: matches!(kind, "course" | "category"),
+                    cmid: it.cmid.filter(|&c| c != 0),
+                    grade: if grade.is_empty() { "-".into() } else { grade },
+                    range: plain(&it.rangeformatted),
+                    percentage: whole(&plain(&it.percentageformatted)),
+                    weight: if &*it.weightformatted == "-" { String::new() } else { it.weightformatted.0.clone() },
+                    feedback: text(&it.feedback),
+                    graded_at: iso(it.gradedategraded),
+                }
+            })
+            .collect())
+    }
+
+    /// Finds an assignment by its cmid; `course` 0 searches all courses. Returns the course name too.
+    pub async fn find_assignment(&self, user: UserId, cmid: i64, course: i64) -> Result<(ws::Assignment, String)> {
+        let out = self.get(user, &ws::Assignments { courseids: courses(course) }).await?;
+        out.courses
+            .iter()
+            .find_map(|c| Some((c.assignments.iter().find(|a| a.cmid == cmid)?.clone(), plain(&c.fullname))))
+            .ok_or_else(|| not_found("Assignment"))
+    }
+
+    pub async fn describe_assignment(&self, user: UserId, a: &ws::Assignment, course: &str) -> Result<Assignment> {
+        let status = self.get(user, &ws::SubmissionStatus { assignid: a.id }).await?;
+        let number = |name| a.config("file", name).parse::<i64>().ok().filter(|n| *n >= 0);
+
+        let submission = status.lastattempt.as_ref().map(|last| {
+            let sub = status.submission().cloned().unwrap_or_default();
+            Submission {
+                status: status_name(&sub.status),
+                grading: last.gradingstatus.0.clone(),
+                modified: iso(sub.timemodified),
+                can_edit: last.canedit.0,
+                needs_submit: a.submissiondrafts.0 && &*sub.status == "draft",
+                locked: last.locked.0,
+                files: links(sub.files("file")),
+                text: sub.text("onlinetext").to_owned(),
+            }
+        });
+        let feedback = status.feedback.as_ref().and_then(|fb| {
+            let comments: Vec<&str> = fb
+                .plugins
+                .iter()
+                .flat_map(|p| &p.editorfields)
+                .map(|f| &*f.text)
+                .filter(|t| !text(t).is_empty())
+                .collect();
+            let files = links(fb.plugins.iter().flat_map(|p| p.files()));
+            let grade = text(&fb.gradefordisplay);
+            (!grade.is_empty() || !comments.is_empty() || !files.is_empty()).then(|| Feedback {
+                grade,
+                graded_at: iso(fb.gradeddate),
+                comments: self.html.local(&comments.join("<br>")),
+                files,
+            })
+        });
+
+        Ok(Assignment {
+            id: a.id,
+            cmid: a.cmid,
+            course_id: a.course,
+            course: course.into(),
+            name: plain(&a.name),
+            url: format!("{}/mod/assign/view.php?id={}", self.site(), a.cmid),
+            opens: iso(a.allowsubmissionsfromdate),
+            due: iso(a.duedate),
+            cutoff: iso(a.cutoffdate),
+            extension_due: status.lastattempt.as_ref().and_then(|l| iso(l.extensionduedate)),
+            description: self.html.local(&a.intro),
+            attachments: links(&a.introattachments),
+            files: a.takes_files(),
+            max_files: number("maxfilesubmissions"),
+            max_bytes: number("maxsubmissionsizebytes").filter(|n| *n > 0),
+            file_types: a.config("file", "filetypeslist").into(),
+            online_text: a.takes_text(),
+            submit_button: a.submissiondrafts.0,
+            team: a.teamsubmission.0,
+            submission,
+            feedback,
+        })
+    }
+
+    async fn find_choice(&self, user: UserId, cmid: i64, course: i64) -> Result<ws::Choice> {
+        let out = self.get(user, &ws::Choices { courseids: courses(course) }).await?;
+        out.choices.into_iter().find(|c| c.coursemodule == cmid).ok_or_else(|| not_found("Choice"))
+    }
+
+    pub async fn choice(&self, user: UserId, cmid: i64, course: i64) -> Result<Choice> {
+        let c = self.find_choice(user, cmid, course).await?;
+        let options_query = ws::ChoiceOptions { choiceid: c.id };
+        let (me, opts, results) = tokio::try_join!(self.userid(user), self.get(user, &options_query), async {
+            fallback(self.get(user, &ws::ChoiceResults { choiceid: c.id }).await, ws::Results::default())
+        },)?;
+
+        // Results list the users without an answer under option 0.
+        let picks: HashMap<i64, &ws::ChoiceResult> =
+            results.options.iter().filter(|r| r.id != 0).map(|r| (r.id, r)).collect();
+        let unanswered = results
+            .options
+            .iter()
+            .filter(|r| r.id == 0)
+            .flat_map(|r| &r.userresponses)
+            .map(|u| plain(&u.fullname))
+            .collect();
+
+        // A closed choice has no options, so the results stand in for them.
+        let closed = opts.options.is_empty();
+        let rows: Vec<ws::ChoiceOption> = if closed {
+            results
+                .options
+                .iter()
+                .filter(|r| r.id != 0)
+                .map(|r| ws::ChoiceOption {
+                    id: r.id,
+                    text: r.text.clone(),
+                    maxanswers: r.maxanswer,
+                    disabled: ws::Flag(true),
+                    ..Default::default()
+                })
+                .collect()
+        } else {
+            opts.options
+        };
+        let options: Vec<ChoiceOption> = rows
+            .iter()
+            .map(|o| {
+                let result = picks.get(&o.id);
+                let people = result.map_or(&[][..], |r| &r.userresponses);
+                ChoiceOption {
+                    id: o.id,
+                    text: plain(&o.text),
+                    checked: o.checked.0 || people.iter().any(|u| u.userid == me),
+                    disabled: o.disabled.0,
+                    count: o.countanswers.or(result.and_then(|r| r.numberofuser)),
+                    max: o.maxanswers.filter(|&m| c.limitanswers.0 && m != 0),
+                    people: people.iter().map(|u| plain(&u.fullname)).collect(),
+                }
+            })
+            .collect();
+
+        let answered = options.iter().any(|o| o.checked);
+        let open = options.iter().any(|o| !o.disabled || o.checked);
+        Ok(Choice {
+            id: c.id,
+            cmid,
+            name: plain(&c.name),
+            intro: self.html.local(&c.intro),
+            multiple: c.allowmultiple.0,
+            answered,
+            can_answer: !closed && open && (!answered || c.allowupdate.0),
+            note: if closed {
+                opts.warnings.iter().map(|w| &*w.message).collect::<Vec<_>>().join("; ")
+            } else {
+                String::new()
+            },
+            options,
+            unanswered,
+        })
+    }
+
+    pub async fn answer_choice(&self, user: UserId, cmid: i64, course: i64, responses: Vec<i64>) -> Result<()> {
+        let c = self.find_choice(user, cmid, course).await?;
+        if responses.is_empty() || (responses.len() > 1 && !c.allowmultiple.0) {
+            return Err(Error::bad("moodle", "Pick one option"));
+        }
+
+        let out = self.run(user, &ws::SubmitChoice { choiceid: c.id, responses }).await?;
+        super::check("Choice", &out.warnings)
+    }
+
+    pub async fn publication(&self, user: UserId, cmid: i64) -> Result<Publication> {
+        let p = self.web(user, |w| async move { w.publication(cmid).await }).await?;
+        Ok(Publication { cmid, own: p.own, files: p.files, can_upload: p.can_upload })
+    }
+
+    pub async fn open_file(&self, user: UserId, url: &str) -> Result<moodle::File> {
+        self.with_token(user, |token| async move { self.client.open_file(url, &token).await }).await
+    }
+
+    /// A page activity's index.html, sanitized. Pages are read whole, so they're capped.
+    pub async fn page_html(&self, user: UserId, url: &str) -> Result<String> {
+        const MAX_PAGE: usize = 8 << 20;
+        let f = self.open_file(user, url).await?;
+        let mut body = f.response.bytes_stream();
+        let mut data = vec![];
+        while let Some(chunk) = body.next().await {
+            data.extend_from_slice(&chunk?);
+            if data.len() > MAX_PAGE {
+                return Err(Error::bad("moodle", "Page is too large"));
+            }
+        }
+        Ok(self.html.local(&String::from_utf8_lossy(&data)))
+    }
+}

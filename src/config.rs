@@ -43,6 +43,10 @@ pub struct Config {
     #[arg(long, env = "OIDC_CLIENT_SECRET", hide_env_values = true)]
     pub oidc_client_secret: Option<String>,
 
+    /// The one Moodle site users connect to.
+    #[arg(long, env = "MOODLE_URL", default_value = "https://moodle.spengergasse.at/")]
+    pub moodle_url: Url,
+
     #[arg(skip)]
     pub upstreams: Upstreams,
 }

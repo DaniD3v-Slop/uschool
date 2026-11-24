@@ -1,0 +1,359 @@
+//! Moodle access for each user, written by an AI. Reads go through the web service with a token from the stored
+//! login; publications need a website session, since the web service can't change them. Once Moodle rejects a
+//! login, it's never sent again until the user changes it, because the school locks accounts after a few wrong
+//! passwords.
+
+mod html;
+pub mod routes;
+mod submit;
+mod uploads;
+mod views;
+
+use std::{
+    collections::HashMap,
+    future::Future,
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicU64, Ordering},
+    },
+    time::{Duration, Instant},
+};
+
+use axum::http::StatusCode;
+use bytes::Bytes;
+use moodle::{Client, Function, web::WebSession};
+use rusqlite::OptionalExtension;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+
+use crate::{
+    config::Config,
+    db::{Db, UserId},
+    error::{Error, Result, truncate},
+};
+
+const SERVICE: &str = "moodle";
+const CACHE_TTL: Duration = Duration::from_secs(60);
+const CACHE_BYTES: u64 = 32 << 20;
+const COOLDOWN: Duration = Duration::from_secs(60);
+
+#[derive(Serialize, Deserialize, Clone)]
+struct Login {
+    user: String,
+    password: String,
+}
+
+#[derive(Deserialize)]
+pub struct LoginInput {
+    /// The website still sends the site address; anything but the configured site is refused.
+    #[serde(default)]
+    url: String,
+    #[serde(default)]
+    user: String,
+    /// Left empty, the stored password stays, provided the user name is unchanged.
+    #[serde(default)]
+    password: String,
+}
+
+#[derive(Default)]
+struct UserState {
+    /// Serializes logins, so parallel requests share one token instead of each logging in.
+    busy: tokio::sync::Mutex<()>,
+    /// Set when Moodle rejects a newly entered login, to slow down guessing.
+    cooldown: Mutex<Option<Instant>>,
+    /// Bumping it makes every cached answer of the user stale.
+    generation: AtomicU64,
+    web: tokio::sync::Mutex<Option<Arc<WebSession>>>,
+    /// The key of a login the website refused, so it isn't tried there again.
+    web_refused: Mutex<Option<String>>,
+}
+
+/// User, generation, token and call. With the token in the key, a retry after a renewal never joins a request
+/// still running with the refused token.
+type CacheKey = (UserId, u64, String, String);
+
+#[derive(Clone)]
+pub struct Moodle {
+    client: Client,
+    db: Arc<Db>,
+    users: Arc<Mutex<HashMap<UserId, Arc<UserState>>>>,
+    /// Equal reads in flight share one request.
+    cache: moka::future::Cache<CacheKey, Bytes>,
+    html: Arc<html::Html>,
+    uploads: uploads::Uploads,
+}
+
+fn not_connected(detail: &str) -> Error {
+    Error::new(StatusCode::CONFLICT, "moodle_not_connected", detail)
+}
+
+/// The detail never contains a file address, since those carry the token.
+impl From<moodle::Error> for Error {
+    fn from(e: moodle::Error) -> Self {
+        use moodle::Error as E;
+        let status = match &e {
+            E::InvalidLogin(_) => return not_connected("Moodle rejects the stored login"),
+            E::NotFound(_) => StatusCode::NOT_FOUND,
+            E::BadUrl(_) | E::Refused(_) => StatusCode::BAD_REQUEST,
+            E::InvalidToken | E::Moodle { .. } | E::WebLogin | E::LoggedOut | E::Http(_) => StatusCode::BAD_GATEWAY,
+        };
+        if status == StatusCode::BAD_GATEWAY {
+            let code = if let E::Moodle { code, .. } = &e { code.as_str() } else { "" };
+            tracing::warn!(code, "moodle: {e}");
+        }
+        Error::new(status, "moodle", truncate(e.to_string(), 300))
+    }
+}
+
+impl Moodle {
+    pub fn new(config: &Config, db: Arc<Db>) -> reqwest::Result<Self> {
+        // File addresses carry the token, so a redirect must not forward it to another host.
+        let http = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .connect_timeout(Duration::from_secs(10))
+            .read_timeout(Duration::from_secs(60))
+            .build()?;
+        let client = Client::new(http, config.moodle_url.clone());
+        let cache = moka::future::Cache::builder()
+            .max_capacity(CACHE_BYTES)
+            .weigher(|k: &CacheKey, v: &Bytes| u32::try_from(k.2.len() + k.3.len() + v.len()).unwrap_or(u32::MAX))
+            .time_to_live(CACHE_TTL)
+            .build();
+        Ok(Self {
+            html: Arc::new(html::Html::new(client.base())),
+            uploads: uploads::Uploads::new(config.data_dir.join("moodle-uploads")),
+            client,
+            db,
+            users: Arc::default(),
+            cache,
+        })
+    }
+
+    fn state(&self, user: UserId) -> Arc<UserState> {
+        self.users.lock().expect("lock").entry(user).or_default().clone()
+    }
+
+    /// The site address without the trailing slash, as users write it.
+    fn site(&self) -> &str {
+        self.client.base().as_str().trim_end_matches('/')
+    }
+
+    fn login(&self, user: UserId) -> Result<Option<Login>> {
+        self.db.login(user, SERVICE)
+    }
+
+    /// Identifies a login without storing the password twice.
+    fn key(&self, login: &Login) -> String {
+        let digest = Sha256::digest([self.site(), &login.user, &login.password].join("\0"));
+        digest.iter().take(8).map(|b| format!("{b:02x}")).collect()
+    }
+
+    /// Returns the key of the login the token belongs to, the token, and the key of a rejected login.
+    fn token_row(&self, user: UserId) -> Result<(Option<String>, Option<String>, Option<String>)> {
+        let row = self.db.with(|c| {
+            c.query_row("SELECT token_key, token, blocked_login FROM moodle_state WHERE user_id = ?1", [user], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+            })
+            .optional()
+        })?;
+        Ok(row.unwrap_or_default())
+    }
+
+    fn set_token_row(&self, user: UserId, key: &str, token: Option<&str>, blocked: Option<&str>) -> Result<()> {
+        self.db.with(|c| {
+            c.execute(
+                "INSERT INTO moodle_state (user_id, token_key, token, blocked_login) VALUES (?1, ?2, ?3, ?4)
+                 ON CONFLICT DO UPDATE SET token_key = excluded.token_key, token = excluded.token,
+                 blocked_login = excluded.blocked_login",
+                (user, key, token, blocked),
+            )
+        })?;
+        Ok(())
+    }
+
+    /// Shows whether a login is stored and whether Moodle rejected it, without the password.
+    pub fn status(&self, user: UserId) -> Result<serde_json::Value> {
+        let login = self.login(user)?;
+        let blocked = match &login {
+            Some(l) => self.token_row(user)?.2 == Some(self.key(l)),
+            None => false,
+        };
+        Ok(serde_json::json!({
+            "configured": login.is_some(),
+            "url": self.site(),
+            "user": login.as_ref().map_or("", |l| l.user.as_str()),
+            "blocked": blocked,
+        }))
+    }
+
+    /// Stores the login only after Moodle accepted it once.
+    pub async fn set_login(&self, user: UserId, input: LoginInput) -> Result<()> {
+        let fail = |m: &str| Error::bad("moodle_login", m);
+        let url = input.url.trim().trim_end_matches('/');
+        if !url.is_empty() && url != self.site() {
+            return Err(fail(&format!("This server connects to {} only", self.site())));
+        }
+        let state = self.state(user);
+        let _busy = state.busy.lock().await;
+
+        let name = input.user.trim().to_owned();
+        let kept = self.login(user)?.filter(|o| o.user == name).map(|o| o.password);
+        let new =
+            Login { password: Some(input.password).filter(|p| !p.is_empty()).or(kept).unwrap_or_default(), user: name };
+        if new.user.is_empty() || new.password.is_empty() {
+            return Err(fail("User and password are needed"));
+        }
+        let key = self.key(&new);
+        if self.token_row(user)?.2.as_deref() == Some(key.as_str()) {
+            return Err(fail("Moodle already rejected this login"));
+        }
+        if state.cooldown.lock().expect("lock").is_some_and(|until| Instant::now() < until) {
+            return Err(fail("Moodle just rejected a login, try again in a minute"));
+        }
+        let token = match self.client.login(&new.user, &new.password).await {
+            Ok(token) => token,
+            Err(moodle::Error::InvalidLogin(_)) => {
+                *state.cooldown.lock().expect("lock") = Some(Instant::now() + COOLDOWN);
+                return Err(fail("Wrong user or password"));
+            }
+            Err(e) => return Err(fail(&truncate(e.to_string(), 300))),
+        };
+        self.db.set_login(user, SERVICE, &new)?;
+        self.set_token_row(user, &key, Some(&token), None)?;
+        *state.web.lock().await = None;
+        *state.web_refused.lock().expect("lock") = None;
+        state.generation.fetch_add(1, Ordering::Relaxed);
+        Ok(())
+    }
+
+    /// Makes the next reads ask Moodle again.
+    pub fn refresh(&self, user: UserId) {
+        self.state(user).generation.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// Returns the stored token, or logs in once for a new one. `rejected` is a token Moodle just refused.
+    async fn token(&self, user: UserId, rejected: Option<&str>) -> Result<String> {
+        let login = self.login(user)?.ok_or_else(|| not_connected("Moodle is not connected"))?;
+        let key = self.key(&login);
+        let state = self.state(user);
+        let _busy = state.busy.lock().await;
+        let (token_key, token, blocked) = self.token_row(user)?;
+        if blocked.as_deref() == Some(key.as_str()) {
+            return Err(not_connected("Moodle rejects the stored login"));
+        }
+        if let Some(token) =
+            token.filter(|t| token_key.as_deref() == Some(key.as_str()) && Some(t.as_str()) != rejected)
+        {
+            return Ok(token);
+        }
+        match self.client.login(&login.user, &login.password).await {
+            Ok(token) => {
+                self.set_token_row(user, &key, Some(&token), None)?;
+                Ok(token)
+            }
+            Err(e @ moodle::Error::InvalidLogin(_)) => {
+                self.set_token_row(user, &key, None, Some(&key))?;
+                Err(e.into())
+            }
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    /// Runs `run` with the token and retries once with a new token when Moodle refuses the old one.
+    async fn with_token<T, Fut>(&self, user: UserId, run: impl Fn(String) -> Fut) -> Result<T>
+    where
+        Fut: Future<Output = moodle::Result<T>>,
+    {
+        let token = self.token(user, None).await?;
+        match run(token.clone()).await {
+            Err(moodle::Error::InvalidToken) => Ok(run(self.token(user, Some(&token)).await?).await?),
+            other => Ok(other?),
+        }
+    }
+
+    /// Reads are cached for a minute, so switching tabs doesn't hit Moodle again.
+    async fn get<F: Function>(&self, user: UserId, f: &F) -> Result<F::Output> {
+        let key = format!("{}{}", F::NAME, serde_json::to_string(f).expect("parameters serialize"));
+        let generation = self.state(user).generation.load(Ordering::Relaxed);
+        let body = self
+            .with_token(user, |token| {
+                let key = (user, generation, token.clone(), key.clone());
+                async move {
+                    let fetch = self.client.call_raw(&token, F::NAME, f);
+                    self.cache.try_get_with(key, fetch).await.map_err(|e| (*e).clone())
+                }
+            })
+            .await?;
+        Ok(moodle::ws::parse::<F>(&body)?)
+    }
+
+    /// Calls that change something skip the cache and make the user's cached answers stale.
+    async fn run<F: Function>(&self, user: UserId, f: &F) -> Result<F::Output> {
+        let out = self.with_token(user, |token| async move { self.client.call(&token, f).await }).await;
+        self.refresh(user);
+        out
+    }
+
+    async fn userid(&self, user: UserId) -> Result<i64> {
+        Ok(self.get(user, &moodle::ws::SiteInfo {}).await?.userid)
+    }
+
+    /// Runs `run` on the website session and logs in again once when the session expired.
+    async fn web<T, Fut>(&self, user: UserId, run: impl Fn(Arc<WebSession>) -> Fut) -> Result<T>
+    where
+        Fut: Future<Output = moodle::Result<T>>,
+    {
+        let state = self.state(user);
+        for _ in 0..2 {
+            let session = self.web_session(user, &state).await?;
+            match run(session.clone()).await {
+                Err(moodle::Error::LoggedOut) => {
+                    let mut web = state.web.lock().await;
+                    if web.as_ref().is_some_and(|s| Arc::ptr_eq(s, &session)) {
+                        *web = None;
+                    }
+                }
+                other => return Ok(other?),
+            }
+        }
+        Err(moodle::Error::LoggedOut.into())
+    }
+
+    async fn web_session(&self, user: UserId, state: &UserState) -> Result<Arc<WebSession>> {
+        let mut web = state.web.lock().await;
+        if let Some(session) = &*web {
+            return Ok(session.clone());
+        }
+        let login = self.login(user)?.ok_or_else(|| not_connected("Moodle is not connected"))?;
+        let key = self.key(&login);
+        // A login the web service rejected is wrong, so the website doesn't get to try it either.
+        if self.token_row(user)?.2.as_deref() == Some(key.as_str()) {
+            return Err(not_connected("Moodle rejects the stored login"));
+        }
+        if state.web_refused.lock().expect("lock").as_deref() == Some(key.as_str()) {
+            return Err(moodle::Error::WebLogin.into());
+        }
+        match WebSession::login(&self.client, &login.user, &login.password).await {
+            Ok(session) => Ok(web.insert(Arc::new(session)).clone()),
+            Err(e) => {
+                if matches!(e, moodle::Error::WebLogin) {
+                    *state.web_refused.lock().expect("lock") = Some(key);
+                }
+                Err(e.into())
+            }
+        }
+    }
+}
+
+/// Moodle reports some refusals as warnings in an otherwise successful answer.
+fn check(step: &str, warnings: &[moodle::ws::Warning]) -> Result<()> {
+    if warnings.is_empty() {
+        return Ok(());
+    }
+
+    let one = |w: &moodle::ws::Warning| {
+        let text = [&*w.message, &*w.item].into_iter().filter(|p| !p.is_empty()).collect::<Vec<_>>().join(" ");
+        if w.warningcode.is_empty() { text } else { format!("{text} ({})", &*w.warningcode) }
+    };
+    Err(Error::bad("moodle", format!("{step}: {}", warnings.iter().map(one).collect::<Vec<_>>().join("; "))))
+}

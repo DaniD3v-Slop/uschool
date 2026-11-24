@@ -41,16 +41,16 @@ The Moodle tab is the school Moodle (moodle.spengergasse.at) inside the hub: cou
 
 ## Login
 
-Stored in `/data/moodle.json` (0600): `{url, user, password}`. Saving the card does **one** login at Moodle and stores the login only if it worked; an empty password keeps the stored one. For development the server also takes `MOODLE_USERNAME` / `MOODLE_PASSWORD` from the environment when no file exists.
+Each user's login is stored in `school.db`. Saving the card does **one** login at Moodle and stores the login only if it worked; an empty password keeps the stored one. After Moodle rejects a newly entered login, the next attempt has to wait a minute. The server connects to one site only (`MOODLE_URL`).
 
 Two ways in, both with that login:
 
 | | What | Used for |
 |---|---|---|
-| web service | `login/token.php`, service `moodle_mobile_app` (the Moodle app's API); the key it returns is kept in `/data/moodle-token.json` | everything with an API: courses, contents, timeline, grades, assignments, choices, files, uploads |
+| web service | `login/token.php`, service `moodle_mobile_app` (the Moodle app's API); the key it returns is kept in `school.db` | everything with an API: courses, contents, timeline, grades, assignments, choices, files, uploads |
 | website session | the normal login form, cookies in memory only | the publication plugin, which has no API |
 
-**Never retry a rejected login** (the school locks accounts). A rejected password marks the login as blocked (hash in `moodle-token.json`); every call fails with `moodle_not_connected` until the login is changed in Settings. An expired key is replaced once by a fresh login. A website session that ran out is logged in again once.
+**Never retry a rejected login** (the school locks accounts). A rejected password marks the login as blocked (a hash in `school.db`); every call fails with `moodle_not_connected` until the login is changed in Settings. An expired key is replaced once by a fresh login. A website session that ran out is logged in again once.
 
 ## Speed
 
@@ -62,7 +62,7 @@ Two ways in, both with that login:
 
 ## Files
 
-Moodle file addresses (`pluginfile.php`) only work with the key, so the browser never gets them: every file goes through `/api/moodle/file?url=`, which only fetches addresses on the Moodle host itself and adds the key there. Embedded images and links in teacher text are rewritten to that route (`local_html`). The httpx request log blanks the key (`_NoToken` filter): never log a file address yourself.
+Moodle file addresses (`pluginfile.php`) only work with the key, so the browser never gets them: every file goes through `/api/moodle/file?url=`, which only fetches addresses on the Moodle host itself and adds the key there. Embedded images and links in teacher text are rewritten to that route while the HTML is sanitized (ammonia). Redirects aren't followed and transport errors drop the address: never log a file address yourself.
 
 ## Hand-in (assignments)
 
@@ -109,14 +109,13 @@ The hub cannot read the model's disk, hence the two steps for a hand-in. Writing
 
 ## Data
 
-| File in `/data` | What |
+| Where | What |
 |---|---|
-| `moodle.json` | the login (0600) |
-| `moodle-token.json` | the web service key, or the hash of a blocked login (0600) |
-| `moodle-uploads/` | files on their way into a submission or publication, removed after an hour |
+| `school.db`, `logins` | each user's login |
+| `school.db`, `moodle_state` | the web service key, or the hash of a blocked login |
+| `DATA_DIR/moodle-uploads/<user>/` | files on their way into a submission or publication, removed after an hour |
 
 ## Testing
 
-- `cd server && ../.venv/bin/python -m pytest tests` runs against a fake Moodle (`httpx.MockTransport`) and fake publication pages: login once, renewal, never retrying a wrong password, cache, file address checks, hand-in keeping files, choices, publication pages and the upload form flow.
+- `just test --test moodle` runs against a fake Moodle (wiremock): login once, renewal, never retrying a wrong password, cache, file address checks, hand-in keeping files, choices. The `moodle` crate's unit tests cover publication pages and the upload form.
 - Against the real Moodle only read: the account is real. Votes, hand-ins and publication uploads only on the user's word.
-- A dev copy with the real data: uvicorn on the dev box's tailnet address (`--host DEV_TAILNET_IP --port 8791`, `APP_AUTH=none`, the login in the environment), opened in the user's Chrome at `http://dev-box:8791/moodle`. Stop it when done: it has no login of its own.

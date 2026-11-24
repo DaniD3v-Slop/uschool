@@ -19,7 +19,9 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
+moodle = { path = "crates/moodle" }
 webuntis = { path = "crates/webuntis" }
+ammonia = "4.2.5"
 axum = { version = "0.8.9", features = ["macros"] }
 axum-extra = { version = "0.12.6", features = ["cookie"] }
 base64.workspace = true
@@ -49,7 +51,8 @@ rusqlite_migration = "2.9.0"
 openidconnect = { version = "4.1.0", default-features = false }
 rusqlite = { version = "0.43", features = ["bundled"] }
 mail-parser = "1.0.2"
-moka = { version = "0.12.16", features = ["sync"] }
+moka = { version = "0.12.16", features = ["sync", "future"] }
+html2text = "0.17.4"
 pdf-writer = "0.15.0"
 
 [dev-dependencies]

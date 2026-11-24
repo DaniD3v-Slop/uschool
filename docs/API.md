@@ -106,9 +106,10 @@ names the days), `400 untis_login` (detail says why: rejected, school not found,
 
 ## Moodle
 
-The school Moodle (moodle.spengergasse.at) through its mobile app web service. Own login (`/data/moodle.json`), checked
-once at Moodle before it is stored; a rejected login blocks every call until the login is changed. Every read is cached
-for 60 s on the server; `POST /api/moodle/refresh` empties that cache (the reload button). Times are ISO UTC.
+The school Moodle (`MOODLE_URL`, default moodle.spengergasse.at) through its mobile app web service. Each user's own
+login (in `school.db`), checked once at Moodle before it is stored; a rejected login blocks that user's Moodle calls until
+the login is changed. Reads are cached for 60 s on the server; `POST /api/moodle/refresh` drops the user's cache (the
+reload button). Times are ISO UTC.
 Errors: 409 `moodle_not_connected` (no login, or Moodle rejects it), 400 / 404 / 502 `moodle` with Moodle's message.
 
 | Route | What |

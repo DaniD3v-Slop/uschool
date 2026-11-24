@@ -7,6 +7,7 @@ pub mod error;
 pub mod extract;
 pub mod mcp;
 pub mod microsoft;
+pub mod moodle;
 pub mod prefs;
 pub mod store;
 pub mod untis;
@@ -42,6 +43,7 @@ pub struct Inner {
     pub auth: auth::Auth,
     pub ms: microsoft::Accounts,
     pub untis: untis::Untis,
+    pub moodle: moodle::Moodle,
 }
 
 impl Deref for App {
@@ -66,6 +68,7 @@ impl App {
             auth: auth::Auth::new(&config, &db)?,
             ms: microsoft::Accounts::new(http, config.upstreams.clone(), db.clone()),
             untis: untis::Untis::new(config.upstreams.clone(), db.clone())?,
+            moodle: moodle::Moodle::new(&config, db.clone())?,
             db,
             config,
         })))
@@ -77,6 +80,7 @@ pub fn router(app: App) -> Router {
         .route("/api/prefs/{item}", put(set_pref))
         .merge(microsoft::routes::routes())
         .merge(untis::routes::routes())
+        .merge(moodle::routes::routes())
         .merge(mcp::token_routes())
         .route_layer(middleware::from_fn_with_state(app.clone(), auth::require));
 

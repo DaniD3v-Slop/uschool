@@ -1,0 +1,355 @@
+//! Moodle routes against a mocked Moodle, no real school account. Written by an AI.
+
+mod common;
+
+use axum::{body::Body, http::Request};
+use common::{body, body_json, json};
+use serde_json::{Value, json};
+use url::Url;
+use wiremock::{
+    Mock, MockServer, ResponseTemplate,
+    matchers::{body_string_contains, method, path},
+};
+
+const WS: &str = "/webservice/rest/server.php";
+
+async fn moodle() -> (MockServer, common::Server) {
+    let mock = MockServer::start().await;
+    let site = Url::parse(&format!("{}/", mock.uri())).unwrap();
+    let s = common::server_with(&[], |c| c.moodle_url = site);
+    ws(&mock, "core_webservice_get_site_info", json!({"userid": 5, "sitename": "Test"})).await;
+    (mock, s)
+}
+
+async fn ws(mock: &MockServer, function: &str, answer: Value) {
+    Mock::given(path(WS))
+        .and(body_string_contains(format!("wsfunction={function}&")))
+        .respond_with(ResponseTemplate::new(200).set_body_json(answer))
+        .mount(mock)
+        .await;
+}
+
+async fn tokens(mock: &MockServer, answer: Value) {
+    Mock::given(path("/login/token.php"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(answer))
+        .mount(mock)
+        .await;
+}
+
+async fn accepts(mock: &MockServer) {
+    tokens(mock, json!({"token": "TK1"})).await;
+}
+
+async fn sent(mock: &MockServer, needle: &str) -> Vec<String> {
+    let seen = mock.received_requests().await.unwrap();
+    seen.iter().map(|r| String::from_utf8_lossy(&r.body).into_owned()).filter(|b| b.contains(needle)).collect()
+}
+
+async fn logins(mock: &MockServer) -> usize {
+    let seen = mock.received_requests().await.unwrap();
+    seen.iter().filter(|r| r.url.path() == "/login/token.php").count()
+}
+
+async fn connect(s: &common::Server) -> u16 {
+    s.send(json("POST", "/api/moodle/login", json!({"user": "me", "password": "pw"}))).await.status().as_u16()
+}
+
+#[tokio::test]
+async fn login_is_kept_only_once_moodle_accepts_it() {
+    let (mock, s) = moodle().await;
+    assert_eq!(s.get("/api/moodle").await.status(), 409);
+
+    tokens(&mock, json!({"error": "Invalid login", "errorcode": "invalidlogin"})).await;
+    assert_eq!(connect(&s).await, 400);
+    // The cooldown keeps a second guess from reaching Moodle.
+    assert_eq!(connect(&s).await, 400);
+    assert_eq!(logins(&mock).await, 1);
+
+    let status = body_json(s.get("/api/moodle/login").await).await;
+    assert_eq!(status["configured"], false);
+}
+
+#[tokio::test]
+async fn one_token_serves_many_reads_and_is_renewed_once_refused() {
+    let (mock, s) = moodle().await;
+    accepts(&mock).await;
+    assert_eq!(connect(&s).await, 200);
+    let status = body_json(s.get("/api/moodle/login").await).await;
+    assert_eq!(status, json!({"configured": true, "url": mock.uri(), "user": "me", "blocked": false}));
+    assert!(!status.to_string().contains("pw"));
+
+    ws(&mock, "core_enrol_get_users_courses", json!([])).await;
+    ws(&mock, "gradereport_overview_get_course_grades", json!({"grades": []})).await;
+    ws(&mock, "core_calendar_get_action_events_by_timesort", json!({"events": []})).await;
+    for _ in 0..3 {
+        assert_eq!(s.get("/api/moodle").await.status(), 200);
+    }
+    assert_eq!(logins(&mock).await, 1);
+    assert_eq!(sent(&mock, "wsfunction=core_enrol_get_users_courses&").await.len(), 1, "reads are cached");
+
+    mock.reset().await;
+    // The old token is refused once, then the new one works.
+    Mock::given(path(WS))
+        .and(body_string_contains("wstoken=TK1&"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"exception": "x", "errorcode": "invalidtoken"})))
+        .with_priority(1)
+        .mount(&mock)
+        .await;
+    ws(&mock, "core_webservice_get_site_info", json!({"userid": 5})).await;
+    ws(&mock, "core_course_get_contents", json!([])).await;
+    ws(&mock, "core_enrol_get_users_courses", json!([])).await;
+    ws(&mock, "gradereport_user_get_grade_items", json!({"usergrades": []})).await;
+    tokens(&mock, json!({"token": "TK2"})).await;
+    s.app.moodle.refresh(common::local_user(&s));
+    let res = s.get("/api/moodle/courses/3").await;
+    assert_eq!(res.status(), 200, "{}", String::from_utf8_lossy(&body(res).await));
+    assert_eq!(logins(&mock).await, 1, "one renewal for all reads in flight");
+}
+
+#[tokio::test]
+async fn a_rejected_stored_login_is_never_sent_again() {
+    let (mock, s) = moodle().await;
+    accepts(&mock).await;
+    assert_eq!(connect(&s).await, 200);
+
+    // The password changed at school and the token expired.
+    mock.reset().await;
+    tokens(&mock, json!({"error": "Invalid login", "errorcode": "invalidlogin"})).await;
+    Mock::given(path(WS))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"exception": "x", "errorcode": "invalidtoken"})))
+        .mount(&mock)
+        .await;
+    assert_eq!(s.get("/api/moodle").await.status(), 409);
+    assert_eq!(s.get("/api/moodle").await.status(), 409);
+    assert_eq!(logins(&mock).await, 1);
+    assert_eq!(body_json(s.get("/api/moodle/login").await).await["blocked"], true);
+}
+
+#[tokio::test]
+async fn home_lists_current_courses_and_due_work() {
+    let (mock, s) = moodle().await;
+    accepts(&mock).await;
+    connect(&s).await;
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64;
+    ws(
+        &mock,
+        "core_enrol_get_users_courses",
+        json!([
+            {"id": 3, "fullname": "Math &amp; more", "shortname": "M", "lastaccess": now - 10, "progress": 49.6},
+            {"id": 4, "fullname": "Old", "shortname": "O", "enddate": now - 1000},
+            {"id": 6, "fullname": "Physics", "shortname": "P", "lastaccess": now},
+        ]),
+    )
+    .await;
+    ws(
+        &mock,
+        "gradereport_overview_get_course_grades",
+        json!({"grades": [{"courseid": 3, "grade": "2"}, {"courseid": 6, "grade": "-"}]}),
+    )
+    .await;
+    ws(
+        &mock,
+        "core_calendar_get_action_events_by_timesort",
+        json!({"events": [{
+            "name": "HW is due", "activityname": "HW", "modulename": "assign", "timesort": now + 3600,
+            "course": {"id": 3, "fullname": "Math"}, "action": {"name": "Add submission", "actionable": true},
+            "url": format!("{}/mod/assign/view.php?id=21", mock.uri()),
+        }]}),
+    )
+    .await;
+
+    let home = body_json(s.get("/api/moodle").await).await;
+    let names: Vec<&str> = home["courses"].as_array().unwrap().iter().map(|c| c["name"].as_str().unwrap()).collect();
+    assert_eq!(names, ["Physics", "Math & more"]);
+    assert_eq!(home["courses"][1]["grade"], "2");
+    assert_eq!(home["courses"][1]["progress"], 50);
+    assert_eq!(home["courses"][0]["grade"], Value::Null);
+    let due = &home["due"][0];
+    assert_eq!(
+        (due["cmid"].as_i64(), due["name"].as_str(), due["action"].as_str()),
+        (Some(21), Some("HW"), Some("Add submission"))
+    );
+}
+
+fn file(mock: &MockServer, name: &str) -> Value {
+    json!({"filename": name, "filepath": "/", "mimetype": "application/pdf", "filesize": 3,
+           "fileurl": format!("{}/webservice/pluginfile.php/1/assignsubmission_file/submission_files/9/{name}", mock.uri())})
+}
+
+/// An assignment taking up to five files, with `a.pdf` handed in as a draft.
+async fn assignment(mock: &MockServer, files: Value) {
+    let cfg = |name: &str, value: &str| json!({"plugin": "file", "subtype": "assignsubmission", "name": name, "value": value});
+    ws(
+        mock,
+        "mod_assign_get_assignments",
+        json!({"courses": [{"id": 3, "fullname": "Math", "assignments": [{
+            "id": 11, "cmid": 21, "course": 3, "name": "HW", "submissiondrafts": 1,
+            "configs": [cfg("enabled", "1"), cfg("maxfilesubmissions", "5"), cfg("maxsubmissionsizebytes", "1048576")],
+        }]}]}),
+    )
+    .await;
+    ws(mock, "mod_assign_get_submission_status", json!({"lastattempt": {"canedit": true, "gradingstatus": "notgraded",
+        "submission": {"status": "draft", "plugins": [{"type": "file", "fileareas": [{"area": "submission_files", "files": files}]}]}}}))
+    .await;
+}
+
+async fn upload(s: &common::Server, name: &str, data: Vec<u8>) -> String {
+    let req = Request::post(format!("/api/moodle/uploads?name={name}")).body(Body::from(data)).unwrap();
+    body_json(s.send(req).await).await["id"].as_str().unwrap().to_owned()
+}
+
+#[tokio::test]
+async fn adding_a_file_keeps_the_files_already_handed_in() {
+    let (mock, s) = moodle().await;
+    accepts(&mock).await;
+    connect(&s).await;
+    assignment(&mock, json!([file(&mock, "a.pdf")])).await;
+    Mock::given(method("GET"))
+        .and(path("/webservice/pluginfile.php/1/assignsubmission_file/submission_files/9/a.pdf"))
+        .respond_with(ResponseTemplate::new(200).set_body_raw("old", "application/pdf"))
+        .mount(&mock)
+        .await;
+    ws(&mock, "core_files_get_unused_draft_itemid", json!({"itemid": 77})).await;
+    Mock::given(path("/webservice/upload.php"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([{"itemid": 77}])))
+        .mount(&mock)
+        .await;
+    ws(&mock, "mod_assign_save_submission", json!([])).await;
+
+    let assignment = body_json(s.get("/api/moodle/assignments/21").await).await;
+    assert_eq!(assignment["submission"]["needsSubmit"], true);
+    assert_eq!(assignment["maxBytes"], 1048576);
+
+    let id = upload(&s, "b.pdf", b"new".to_vec()).await;
+    let res = s.send(json("POST", "/api/moodle/assignments/21/submission", json!({"add": [id]}))).await;
+    assert_eq!(res.status(), 200, "{}", String::from_utf8_lossy(&body(res).await));
+
+    let uploads = sent(&mock, "name=\"file_1\"").await;
+    assert_eq!(uploads.len(), 2);
+    assert!(uploads[0].contains("filename=\"a.pdf\"") && uploads[0].contains("old"));
+    assert!(uploads[1].contains("filename=\"b.pdf\"") && uploads[1].contains("new"));
+    let save = sent(&mock, "wsfunction=mod_assign_save_submission&").await;
+    assert!(save[0].contains("plugindata%5Bfiles_filemanager%5D=77"), "{}", save[0]);
+
+    // The upload was used up.
+    let again = s.send(json("POST", "/api/moodle/assignments/21/submission", json!({"add": [id]}))).await;
+    assert_eq!(again.status(), 400);
+}
+
+#[tokio::test]
+async fn removing_the_last_file_removes_the_submission() {
+    let (mock, s) = moodle().await;
+    accepts(&mock).await;
+    connect(&s).await;
+    assignment(&mock, json!([file(&mock, "a.pdf")])).await;
+    ws(&mock, "mod_assign_remove_submission", json!({"warnings": []})).await;
+
+    let res = s.send(json("POST", "/api/moodle/assignments/21/submission", json!({"remove": ["a.pdf"]}))).await;
+    assert_eq!(res.status(), 200);
+    assert_eq!(sent(&mock, "wsfunction=mod_assign_remove_submission&").await.len(), 1);
+    assert!(sent(&mock, "wsfunction=mod_assign_save_submission&").await.is_empty());
+}
+
+#[tokio::test]
+async fn files_too_large_or_for_the_wrong_plugin_are_refused_before_moodle_sees_them() {
+    let (mock, s) = moodle().await;
+    accepts(&mock).await;
+    connect(&s).await;
+    assignment(&mock, json!([])).await;
+
+    let id = upload(&s, "big.pdf", vec![b'x'; (1 << 20) + 1]).await;
+    let res = s.send(json("POST", "/api/moodle/assignments/21/submission", json!({"add": [id]}))).await;
+    assert_eq!(res.status(), 400);
+    let res = s.send(json("POST", "/api/moodle/assignments/21/submission", json!({"text": "<p>hi</p>"}))).await;
+    assert_eq!(res.status(), 400);
+    let seen = mock.received_requests().await.unwrap();
+    assert!(!seen.iter().any(|r| r.url.path() == "/webservice/upload.php"));
+}
+
+#[tokio::test]
+async fn moodle_warnings_fail_the_change() {
+    let (mock, s) = moodle().await;
+    accepts(&mock).await;
+    connect(&s).await;
+    assignment(&mock, json!([file(&mock, "a.pdf")])).await;
+    ws(
+        &mock,
+        "mod_assign_submit_for_grading",
+        json!([{"item": "HW", "warningcode": "couldnotsubmitforgrading", "message": "Not allowed"}]),
+    )
+    .await;
+
+    let res = s.send(json("POST", "/api/moodle/assignments/21/submit", json!({}))).await;
+    assert_eq!(res.status(), 400);
+    assert!(body_json(res).await["detail"].as_str().unwrap().contains("couldnotsubmitforgrading"));
+}
+
+#[tokio::test]
+async fn choices_show_the_own_pick_and_take_one_answer() {
+    let (mock, s) = moodle().await;
+    accepts(&mock).await;
+    connect(&s).await;
+    ws(
+        &mock,
+        "mod_choice_get_choices_by_courses",
+        json!({"choices": [{"id": 8, "coursemodule": 30, "name": "Trip", "allowupdate": 1}]}),
+    )
+    .await;
+    ws(
+        &mock,
+        "mod_choice_get_choice_options",
+        json!({"options": [{"id": 1, "text": "Vienna"}, {"id": 2, "text": "Graz"}]}),
+    )
+    .await;
+    ws(
+        &mock,
+        "mod_choice_get_choice_results",
+        json!({"options": [
+            {"id": 1, "text": "Vienna", "numberofuser": 1, "userresponses": [{"userid": 5, "fullname": "Me"}]},
+            {"id": 0, "userresponses": [{"userid": 6, "fullname": "Other"}]},
+        ]}),
+    )
+    .await;
+    ws(&mock, "mod_choice_submit_choice_response", json!({"warnings": []})).await;
+
+    let choice = body_json(s.get("/api/moodle/choices/30").await).await;
+    assert_eq!((choice["answered"].as_bool(), choice["canAnswer"].as_bool()), (Some(true), Some(true)));
+    assert_eq!(choice["options"][0]["checked"], true);
+    assert_eq!(choice["unanswered"], json!(["Other"]));
+
+    let two = s.send(json("POST", "/api/moodle/choices/30", json!({"options": [1, 2]}))).await;
+    assert_eq!(two.status(), 400);
+    let one = s.send(json("POST", "/api/moodle/choices/30", json!({"options": [2]}))).await;
+    assert_eq!(one.status(), 200);
+    assert!(sent(&mock, "wsfunction=mod_choice_submit_choice_response&").await[0].contains("responses%5B0%5D=2"));
+}
+
+#[tokio::test]
+async fn files_stream_from_the_site_only() {
+    let (mock, s) = moodle().await;
+    accepts(&mock).await;
+    connect(&s).await;
+    Mock::given(path("/pluginfile.php/1/a.html")).respond_with(ResponseTemplate::new(200)).expect(0).mount(&mock).await;
+    Mock::given(method("GET"))
+        .and(path("/webservice/pluginfile.php/1/a.html"))
+        .respond_with(ResponseTemplate::new(200).set_body_raw("<script>x</script>", "text/html"))
+        .mount(&mock)
+        .await;
+
+    let other = s.get("/api/moodle/file?url=https%3A%2F%2Fevil.example%2Fpluginfile.php%2F1%2Fa").await;
+    assert_eq!(other.status(), 400);
+
+    let url = format!("{}/pluginfile.php/1/a.html", mock.uri());
+    let res = s.get(&format!("/api/moodle/file?url={}", urlencoding(&url))).await;
+    assert_eq!(res.status(), 200);
+    // HTML downloads instead of running on the hub's origin.
+    assert!(common::header(&res, "content-disposition").starts_with("attachment"));
+    assert_eq!(common::header(&res, "x-content-type-options"), "nosniff");
+    let seen = mock.received_requests().await.unwrap();
+    let get = seen.iter().find(|r| r.url.path().ends_with("a.html")).unwrap();
+    assert!(get.url.query().unwrap().contains("token=TK1"));
+}
+
+fn urlencoding(s: &str) -> String {
+    url::form_urlencoded::byte_serialize(s.as_bytes()).collect()
+}

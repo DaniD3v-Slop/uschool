@@ -22,6 +22,7 @@ static MIGRATIONS: LazyLock<Migrations> = LazyLock::new(|| {
     Migrations::new(vec![
         M::up(include_str!("../migrations/0001_users.sql")),
         M::up(include_str!("../migrations/0002_untis.sql")),
+        M::up(include_str!("../migrations/0003_moodle.sql")),
     ])
 });
 
