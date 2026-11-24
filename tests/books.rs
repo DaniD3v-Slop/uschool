@@ -211,6 +211,17 @@ async fn a_downloaded_book_has_pages_text_and_search() {
     let page = String::from_utf8(body(page).await).unwrap();
     assert!(page.contains(r#"xlink:href="data:image/png;base64,UE5H""#), "{page}");
     assert_eq!(f.s.get("/api/books/1/pages/3.svg").await.status(), 404);
+
+    // The first request compresses the page into a file next to it; later ones send that file.
+    let br = axum::http::Request::get("/api/books/1/pages/1.svg").header("accept-encoding", "br");
+    let res = f.s.send(br.body(axum::body::Body::empty()).unwrap()).await;
+    assert_eq!(header(&res, "content-encoding"), "br");
+    let mut svg = String::new();
+    std::io::Read::read_to_string(&mut brotli::Decompressor::new(&body(res).await[..], 4096), &mut svg).unwrap();
+    assert_eq!(svg, page);
+    let books = f.s.app.config.data_dir.join("books");
+    let user = std::fs::read_dir(&books).unwrap().next().unwrap().unwrap().path();
+    assert!(user.join("1/p/1.svg.br").is_file());
     assert_eq!(body(f.s.get("/api/books/1/cover.jpg").await).await, b"JPG");
 
     let runs = body_json(f.s.get("/api/books/1/text/2").await).await;

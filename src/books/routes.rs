@@ -88,8 +88,10 @@ async fn page(
     req: Request,
 ) -> Result<Response> {
     let n = file.strip_suffix(".svg").and_then(|n| n.parse().ok()).ok_or_else(|| not_found("No such page"))?;
-    let mut res = serve(app.books.page(user, id, n)?, req).await;
+    let file = ServeFile::new(app.books.page(user, id, n).await?).precompressed_br();
+    let mut res = file.oneshot(req).await.expect("ServeFile is infallible").into_response();
     let headers = res.headers_mut();
+    headers.insert(header::VARY, HeaderValue::from_static("accept-encoding"));
     headers.insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static(SVG_CSP));
     headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("private, max-age=31536000, immutable"));
     headers.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));

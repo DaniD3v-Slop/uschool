@@ -11,7 +11,8 @@ pub mod routes;
 
 use std::{
     collections::{HashMap, HashSet},
-    path::PathBuf,
+    ffi::OsString,
+    path::{Path, PathBuf},
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
@@ -72,6 +73,23 @@ pub struct Books {
     downloads: Arc<tokio::sync::Semaphore>,
     /// Searches running at once, so they leave database readers free for the short lookups.
     searches: Arc<tokio::sync::Semaphore>,
+}
+
+/// Where `ServeFile::precompressed_br` looks for the compressed copy of `file`.
+fn brotli_copy(file: &Path) -> PathBuf {
+    let mut name = OsString::from(file);
+    name.push(".br");
+    name.into()
+}
+
+/// Writes through a temporary file of its own, so a request at the same time never sends a half-written copy.
+fn compress(file: &Path, to: &Path) -> std::io::Result<()> {
+    let svg = std::fs::read(file)?;
+    let mut tmp = OsString::from(to);
+    tmp.push(format!(".{}.tmp", rand::random::<u64>()));
+    let params = brotli::enc::BrotliEncoderParams { quality: 5, ..Default::default() };
+    brotli::BrotliCompress(&mut &svg[..], &mut std::fs::File::create(&tmp)?, &params)?;
+    std::fs::rename(tmp, to)
 }
 
 fn not_connected(detail: &str) -> Error {
@@ -494,11 +512,19 @@ impl Books {
     }
 
     /// The page's SVG file, once it is downloaded.
-    pub fn page(&self, user: UserId, id: i64, n: usize) -> Result<PathBuf> {
+    /// The page's SVG. Pages are a few hundred KB and never change, so the first request writes the brotli copy
+    /// that the later ones send.
+    pub async fn page(&self, user: UserId, id: i64, n: usize) -> Result<PathBuf> {
         self.known(user, id, n)?;
         let file = self.page_file(user, id, n);
         if !file.is_file() {
             return Err(not_found("Page not downloaded yet"));
+        }
+
+        let br = brotli_copy(&file);
+        if !br.is_file() {
+            let svg = file.clone();
+            tokio::task::spawn_blocking(move || compress(&svg, &br)).await.expect("compressing panicked")?;
         }
         Ok(file)
     }

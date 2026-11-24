@@ -376,6 +376,11 @@ impl Fetch<'_> {
         };
         let svg = with_size(&inline_images(self.viewer, &svg, &path).await?, size);
         write(&target, svg.as_bytes()).await?;
+        // After the new page is in place, so no request compresses the old one again.
+        match tokio::fs::remove_file(super::brotli_copy(&target)).await {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
+            _ => {}
+        }
         let glyphs = if glyphs {
             Some(spawn_blocking(move || Glyphs::parse(&svg)).await.expect("parse panicked"))
         } else {
