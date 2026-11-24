@@ -353,3 +353,49 @@ async fn files_stream_from_the_site_only() {
 fn urlencoding(s: &str) -> String {
     url::form_urlencoded::byte_serialize(s.as_bytes()).collect()
 }
+
+/// The website session: its cookie rides along through on-site redirects, an off-site one is refused.
+#[tokio::test]
+async fn the_website_session_keeps_its_cookie_on_the_site() {
+    use wiremock::matchers::header;
+
+    let (mock, s) = moodle().await;
+    accepts(&mock).await;
+    assert_eq!(connect(&s).await, 200);
+    let form = r#"<form><input name="logintoken" value="LT"></form>"#;
+    Mock::given(method("GET"))
+        .and(path("/login/index.php"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(form))
+        .mount(&mock)
+        .await;
+    let logged_in = ResponseTemplate::new(303)
+        .insert_header("location", "/my/")
+        .insert_header("set-cookie", "MoodleSession=abc; Path=/; HttpOnly");
+    Mock::given(method("POST"))
+        .and(path("/login/index.php"))
+        .and(body_string_contains("logintoken=LT"))
+        .respond_with(logged_in)
+        .mount(&mock)
+        .await;
+    Mock::given(path("/my/")).respond_with(ResponseTemplate::new(200)).mount(&mock).await;
+    let to_file = ResponseTemplate::new(302).insert_header("location", "/pluginfile.php/1/a.pdf");
+    Mock::given(path("/mod/publication/view.php"))
+        .and(header("cookie", "MoodleSession=abc"))
+        .respond_with(to_file)
+        .mount(&mock)
+        .await;
+    let file = ResponseTemplate::new(200).set_body_raw(b"PDF".to_vec(), "application/pdf");
+    Mock::given(path("/pluginfile.php/1/a.pdf"))
+        .and(header("cookie", "MoodleSession=abc"))
+        .respond_with(file)
+        .mount(&mock)
+        .await;
+
+    let res = s.get("/api/moodle/publications/9/files/3").await;
+    assert_eq!(res.status(), 200);
+    assert_eq!(body(res).await, b"PDF");
+
+    let away = ResponseTemplate::new(302).insert_header("location", "https://elsewhere.example/x");
+    Mock::given(path("/mod/publication/view.php")).respond_with(away).with_priority(1).mount(&mock).await;
+    assert_eq!(s.get("/api/moodle/publications/9/files/4").await.status(), 502);
+}

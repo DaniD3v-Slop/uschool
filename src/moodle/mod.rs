@@ -105,14 +105,14 @@ impl From<moodle::Error> for Error {
     }
 }
 
+fn http() -> reqwest::ClientBuilder {
+    reqwest::Client::builder().connect_timeout(Duration::from_secs(10)).read_timeout(Duration::from_secs(60))
+}
+
 impl Moodle {
     pub fn new(config: &Config, db: Arc<Db>) -> reqwest::Result<Self> {
         // File addresses carry the token, so a redirect must not forward it to another host.
-        let http = reqwest::Client::builder()
-            .redirect(reqwest::redirect::Policy::none())
-            .connect_timeout(Duration::from_secs(10))
-            .read_timeout(Duration::from_secs(60))
-            .build()?;
+        let http = http().redirect(reqwest::redirect::Policy::none()).build()?;
         let client = Client::new(http, config.moodle_url.clone());
         let cache = moka::future::Cache::builder()
             .max_capacity(CACHE_BYTES)
@@ -333,7 +333,7 @@ impl Moodle {
         if state.web_refused.lock().expect("lock").as_deref() == Some(key.as_str()) {
             return Err(moodle::Error::WebLogin.into());
         }
-        match WebSession::login(&self.client, &login.user, &login.password).await {
+        match WebSession::login(&self.client, http(), &login.user, &login.password).await {
             Ok(session) => Ok(web.insert(Arc::new(session)).clone()),
             Err(e) => {
                 if matches!(e, moodle::Error::WebLogin) {

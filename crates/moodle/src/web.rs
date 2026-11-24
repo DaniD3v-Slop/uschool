@@ -1,11 +1,9 @@
-//! A logged-in session on the Moodle website for pages the web service lacks (AI-written). It keeps its own
-//! cookies and follows redirects itself, only on the site.
+//! A logged-in session on the Moodle website for pages the web service lacks (AI-written). It has its own
+//! cookies and follows redirects only on the site.
 
-use std::{collections::BTreeMap, sync::Mutex};
+use std::sync::Arc;
 
-use cookie::Cookie;
-use reqwest::{Method, Response, StatusCode, header};
-use url::Url;
+use reqwest::{Method, Response, cookie::Jar, header, redirect};
 
 use crate::{Client, Error, Result};
 
@@ -13,13 +11,25 @@ const MAX_REDIRECTS: usize = 10;
 
 pub struct WebSession {
     client: Client,
-    cookies: Mutex<BTreeMap<String, String>>,
+    http: reqwest::Client,
 }
 
 impl WebSession {
     /// Logs in through the website form. [`Error::WebLogin`] when the site refuses: do not try again with it.
-    pub async fn login(client: &Client, user: &str, password: &str) -> Result<Self> {
-        let s = Self { client: client.clone(), cookies: Mutex::default() };
+    /// `http` carries the caller's timeouts; the session adds its cookies and redirect rule.
+    pub async fn login(client: &Client, http: reqwest::ClientBuilder, user: &str, password: &str) -> Result<Self> {
+        let origin = client.base.origin();
+        let policy = redirect::Policy::custom(move |a| {
+            if a.previous().len() > MAX_REDIRECTS {
+                a.error("Moodle website redirects too often")
+            } else if a.url().origin() != origin {
+                a.error("Moodle website redirects off the site")
+            } else {
+                a.follow()
+            }
+        });
+        let http = http.cookie_provider(Arc::new(Jar::default())).redirect(policy).build();
+        let s = Self { client: client.clone(), http: http.map_err(|e| Error::transport("Moodle website", e))? };
         let page = s.send(Method::GET, "login/index.php", None).await?.text().await;
         let page = page.map_err(|e| Error::transport("Moodle website", e))?;
         let token = scraper::Html::parse_document(&page)
@@ -52,61 +62,13 @@ impl WebSession {
         Ok(res)
     }
 
-    async fn send(&self, mut method: Method, path: &str, mut form: Option<&[(String, String)]>) -> Result<Response> {
-        let mut url = self.client.url(path);
-        for _ in 0..=MAX_REDIRECTS {
-            let mut req =
-                self.client.http.request(method.clone(), url.clone()).header(header::USER_AGENT, "school-hub");
-            if let Some(cookies) = self.cookie_header() {
-                req = req.header(header::COOKIE, cookies);
-            }
-            if let Some(form) = form {
-                req = req.form(form);
-            }
-            let res = req.send().await.map_err(|e| Error::transport("Moodle website", e))?;
-            self.keep_cookies(&res);
-            let Some(next) = redirect(&res) else {
-                return Ok(res);
-            };
-            if next.origin() != self.client.base.origin() {
-                return Err(Error::Http("Moodle website redirects off the site".into()));
-            }
-            if !matches!(res.status(), StatusCode::TEMPORARY_REDIRECT | StatusCode::PERMANENT_REDIRECT) {
-                method = Method::GET;
-                form = None;
-            }
-            url = next;
+    async fn send(&self, method: Method, path: &str, form: Option<&[(String, String)]>) -> Result<Response> {
+        let mut req = self.http.request(method, self.client.url(path)).header(header::USER_AGENT, "school-hub");
+        if let Some(form) = form {
+            req = req.form(form);
         }
-        Err(Error::Http("Moodle website redirects too often".into()))
+        req.send().await.map_err(|e| Error::transport("Moodle website", e))
     }
-
-    fn cookie_header(&self) -> Option<String> {
-        let jar = self.cookies.lock().expect("cookie jar");
-        (!jar.is_empty()).then(|| jar.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join("; "))
-    }
-
-    fn keep_cookies(&self, res: &Response) {
-        let mut jar = self.cookies.lock().expect("cookie jar");
-        for value in res.headers().get_all(header::SET_COOKIE) {
-            let Some(c) = value.to_str().ok().and_then(|v| Cookie::parse(v).ok()) else { continue };
-            if c.value().is_empty()
-                || c.max_age().is_some_and(|age| age.is_zero() || age.is_negative())
-                || c.value() == "deleted"
-            {
-                jar.remove(c.name());
-            } else {
-                jar.insert(c.name().to_owned(), c.value().to_owned());
-            }
-        }
-    }
-}
-
-fn redirect(res: &Response) -> Option<Url> {
-    if !res.status().is_redirection() {
-        return None;
-    }
-    let location = res.headers().get(header::LOCATION)?.to_str().ok()?;
-    res.url().join(location).ok()
 }
 
 fn on_login_page(res: &Response) -> bool {

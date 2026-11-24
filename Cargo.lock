@@ -2056,7 +2056,6 @@ name = "moodle"
 version = "0.1.0"
 dependencies = [
  "bytes",
- "cookie",
  "regex",
  "reqwest",
  "scraper",
