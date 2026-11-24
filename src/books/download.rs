@@ -16,7 +16,7 @@ use digi4school::{
     Viewer,
     files::{self, ContentPage},
 };
-use futures_util::{StreamExt, TryStreamExt, stream};
+use futures_util::{FutureExt, StreamExt, TryStreamExt, stream};
 use regex::Regex;
 use tokio::task::{AbortHandle, spawn_blocking};
 
@@ -123,7 +123,11 @@ impl Books {
         let progress = Arc::new(Progress { done: 0.into(), total: old_pages.len().into() });
         let (this, p) = (self.clone(), progress.clone());
         let task = tokio::spawn(async move {
-            if let Err(e) = this.download(user, &client, &book, old_pages, &p).await {
+            let _permit = this.downloads.clone().acquire_owned().await.expect("never closed");
+            // A panic ends this book as an error instead of leaving it loading.
+            let done = std::panic::AssertUnwindSafe(this.download(user, &client, &book, old_pages, &p)).catch_unwind();
+            let done = done.await.unwrap_or_else(|_| Err(Error::Internal(std::io::Error::other("download panicked"))));
+            if let Err(e) = done {
                 let e = match e {
                     Error::Api { detail, .. } => detail,
                     e => e.to_string(),

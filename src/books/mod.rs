@@ -67,6 +67,8 @@ pub struct Books {
     root: PathBuf,
     users: Arc<Mutex<HashMap<UserId, Arc<UserState>>>>,
     jobs: download::Jobs,
+    /// Books downloading at once over all users; each holds a few pages in memory.
+    downloads: Arc<tokio::sync::Semaphore>,
 }
 
 fn not_connected(detail: &str) -> Error {
@@ -202,6 +204,7 @@ impl Books {
             db,
             users: Arc::default(),
             jobs: download::Jobs::default(),
+            downloads: Arc::new(tokio::sync::Semaphore::new(2)),
         }
     }
 
