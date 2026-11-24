@@ -339,7 +339,7 @@ impl Untis {
             this.pull(user).await
         })
         .await
-        .expect("pull task")
+        .map_err(|e| Error::Internal(std::io::Error::other(e)))?
     }
 
     async fn pull(&self, user: UserId) -> Result<SyncStatus> {
@@ -399,7 +399,7 @@ impl Untis {
         let snap =
             tokio::task::spawn_blocking(move || serde_json::from_str::<model::Raw>(&raw).map(|r| model::build(&r)))
                 .await
-                .expect("model task")
+                .map_err(|e| Error::Internal(std::io::Error::other(e)))?
                 .map_err(|e| Error::Internal(std::io::Error::other(e)))?;
         let snap = Arc::new(snap);
         self.models.insert(user, snap.clone());

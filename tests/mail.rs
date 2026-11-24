@@ -289,3 +289,25 @@ async fn a_huge_signed_mail_is_refused_instead_of_read() {
     assert_eq!(res.status(), 502);
     assert!(body_json(res).await["detail"].as_str().unwrap().contains("larger"));
 }
+
+#[tokio::test]
+async fn binary_files_are_not_compressed_again() {
+    let (mock, s) = mailbox().await;
+    for (aid, kind) in [("pdf0000001", "application/pdf"), ("txt0000001", "text/plain")] {
+        let meta = json!({"name": "a", "contentType": kind});
+        answer(&mock, "GET", &format!("/graph/me/messages/m0000000001/attachments/{aid}"), 200, meta).await;
+        Mock::given(path(format!("/graph/me/messages/m0000000001/attachments/{aid}/$value")))
+            .respond_with(ResponseTemplate::new(200).set_body_raw(vec![b'a'; 4096], kind))
+            .mount(&mock)
+            .await;
+    }
+
+    for (aid, gzip) in [("pdf0000001", false), ("txt0000001", true)] {
+        let req = axum::http::Request::get(format!("/api/mail/m0000000001/attachments/{aid}"))
+            .header("accept-encoding", "gzip")
+            .body(axum::body::Body::empty())
+            .unwrap();
+        let res = s.send(req).await;
+        assert_eq!(res.headers().contains_key("content-encoding"), gzip, "{aid}");
+    }
+}

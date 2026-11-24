@@ -20,13 +20,17 @@ use std::{ops::Deref, sync::Arc, time::Duration};
 use axum::{
     Json, Router,
     extract::State,
-    http::{Request, StatusCode},
+    http::{Extensions, HeaderMap, Request, StatusCode, Version, header},
     middleware,
     response::IntoResponse,
     routing::{get, put},
 };
 use serde_json::json;
-use tower_http::{compression::CompressionLayer, trace::TraceLayer};
+use tower_http::{
+    catch_panic::CatchPanicLayer,
+    compression::{CompressionLayer, DefaultPredicate, Predicate},
+    trace::TraceLayer,
+};
 
 use crate::{
     config::Config,
@@ -97,12 +101,20 @@ pub fn router(app: App) -> Router {
         .merge(web::website(&app))
         .layer(middleware::from_fn_with_state(app.clone(), web::canonical_host))
         .layer(middleware::from_fn(web::same_origin))
-        .layer(CompressionLayer::new())
+        .layer(CompressionLayer::new().compress_when(DefaultPredicate::new().and(compressible)))
         // Spans carry the path only: signed links keep their signature in the query.
         .layer(TraceLayer::new_for_http().make_span_with(
             |req: &Request<_>| tracing::info_span!("request", method = %req.method(), path = req.uri().path()),
         ))
+        .layer(CatchPanicLayer::custom(|_| Error::Internal(std::io::Error::other("handler panicked")).into_response()))
         .with_state(app)
+}
+
+/// Text compresses; PDFs, archives, audio and video from the school services are compressed already.
+fn compressible(_: StatusCode, _: Version, headers: &HeaderMap, _: &Extensions) -> bool {
+    let mime = headers.get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).map(file::essence).unwrap_or_default();
+    mime.starts_with("text/")
+        || ["application/json", "application/javascript", "application/xml", "image/svg+xml"].contains(&mime.as_str())
 }
 
 async fn set_pref(
