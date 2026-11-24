@@ -20,6 +20,7 @@ AI-written (fullslop mode).
 - A clean compose file that other users can mostly copy (2026-11-24).
 - Drafts of the MCP and the RAG (unified search) design for the user to review; then research, plan and start the RAG
   (2026-11-24).
+- Teams assignments: upload files and turn in again, also after the work was turned in or returned (2026-11-25).
 
 ## Decisions (from the user)
 
@@ -44,6 +45,8 @@ AI-written (fullslop mode).
     containers in the one compose file are fine.
   - Sync by a reconciler that compares upstream listings with the index: a nightly run plus runs on demand, using
     the change feeds services offer.
+  - The reconciler downloads every Teams file up to a size limit and indexes it. Files are downloaded again only
+    when the service says their content changed, through its change feed or content hash (2026-11-25).
   - Indexing must not turn into stale serving: what the user opens is always fetched fresh.
   - File text extraction runs in a container or a light sandbox.
 
