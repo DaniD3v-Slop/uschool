@@ -1,20 +1,14 @@
 <!DOCTYPE html>
-<html xmlns="http://www.w3.org/1999/xhtml">
+<html xmlns="http://www.w3.org/1999/xhtml" lang="" xml:lang="">
 <head>
   <meta charset="utf-8" />
-  <meta name="generator" content="pandoc 3.14" />
+  <meta name="generator" content="pandoc" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes" />
   <title>Service logins</title>
   <style>
-    /* Default styles provided by pandoc.
-    ** See https://pandoc.org/MANUAL.html#variables-for-html for config info.
-    */
     html {
       color: #1a1a1a;
-      color: light-dark(#1a1a1a, #fdfdfd);
       background-color: #fdfdfd;
-      background-color: light-dark(#fdfdfd, #1a1a1a);
-      color-scheme: light dark;
     }
     body {
       margin: 0 auto;
@@ -37,11 +31,31 @@
         font-size: 1.8em;
       }
     }
+    @media print {
+      html {
+        background-color: white;
+      }
+      body {
+        background-color: transparent;
+        color: black;
+        font-size: 12pt;
+      }
+      p, h2, h3 {
+        orphans: 3;
+        widows: 3;
+      }
+      h2, h3, h4 {
+        page-break-after: avoid;
+      }
+    }
     p {
       margin: 1em 0;
     }
-    a, a:visited {
-      color: inherit;
+    a {
+      color: #1a1a1a;
+    }
+    a:visited {
+      color: #1a1a1a;
     }
     img {
       max-width: 100%;
@@ -70,14 +84,10 @@
     blockquote {
       margin: 1em 0 1em 1.7em;
       padding-left: 1em;
-      border-left: 2px solid;
-      border-color: #e6e6e6;
-      border-color: light-dark(#e6e6e6, #4c4c4c);
+      border-left: 2px solid #e6e6e6;
       color: #606060;
-      color: light-dark(#606060, #b6b6b6);
     }
     code {
-      white-space: pre-wrap;
       font-family: Menlo, Monaco, Consolas, 'Lucida Console', monospace;
       font-size: 85%;
       margin: 0;
@@ -98,7 +108,7 @@
     }
     hr {
       border: none;
-      border-top: 1px solid currentColor;
+      border-top: 1px solid #1a1a1a;
       height: 1px;
       margin: 1em 0;
     }
@@ -115,11 +125,11 @@
     }
     tbody {
       margin-top: 0.5em;
-      border-top: 1px solid currentColor;
-      border-bottom: 1px solid currentColor;
+      border-top: 1px solid #1a1a1a;
+      border-bottom: 1px solid #1a1a1a;
     }
     th {
-      border-top: 1px solid currentColor;
+      border-top: 1px solid #1a1a1a;
       padding: 0.25em 0.5em 0.25em 0.5em;
     }
     td {
@@ -141,19 +151,10 @@
     #TOC a:not(:hover) {
       text-decoration: none;
     }
+    code{white-space: pre-wrap;}
     span.smallcaps{font-variant: small-caps;}
-    em, em em em, em em em em em {
-      font-style: italic;
-    }
-    em em, em em em em {
-      font-style: normal;
-    }
-    div.columns{display: flex; gap: 1.5em;}
-    div.column{flex: auto;}
-    @media screen {
-    div.columns{gap: min(4vw, 1.5em);}
-    div.column{overflow-x: auto;}
-    }
+    div.columns{display: flex; gap: min(4vw, 1.5em);}
+    div.column{flex: auto; overflow-x: auto;}
     div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
     /* The extra [class] is a hack that increases specificity enough to
        override a similar rule in reveal.js */
@@ -164,34 +165,20 @@
       margin: 0 0.8em 0.2em -1.6em;
       vertical-align: middle;
     }
-    @media print {
-      html {
-        color-scheme: light only;
-      }
-      html, body, pre, code {
-        background-color: transparent;
-      }
-      body, a, a:visited, blockquote {
-        color: black;
-      }
-      pre, code {
-        padding: 0;
-      }
-      p, h2, h3 {
-        orphans: 3;
-        widows: 3;
-      }
-      h2, h3, h4 {
-        page-break-after: avoid;
-      }
-    }  </style>
+    .display.math{display: block; text-align: center; margin: 0.5rem auto;}
+  </style>
 </head>
 <body>
-<h1 id="service-logins-what-is-stored-what-could-be-integrated">Service
-logins: what is stored, what could be integrated</h1>
+<header id="title-block-header">
+<h1 class="title">Service logins</h1>
+</header>
+<h1
+id="service-logins-what-is-stored-what-could-replace-the-password">Service
+logins: what is stored, what could replace the password</h1>
 <p>AI-written, 2026-11-24. Each user signs in to the hub through Pocket
 ID (OIDC). Every service login below is per user, in
-<code>school.db</code>.</p>
+<code>school.db</code>. Read from source code, docs and public frontend
+code; nothing was sent to a school login.</p>
 <table>
 <colgroup>
 <col style="width: 25%" />
@@ -202,73 +189,127 @@ ID (OIDC). Every service login below is per user, in
 <thead>
 <tr>
 <th>Service</th>
-<th>What the hub stores</th>
-<th>Integrated sign-in available</th>
-<th>Status</th>
+<th>What the hub stores now</th>
+<th>Best way off the password</th>
+<th>Needs the school admin</th>
 </tr>
 </thead>
 <tbody>
 <tr>
 <td>Microsoft (Teams, mail, files, assignments)</td>
 <td>refresh token only</td>
-<td>device code as the Teams public client</td>
-<td>integrated, no password</td>
-</tr>
-<tr>
-<td>digi4school</td>
-<td>session cookie only; a rejected password is remembered as a hash in
-memory</td>
-<td>none found</td>
-<td>password is used once and dropped</td>
-</tr>
-<tr>
-<td>Moodle</td>
-<td>user and password, web service token</td>
-<td>site allows only the in-app password login</td>
-<td>password kept, could go (below)</td>
+<td>already done: device code as the Teams public client</td>
+<td>no</td>
 </tr>
 <tr>
 <td>WebUntis</td>
 <td>server, school, user, password</td>
-<td>Office 365 SSO if the school enables it; OIDC for registered
-apps</td>
-<td>password kept</td>
+<td>the Untis Mobile secret from the profile’s QR code</td>
+<td>no</td>
+</tr>
+<tr>
+<td>Moodle</td>
+<td>user and password, web service token</td>
+<td>password once, then tokens only; again about once a term</td>
+<td>no</td>
+</tr>
+<tr>
+<td>digi4school</td>
+<td>session cookie only</td>
+<td>already done: password once, then the cookie</td>
+<td>no</td>
 </tr>
 </tbody>
 </table>
+<h2 id="webuntis">WebUntis</h2>
+<p><strong>Untis Mobile secret (recommended).</strong> In WebUntis,
+<em>Profile → Freigaben → Zugriff über Untis Mobile → Anzeigen</em>
+shows a QR code and its text,
+<code>untis://setschool?url=…&amp;school=…&amp;user=…&amp;key=SECRET</code>.
+The user pastes that text instead of a password. For each sync, the hub
+makes a one-time code from the secret (TOTP: SHA1, 6 digits, 30 s) and
+calls <code>getUserData2017</code> on
+<code>/WebUntis/jsonrpc_intern.do</code> with
+<code>{auth: {clientTime, user, otp}}</code>. The session it returns
+works for <code>jsonrpc.do</code> and <code>api/token/new</code>, the
+calls the hub makes today.</p>
+<ul>
+<li>The secret reaches as far as the password does, but it can’t be
+reused on other services and the hub never sees the password.</li>
+<li>Untis says the QR login still works at schools that use Office 365
+sign-in.</li>
+<li>Unconfirmed:
+<ul>
+<li>how a user revokes the secret, and whether a password change resets
+it;</li>
+<li>whether a school can switch off Untis Mobile access;</li>
+<li>whether failed one-time codes count toward the account lock;</li>
+<li>that it works at Spengergasse, which needs one real login.</li>
+</ul></li>
+</ul>
+<p><strong>Password once, then <code>getAppSharedSecret</code>.</strong>
+The call takes the user name and password and returns a secret; the hub
+would drop the password afterwards. That this secret equals the QR key
+is a guess.</p>
+<p><strong>Office 365 sign-in or Untis Platform OIDC</strong> need the
+school or Untis. No personal API key for students was found.</p>
 <h2 id="moodle">Moodle</h2>
 <p>The site’s public config (<code>tool_mobile_get_public_config</code>)
-answers <code>typeoflogin: 1</code> and no
-<code>identityproviders</code>. <code>1</code> is
-<code>LOGIN_VIA_APP</code> in Moodle’s <code>tool_mobile</code> API, so
-there is no SSO to use.</p>
-<p>The password is kept for two jobs: renewing the web service token and
-the website session that publications need. The token from
-<code>login/token.php</code> is long-lived. The website session could
-come from <code>tool_mobile_get_autologin_key</code> with the
-<code>privatetoken</code> the same login returns. Then the hub would
-store only tokens. This is unverified against this site: Moodle limits
-how often an autologin key can be requested, and whether that limit
-suits on-demand publication reads needs a test with a real account.</p>
-<h2 id="webuntis">WebUntis</h2>
-<p>Every pull is one login and one logout, so the password has to stay
-unless WebUntis offers a longer-lived credential. WebUntis supports
-Office 365 SSO when the school turns it on and maps every user, and an
-OIDC authorization-code flow for apps whose client comes from the Untis
-platform application manager. A self-hosted hub gets no such client
-without the school or Untis. Whether Spengergasse has Office 365 sign-in
-turned on is not checked: its login page would show an Office 365
-button.</p>
+answers <code>typeoflogin: 1</code> (<code>LOGIN_VIA_APP</code>) and no
+<code>identityproviders</code>, so the only way in without the admin is
+the app’s password login.</p>
+<p><strong>Password once (recommended).</strong>
+<code>login/token.php</code> returns a web service token and a
+<code>privatetoken</code>; the hub drops the password after that.</p>
+<ul>
+<li>The token lasts <code>tokenduration</code>, 12 weeks by default, so
+the user logs in again about once a term.</li>
+<li>Publications need a website session.
+<code>tool_mobile_get_autologin_key</code> with the
+<code>privatetoken</code>, then
+<code>admin/tool/mobile/autologin.php</code>, gives one. Its limits:
+<ul>
+<li>Moodle answers only the app’s user agent, so the hub would have to
+send it; untested on this site.</li>
+<li>The <code>privatetoken</code> must not be in the query string.</li>
+<li>The key works only from the IP that asked for it.</li>
+<li>One key per user every 6 minutes by default; keeping the
+<code>MoodleSession</code> cookie limits that to cold starts.</li>
+</ul></li>
+</ul>
+<p><strong>Ways that need the admin:</strong></p>
+<ul>
+<li>Browser or Microsoft login type:
+<code>admin/tool/mobile/launch.php</code> then hands out a token through
+a <code>moodlemobile://token=…</code> link the user copies from their
+own browser. With the current type it refuses
+(<code>pluginnotenabledorconfigured</code>).</li>
+<li>QR login: a paid Moodle app plan, the app’s user agent, and by
+default the same IP as the phone that shows the code.</li>
+<li>The <em>Security keys</em> page: shows tokens only with
+<code>moodle/webservice:createtoken</code>, which only managers have by
+default. A token made there never expires and the user can reset
+it.</li>
+</ul>
 <h2 id="digi4school">digi4school</h2>
-<p>No SSO found. The hub logs in once, keeps the session cookie and asks
-for the password again when the session ends.</p>
+<p>No token, API key or OAuth client exists; the website’s own code uses
+only cookie sessions under <code>br/xhr/v2/</code>. Its one sign-in link
+is for LMS.at accounts and works only from that platform. The hub keeps
+the current way: password once, then the long-lived cookie.
+<code>logoutAll</code> might let a user end every session;
+unchecked.</p>
 <h2 id="sources">Sources</h2>
 <ul>
-<li>Moodle <code>tool_mobile</code> login types: <a
-href="https://github.com/moodle/moodle/blob/main/public/admin/tool/mobile/classes/api.php">api.php</a>
-(<code>LOGIN_VIA_APP = 1</code>, <code>LOGIN_VIA_BROWSER = 2</code>,
-<code>LOGIN_VIA_EMBEDDED_BROWSER = 3</code>); the site’s answer was read
-on 2026-11-24.</li>
+<li>WebUntis secret login: <a
+href="https://github.com/SchoolUtils/WebUntis">SchoolUtils/WebUntis</a>
+at <code>51576aa</code>, <code>src/base.ts:948-977</code>,
+<code>src/secret.ts</code>, <code>src/qr.ts:38-42</code>,
+<code>src/anonymous.ts:22-40</code>.</li>
+<li>Where students find the QR code: <a
+href="https://htl-steyr.ac.at/Downloads/023_WebUntis-APP%20bei%20Problemen%20mit%20der%20Anmeldung.pdf">HTL
+Steyr</a>, <a
+href="https://gymkarthause.bildung.koblenz.de/wp-content/uploads/2026/08/Anmeldung-auf-einem-mobilen-Endgeraet-mit-QR-Code.pdf">Gymnasium
+Karthause</a>.</li>
 <li>WebUntis Office 365 SSO: <a
 href="https://webhelp.untis.at/HTML/WebHelp/uk/untis/wu_office_365_integrationseinstellung.htm">Untis
 web help</a>, <a
@@ -280,6 +321,27 @@ and Untis Mobile</a>.</li>
 <code>mobile.webuntis.com/ms/schoolquery2</code> gives
 <code>spengergasse.webuntis.com</code>, login name
 <code>spengergasse</code>.</li>
+<li>Moodle at <code>7e0fe78</code>:
+<ul>
+<li>token lifetime:
+<code>lib/external/classes/util.php:423-424</code>;</li>
+<li>autologin:
+<code>admin/tool/mobile/classes/external.php:316-329</code>,
+<code>classes/api.php:547</code>;</li>
+<li>launch: <code>admin/tool/mobile/launch.php:60-116</code>;</li>
+<li>QR login: <code>admin/tool/mobile/settings.php:262-295</code>;</li>
+<li>security keys: <code>user/managetoken.php:39-41</code>,
+<code>lib/db/access.php:1969-1977</code>,
+<code>webservice/lib.php:336-375</code>.</li>
+</ul></li>
+<li>Moodle login types: <a
+href="https://github.com/moodle/moodle/blob/main/public/admin/tool/mobile/classes/api.php">api.php</a>
+(<code>LOGIN_VIA_APP = 1</code>, <code>LOGIN_VIA_BROWSER = 2</code>,
+<code>LOGIN_VIA_EMBEDDED_BROWSER = 3</code>); the site’s answer was read
+on 2026-11-24.</li>
+<li>Copying the Moodle token from a browser: <a
+href="https://github.com/C0D3D3V/Moodle-DL">moodle-dl</a> at
+<code>d88b234</code>, <code>cli/moodle_wizard.py:112-140</code>.</li>
 </ul>
 </body>
 </html>
