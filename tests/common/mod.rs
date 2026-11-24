@@ -1,0 +1,67 @@
+//! Test helpers (AI-written): a server on a temporary DATA_DIR, driven in-process.
+
+#![allow(dead_code)]
+
+use axum::{
+    Router,
+    body::Body,
+    http::{Request, Response},
+};
+use clap::Parser;
+use http_body_util::BodyExt;
+use school::config::Config;
+use tempfile::TempDir;
+use tower::ServiceExt;
+
+pub struct Server {
+    pub router: Router,
+    pub app: school::App,
+    pub dir: TempDir,
+}
+
+/// A server with the given extra settings, e.g. `["--app-auth", "password", "--app-password", "pw"]`.
+pub fn server(args: &[&str]) -> Server {
+    server_with(args, |_| {})
+}
+
+pub fn server_with(args: &[&str], tweak: impl FnOnce(&mut Config)) -> Server {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data").to_string_lossy().into_owned();
+    let web = dir.path().join("web").to_string_lossy().into_owned();
+    let mut argv = vec!["school", "--data-dir", &data, "--web-dir", &web];
+    if !args.contains(&"--app-auth") {
+        argv.extend(["--app-auth", "none"]);
+    }
+    argv.extend_from_slice(args);
+    let mut config = Config::try_parse_from(argv).unwrap();
+    tweak(&mut config);
+    let app = school::App::new(config).unwrap();
+    Server { router: school::router(app.clone()), app, dir }
+}
+
+impl Server {
+    pub async fn send(&self, req: Request<Body>) -> Response<Body> {
+        self.router.clone().oneshot(req).await.unwrap()
+    }
+
+    pub async fn get(&self, path: &str) -> Response<Body> {
+        self.send(Request::get(path).body(Body::empty()).unwrap()).await
+    }
+}
+
+pub fn json(method: &str, path: &str, body: serde_json::Value) -> Request<Body> {
+    Request::builder()
+        .method(method)
+        .uri(path)
+        .header("content-type", "application/json")
+        .body(Body::from(body.to_string()))
+        .unwrap()
+}
+
+pub async fn body(res: Response<Body>) -> Vec<u8> {
+    res.into_body().collect().await.unwrap().to_bytes().to_vec()
+}
+
+pub async fn body_json(res: Response<Body>) -> serde_json::Value {
+    serde_json::from_slice(&body(res).await).unwrap()
+}

@@ -1,0 +1,93 @@
+//! Request guards and the website (AI-written).
+
+use axum::{
+    Router,
+    extract::{Request, State},
+    http::{HeaderMap, HeaderValue, Method, StatusCode, header},
+    middleware::Next,
+    response::{IntoResponse, Redirect, Response},
+};
+use tower::{Layer, ServiceExt};
+use tower_http::{
+    services::{ServeDir, ServeFile},
+    set_header::SetResponseHeaderLayer,
+};
+
+use crate::{App, error::Error};
+
+/// Refuses cross-site writes, like Go's `CrossOriginProtection`: browsers send `Sec-Fetch-Site`, older ones `Origin`.
+/// Requests without either (curl, MCP clients) aren't from a browser and pass.
+pub async fn same_origin(req: Request, next: Next) -> Response {
+    let safe = matches!(*req.method(), Method::GET | Method::HEAD | Method::OPTIONS);
+    if safe || is_same_origin(req.headers()) {
+        return next.run(req).await;
+    }
+    Error::new(StatusCode::FORBIDDEN, "cross_origin", "Cross-origin request").into_response()
+}
+
+fn is_same_origin(headers: &HeaderMap) -> bool {
+    if let Some(site) = headers.get("sec-fetch-site") {
+        return site == "same-origin" || site == "none";
+    }
+
+    let Some(origin) = headers.get(header::ORIGIN) else {
+        return true;
+    };
+    let host = headers.get(header::HOST).and_then(|h| h.to_str().ok());
+    let origin_host = origin.to_str().ok().and_then(|o| url::Url::parse(o).ok()).map(|u| match u.port() {
+        Some(port) => format!("{}:{port}", u.host_str().unwrap_or_default()),
+        None => u.host_str().unwrap_or_default().to_owned(),
+    });
+    host.is_some() && host == origin_host.as_deref()
+}
+
+/// Pages opened on another host name under the canonical host's parent domain (the old teams.galsever.com) move to
+/// CANONICAL_HOST; API and MCP calls are answered on any name.
+pub async fn canonical_host(State(app): State<App>, req: Request, next: Next) -> Response {
+    if let Some(target) = app.config.canonical_host.as_deref().and_then(|canonical| redirect(canonical, &req)) {
+        return Redirect::permanent(&target).into_response();
+    }
+    next.run(req).await
+}
+
+fn redirect(canonical: &str, req: &Request) -> Option<String> {
+    let path = req.uri().path();
+    if req.method() != Method::GET || path.starts_with("/api/") || path.starts_with("/oauth2/") || path == "/healthz" {
+        return None;
+    }
+
+    let headers = req.headers();
+    let host = headers.get("x-forwarded-host").or_else(|| headers.get(header::HOST))?.to_str().ok()?;
+    let host = host.split(':').next()?;
+    let (_, parent) = canonical.split_once('.')?;
+    if host == canonical || !host.strip_suffix(parent)?.ends_with('.') {
+        return None;
+    }
+
+    let query = req.uri().query().map(|q| format!("?{q}")).unwrap_or_default();
+    Some(format!("https://{canonical}{path}{query}"))
+}
+
+/// The built frontend: hashed assets cached forever, everything else revalidated, unknown paths get index.html.
+pub fn website(app: &App) -> Router<App> {
+    let dir = &app.config.web_dir;
+    let assets = ServeDir::new(dir.join("assets")).append_index_html_on_directories(false);
+    let cache = |v| SetResponseHeaderLayer::overriding(header::CACHE_CONTROL, HeaderValue::from_static(v));
+    let pages = ServeDir::new(dir).fallback(ServeFile::new(dir.join("index.html")));
+    Router::new()
+        .nest_service("/assets", cache("public, max-age=31536000, immutable").layer(assets))
+        .fallback(move |req: Request| page(pages.clone(), req))
+        .layer(SetResponseHeaderLayer::if_not_present(header::CACHE_CONTROL, HeaderValue::from_static("no-cache")))
+}
+
+async fn page(pages: ServeDir<ServeFile>, req: Request) -> Response {
+    if req.uri().path().starts_with("/api/") {
+        return Error::new(StatusCode::NOT_FOUND, "not_found", "Not found").into_response();
+    }
+
+    let res = pages.oneshot(req).await.expect("ServeDir is infallible");
+    if res.status() == StatusCode::NOT_FOUND {
+        return Error::new(StatusCode::SERVICE_UNAVAILABLE, "no_frontend", "Website not built").into_response();
+    }
+    res.into_response()
+}
