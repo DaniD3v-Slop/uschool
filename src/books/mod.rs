@@ -119,7 +119,7 @@ struct Summary {
 }
 
 impl Summary {
-    const COLUMNS: &str = "code, title, publisher, state, error, place, json_array_length(pages), has_text";
+    const COLUMNS: &str = "code, title, publisher, state, error, place, page_count, has_text";
 
     fn from_row(r: &Row, at: usize) -> rusqlite::Result<Self> {
         Ok(Self {
@@ -509,7 +509,7 @@ impl Books {
     }
 
     fn known(&self, user: UserId, id: i64, n: usize) -> Result<()> {
-        let sql = "SELECT json_array_length(pages) FROM books WHERE user_id = ?1 AND id = ?2";
+        let sql = "SELECT page_count FROM books WHERE user_id = ?1 AND id = ?2";
         let pages: Option<i64> = self.db.with(|c| c.query_row(sql, (user, id), |r| r.get(0)).optional())?;
         let pages = pages.ok_or_else(|| not_found("Book not downloaded"))?;
         if !(1..=pages).contains(&(n as i64)) {

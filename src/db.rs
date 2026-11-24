@@ -26,6 +26,7 @@ static MIGRATIONS: LazyLock<Migrations> = LazyLock::new(|| {
         M::up(include_str!("../migrations/0004_books.sql")),
         M::up(include_str!("../migrations/0005_stateless_logins.sql")),
         M::up(include_str!("../migrations/0006_item_prefs.sql")),
+        M::up(include_str!("../migrations/0007_book_page_count.sql")),
     ])
 });
 
@@ -126,5 +127,29 @@ mod tests {
                 ("channel".into(), "19:c@thread.tacv2".into(), None, true),
             ]
         );
+    }
+
+    #[test]
+    fn page_count_follows_the_pages() {
+        let mut c = Connection::open_in_memory().unwrap();
+        MIGRATIONS.to_version(&mut c, 6).unwrap();
+        c.execute_batch(
+            r#"INSERT INTO users VALUES (1, 'i', 's', 0);
+               INSERT INTO books (user_id, id, code, title, publisher, state, pages)
+               VALUES (1, 7, 'B', 'T', 'P', 'ready', '[{"label":"1"},{"label":"2"}]');"#,
+        )
+        .unwrap();
+
+        MIGRATIONS.to_latest(&mut c).unwrap();
+        let count = |c: &Connection| c.query_row("SELECT page_count FROM books", [], |r| r.get::<_, i64>(0)).unwrap();
+        assert_eq!(count(&c), 2);
+        c.execute("UPDATE books SET pages = '[{}]'", []).unwrap();
+        assert_eq!(count(&c), 1);
+        c.execute(
+            "INSERT INTO books (user_id, id, code, title, publisher, state) VALUES (1, 8, 'C', 'U', 'P', 'loading')",
+            [],
+        )
+        .unwrap();
+        assert_eq!(c.query_row("SELECT page_count FROM books WHERE id = 8", [], |r| r.get::<_, i64>(0)).unwrap(), 0);
     }
 }
