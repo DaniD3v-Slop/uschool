@@ -19,10 +19,11 @@ Personal school hub for HTL Spengergasse at **https://school.galsever.com** (tai
 | Books | the digi4school shelf; a book downloads when opened, then reads as one long scroll with selectable text, contents and search (in the book and over all books). Details: [docs/BOOKS.md](docs/BOOKS.md) |
 | Settings | Microsoft account, WebUntis login, Moodle login, digi4school login, notifications |
 
-**Own names and hiding (Teams tab).** Right click a team or channel (long press on the phone): *Rename* gives it your own display name, *Hide* moves it into the folded *Hidden* group at the bottom of the list (*Show* brings it back).
-- The name is used everywhere: teams list, channel header, class name in assignments, notifications, MCP tools. Search finds both your name and Microsoft's. An empty name puts Microsoft's back.
+**Own names, hiding and order.** Right click a team, channel, chat, Moodle course or book (long press on the phone): *Rename* gives it your own name, *Hide* moves it into the folded *Hidden* group at the bottom of the list (*Show* brings it back), *Move up* and *Move down* change its place.
+- The name is used everywhere: lists, headers, the class name in assignments, the course of Moodle to-dos, notifications, MCP tools. Search finds both your name and the service's. An empty name puts the service's back.
 - Hidden also means muted: never unread, no notification. Assignments of a hidden class stay in the Assignments tab.
-- Stored on the server per user, so every device shows the same. Microsoft never sees it.
+- Moved items stay on top in your order; the rest keep the service's order below them, so new chats still come in there.
+- Stored on the server per user, so every device shows the same. The school services never see it.
 
 ## Data
 
