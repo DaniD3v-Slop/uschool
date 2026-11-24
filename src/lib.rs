@@ -6,6 +6,7 @@ pub mod config;
 pub mod db;
 pub mod error;
 pub mod extract;
+pub mod file;
 pub mod mcp;
 pub mod microsoft;
 pub mod moodle;

@@ -610,7 +610,7 @@ impl Microsoft {
         let res = check(res).await?;
         let ctype =
             res.headers().get("content-type").and_then(|v| v.to_str().ok()).unwrap_or("application/octet-stream");
-        if !ctype.starts_with("image/") {
+        if !crate::file::RASTER.contains(&crate::file::essence(ctype).as_str()) {
             return Err(Error::upstream(415, "not an image"));
         }
         let ctype = ctype.to_owned();

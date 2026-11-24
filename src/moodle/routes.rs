@@ -4,8 +4,8 @@ use axum::{
     Json, Router,
     body::Body,
     extract::{Path, State},
-    http::{HeaderMap, HeaderValue, StatusCode, header},
-    response::{IntoResponse, Response},
+    http::{HeaderMap, StatusCode, header},
+    response::Response,
     routing::{get, post},
 };
 use serde::Deserialize;
@@ -21,7 +21,7 @@ use crate::{
     db::UserId,
     error::Result,
     extract::{Json as Payload, Query},
-    microsoft::routes::disposition,
+    file,
 };
 
 pub fn routes() -> Router<App> {
@@ -203,24 +203,17 @@ struct FileQuery {
     download: bool,
 }
 
-/// PDFs, images, plain text and media open in the browser; anything else downloads, so Moodle HTML never runs
-/// on the hub's origin.
+/// Moodle drops the charset; its text files are UTF-8.
 fn stream(f: moodle::File, download: bool) -> Response {
-    const INLINE: [&str; 6] = ["application/pdf", "image/png", "image/jpeg", "image/gif", "image/webp", "text/plain"];
-    let inline = !download
-        && (INLINE.contains(&f.mime.as_str()) || f.mime.starts_with("audio/") || f.mime.starts_with("video/"));
-    let mut headers = HeaderMap::new();
-    headers.insert(
-        header::CONTENT_TYPE,
-        HeaderValue::try_from(&f.mime).unwrap_or(HeaderValue::from_static("application/octet-stream")),
-    );
-    headers.insert(header::CONTENT_DISPOSITION, disposition(inline, &f.name));
-    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("private, max-age=300"));
-    headers.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
-    if let Some(len) = f.size {
-        headers.insert(header::CONTENT_LENGTH, len.into());
-    }
-    (headers, Body::from_stream(f.response.bytes_stream())).into_response()
+    let mime = if f.mime.starts_with("text/") { format!("{}; charset=utf-8", f.mime) } else { f.mime };
+    file::response(
+        &mime,
+        &f.name,
+        !download,
+        f.size,
+        "private, max-age=300",
+        Body::from_stream(f.response.bytes_stream()),
+    )
 }
 
 async fn file(State(app): State<App>, user: UserId, Query(q): Query<FileQuery>) -> Result<Response> {

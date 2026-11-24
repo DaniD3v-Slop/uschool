@@ -4,12 +4,11 @@ use axum::{
     Json, Router,
     body::Body,
     extract::{DefaultBodyLimit, FromRequestParts, Path},
-    http::{HeaderMap, HeaderValue, StatusCode, header, request::Parts},
+    http::{HeaderMap, StatusCode, header, request::Parts},
     response::{IntoResponse, Response},
     routing::{delete, get, post},
 };
 use base64::{Engine, prelude::BASE64_STANDARD};
-use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -21,10 +20,13 @@ use crate::{
     db::UserId,
     error::{Error, Result},
     extract::{Json as Payload, Query},
+    file,
 };
 
 /// The largest file the own work takes through the server.
 const MAX_UPLOAD: u64 = 250 * 1024 * 1024;
+
+const MAIL_CACHE: &str = "private, max-age=86400";
 
 /// The signed-in user's Microsoft account.
 pub struct Ms(pub Arc<Microsoft>);
@@ -90,13 +92,6 @@ fn mail_ids(ids: &[&str]) -> Result<()> {
 
 fn ids(ids: &[&str]) -> Result<()> {
     if ids.iter().all(|i| DRIVE_ID.is_match(i)) { Ok(()) } else { Err(Error::bad_id()) }
-}
-
-/// `Content-Disposition` with the name RFC 5987-encoded.
-pub fn disposition(inline: bool, name: &str) -> HeaderValue {
-    let kind = if inline { "inline" } else { "attachment" };
-    let value = format!("{kind}; filename*=UTF-8''{}", utf8_percent_encode(name, NON_ALPHANUMERIC));
-    HeaderValue::try_from(value).expect("percent-encoded header value")
 }
 
 async fn status(Ms(ms): Ms) -> Result<Json<Value>> {
@@ -172,6 +167,7 @@ async fn media(Ms(ms): Ms, Query(q): Query<UrlQuery>) -> Result<Response> {
         (header::CONTENT_TYPE, ctype),
         (header::CACHE_CONTROL, "private, max-age=86400".to_owned()),
         (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_owned()),
+        (header::CONTENT_SECURITY_POLICY, file::CSP.to_owned()),
     ];
     Ok((headers, Body::from_stream(res.bytes_stream())).into_response())
 }
@@ -197,18 +193,8 @@ struct Download {
 async fn view(Ms(ms): Ms, Path((drive, item)): Path<(String, String)>, Query(q): Query<Download>) -> Result<Response> {
     ids(&[&drive, &item])?;
     let d = ms.download(&drive, &item).await?;
-    let mut headers = HeaderMap::new();
-    headers.insert(
-        header::CONTENT_TYPE,
-        HeaderValue::try_from(d.mime).unwrap_or(HeaderValue::from_static("application/octet-stream")),
-    );
-    headers.insert(header::CONTENT_DISPOSITION, disposition(d.inline && !q.download, &d.name));
-    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("private, max-age=300"));
-    headers.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
-    if let Some(len) = d.body.content_length() {
-        headers.insert(header::CONTENT_LENGTH, len.into());
-    }
-    Ok((headers, Body::from_stream(d.body.bytes_stream())).into_response())
+    let (len, body) = (d.body.content_length(), Body::from_stream(d.body.bytes_stream()));
+    Ok(file::response(&d.mime, &d.name, d.inline && !q.download, len, "private, max-age=300", body))
 }
 
 async fn assignment(Ms(ms): Ms, Path((class, id)): Path<(String, String)>) -> Result<Json<super::assignments::Detail>> {
@@ -335,25 +321,6 @@ async fn compose(Ms(ms): Ms, Payload(p): Payload<Compose>) -> Result<StatusCode>
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// A mail file, shown in the browser only for types that can't run script.
-fn mail_file(ctype: &str, name: &str, download: bool, len: Option<u64>, body: Body) -> Response {
-    let inline = !download
-        && ["image/", "application/pdf", "text/plain"].iter().any(|t| ctype.starts_with(t))
-        && !ctype.contains("svg");
-    let mut headers = HeaderMap::new();
-    headers.insert(
-        header::CONTENT_TYPE,
-        HeaderValue::try_from(ctype).unwrap_or(HeaderValue::from_static("application/octet-stream")),
-    );
-    headers.insert(header::CONTENT_DISPOSITION, disposition(inline, name));
-    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("private, max-age=86400"));
-    headers.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
-    if let Some(len) = len {
-        headers.insert(header::CONTENT_LENGTH, len.into());
-    }
-    (headers, body).into_response()
-}
-
 async fn mail_attachment(
     Ms(ms): Ms,
     Path((mid, aid)): Path<(String, String)>,
@@ -362,7 +329,7 @@ async fn mail_attachment(
     mail_ids(&[&mid, &aid])?;
     let (res, ctype, name) = ms.mail_attachment(&mid, &aid).await?;
     let len = res.content_length();
-    Ok(mail_file(&ctype, &name, q.download, len, Body::from_stream(res.bytes_stream())))
+    Ok(file::response(&ctype, &name, !q.download, len, MAIL_CACHE, Body::from_stream(res.bytes_stream())))
 }
 
 /// A file from inside an S/MIME signed mail.
@@ -375,5 +342,6 @@ async fn signed_part(
     let parts = ms.signed_parts(&mid, &aid).await?;
     let p = parts.get(n).ok_or_else(|| Error::new(StatusCode::NOT_FOUND, "not_found", "No such part"))?;
     let name = if p.name.is_empty() { "file" } else { &p.name };
-    Ok(mail_file(&p.kind, name, q.download, Some(p.data.len() as u64), Body::from(p.data.clone())))
+    let len = Some(p.data.len() as u64);
+    Ok(file::response(&p.kind, name, !q.download, len, MAIL_CACHE, Body::from(p.data.clone())))
 }

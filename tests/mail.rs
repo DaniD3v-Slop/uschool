@@ -257,3 +257,23 @@ async fn the_mail_list_searches_one_phrase_and_pages_only_on_graph() {
 fn urlencode(s: &str) -> String {
     url::form_urlencoded::byte_serialize(s.as_bytes()).collect()
 }
+
+/// The sender picks an attachment's type: one that can run script must never open on the hub's origin.
+#[tokio::test]
+async fn an_attachment_that_could_run_script_only_downloads() {
+    let (mock, s) = mailbox().await;
+    for (aid, kind) in [("svg0000001", "image/SVG+xml"), ("htm0000001", "Text/HTML"), ("png0000001", "IMAGE/PNG")] {
+        let meta = json!({"name": "a", "contentType": kind});
+        answer(&mock, "GET", &format!("/graph/me/messages/m0000000001/attachments/{aid}"), 200, meta).await;
+        Mock::given(path(format!("/graph/me/messages/m0000000001/attachments/{aid}/$value")))
+            .respond_with(ResponseTemplate::new(200).set_body_raw(b"<svg onload=alert(1)>".to_vec(), kind))
+            .mount(&mock)
+            .await;
+    }
+
+    for (aid, shown) in [("svg0000001", false), ("htm0000001", false), ("png0000001", true)] {
+        let res = s.get(&format!("/api/mail/m0000000001/attachments/{aid}")).await;
+        assert_eq!(res_header(&res, "content-disposition").starts_with("inline;"), shown, "{aid}");
+        assert!(res_header(&res, "content-security-policy").contains("sandbox"), "{aid}");
+    }
+}
