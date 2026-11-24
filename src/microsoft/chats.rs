@@ -1,0 +1,713 @@
+//! Chats, meetings and channels on the Teams chat service, and the people in them (AI-written).
+
+use std::{collections::HashMap, sync::LazyLock};
+
+use base64::Engine;
+use futures_util::{StreamExt, stream};
+use regex::Regex;
+use reqwest::Method;
+use serde::Serialize;
+use serde_json::{Value, json};
+use url::Url;
+
+use super::{Microsoft, check, join, show, text};
+use crate::error::{Error, Result};
+
+#[derive(Clone, Serialize)]
+pub struct Me {
+    pub id: String,
+    pub name: String,
+    pub mail: Option<String>,
+}
+
+#[derive(Serialize)]
+pub struct Chat {
+    pub id: String,
+    pub kind: &'static str,
+    pub title: String,
+    pub last: Option<Last>,
+    pub unread: bool,
+}
+
+#[derive(Serialize)]
+pub struct Last {
+    pub text: String,
+    pub from: String,
+    pub time: Option<String>,
+    pub mine: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Message {
+    pub id: String,
+    pub from_id: String,
+    pub from: String,
+    pub mine: bool,
+    pub time: Option<String>,
+    pub html: String,
+    pub format: &'static str,
+    pub cards: Vec<Card>,
+    pub files: Vec<File>,
+    pub edited: bool,
+    pub deleted: bool,
+    pub subject: Option<String>,
+}
+
+#[derive(Serialize)]
+pub struct Page {
+    pub messages: Vec<Message>,
+    pub cursor: Option<String>,
+}
+
+#[derive(Serialize, Default)]
+pub struct Card {
+    pub blocks: Vec<Block>,
+    pub images: Vec<String>,
+    pub actions: Vec<Action>,
+}
+
+#[derive(Serialize)]
+pub struct Block {
+    pub text: String,
+    pub size: String,
+    pub bold: bool,
+    pub subtle: bool,
+}
+
+#[derive(Serialize)]
+pub struct Action {
+    pub title: String,
+    pub url: String,
+    pub assignment: Option<AssignmentLink>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AssignmentLink {
+    pub class_id: String,
+    pub id: String,
+}
+
+#[derive(Serialize)]
+pub struct File {
+    pub name: String,
+    pub url: Option<String>,
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub size: Value,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Sent {
+    pub id: String,
+    pub client_id: String,
+}
+
+fn regex(re: &str) -> Regex {
+    Regex::new(re).expect("static regex")
+}
+
+static TAG: LazyLock<Regex> = LazyLock::new(|| regex(r"<[^>]+>"));
+static SWIFT: LazyLock<Regex> = LazyLock::new(|| regex(r#"<Swift b64="([^"]+)""#));
+static REC_TITLE: LazyLock<Regex> = LazyLock::new(|| regex(r"(?s)<Title>(.*?)</Title>"));
+static REC_HREF: LazyLock<Regex> = LazyLock::new(|| regex(r#"<a href="([^"]+)">"#));
+static REC_DURATION: LazyLock<Regex> = LazyLock::new(|| regex(r#"duration="(\d+):(\d+):(\d+)"#));
+
+/// Assignments app id in Teams deep links.
+const ASSIGNMENT_APP: &str = "66aeee93-507d-479a-a3ef-8f494af43945";
+
+/// `8:orgid:<uuid>` or a contact URL ending in it gives `<uuid>`.
+fn oid(mri: &str) -> &str {
+    mri.rsplit_once("8:orgid:").map_or("", |(_, id)| id)
+}
+
+fn unescape(s: &str) -> String {
+    html_escape::decode_html_entities(s).into_owned()
+}
+
+fn chars(s: &str, max: usize) -> String {
+    s.chars().take(max).collect()
+}
+
+/// The first line of a message's text, for previews.
+pub fn text_of(content: &str) -> String {
+    let plain = unescape(&TAG.replace_all(content, " "));
+    chars(plain.split('\n').next().unwrap_or_default().trim(), 200)
+}
+
+/// Only Teams' own media hosts (pasted images, stickers) go through the proxy.
+pub fn media_allowed(url: &str) -> bool {
+    Url::parse(url).is_ok_and(|u| {
+        let host = u.host_str().unwrap_or_default();
+        u.scheme() == "https" && (host.ends_with(".asyncgw.teams.microsoft.com") || host.ends_with(".asm.skype.com"))
+    })
+}
+
+/// Teams deep link of the Assignments app to our own page.
+fn assignment_target(url: &str) -> Option<AssignmentLink> {
+    if !url.contains(ASSIGNMENT_APP) {
+        return None;
+    }
+    let url = Url::parse(url).ok()?;
+    let (_, context) = url.query_pairs().find(|(k, _)| k == "context")?;
+    let context: Value = serde_json::from_str(&context).ok()?;
+    let sub: Value = serde_json::from_str(context["subEntityId"].as_str()?).ok()?;
+    let class = &sub["config"]["classes"][0];
+    Some(AssignmentLink {
+        class_id: class["id"].as_str()?.to_owned(),
+        id: class["assignmentIds"][0].as_str()?.to_owned(),
+    })
+}
+
+fn action(a: &Value) -> Option<Action> {
+    let url = text(&a["url"]).or_else(|| text(&a["value"]))?;
+    if !matches!(a["type"].as_str(), Some("Action.OpenUrl" | "openUrl")) || !url.starts_with("https://") {
+        return None;
+    }
+    Some(Action {
+        title: text(&a["title"]).unwrap_or("Open").to_owned(),
+        url: url.to_owned(),
+        assignment: assignment_target(url),
+    })
+}
+
+fn block(text: String, size: &str, bold: bool, subtle: bool) -> Block {
+    Block { text, size: size.to_owned(), bold, subtle }
+}
+
+/// Collects what can be shown from an Adaptive Card body: text, facts, images, buttons.
+fn walk(node: &Value, out: &mut Card) {
+    if let Value::Array(nodes) = node {
+        return nodes.iter().for_each(|n| walk(n, out));
+    }
+    let Value::Object(map) = node else { return };
+
+    let kind = node["type"].as_str().unwrap_or_default();
+    let text = show(&node["text"]);
+    match kind {
+        "TextBlock" if !text.trim().is_empty() => {
+            let size = node["size"].as_str().unwrap_or("default").to_lowercase();
+            let bold = node["weight"].as_str().is_some_and(|w| w.eq_ignore_ascii_case("bolder"));
+            let subtle = node["isSubtle"].as_bool().unwrap_or(false);
+            out.blocks.push(block(text.trim().to_owned(), &size, bold, subtle));
+        }
+        "RichTextBlock" => {
+            let inlines = node["inlines"].as_array().map(Vec::as_slice).unwrap_or_default();
+            let text: String = inlines.iter().map(|i| if i.is_object() { show(&i["text"]) } else { show(i) }).collect();
+            if !text.trim().is_empty() {
+                out.blocks.push(block(text.trim().to_owned(), "default", false, false));
+            }
+        }
+        "FactSet" => {
+            for f in node["facts"].as_array().into_iter().flatten() {
+                out.blocks.push(block(format!("{}: {}", show(&f["title"]), show(&f["value"])), "small", false, false));
+            }
+        }
+        "Image" if node["url"].as_str().is_some_and(|u| u.starts_with("https://")) => {
+            out.images.push(node["url"].as_str().unwrap_or_default().to_owned());
+        }
+        k if k.starts_with("Action.") => out.actions.extend(action(node)),
+        _ => {}
+    }
+
+    for key in ["body", "items", "columns", "actions", "card"] {
+        if let Some(child) = map.get(key) {
+            walk(child, out);
+        }
+    }
+    if map.get("selectAction").is_some_and(|a| !a.is_null()) {
+        walk(&node["selectAction"], out);
+    }
+}
+
+/// Cards carried base64-encoded in a `<Swift>` element.
+fn cards(content: &str) -> Vec<Card> {
+    let Some(b64) = SWIFT.captures(content).map(|c| c[1].to_owned()) else {
+        return vec![];
+    };
+    let engine = base64::engine::GeneralPurpose::new(
+        &base64::alphabet::STANDARD,
+        base64::engine::GeneralPurposeConfig::new()
+            .with_decode_padding_mode(base64::engine::DecodePaddingMode::Indifferent),
+    );
+    let Some(swift) = engine.decode(b64).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()) else {
+        return vec![];
+    };
+
+    let mut out = vec![];
+    for att in swift["attachments"].as_array().into_iter().flatten() {
+        let c = &att["content"];
+        let mut card = Card::default();
+        if att["contentType"].as_str().unwrap_or_default().ends_with("card.adaptive") {
+            walk(&c["body"], &mut card);
+            walk(&c["actions"], &mut card);
+        } else {
+            // Hero, thumbnail and O365 connector cards.
+            for (key, size, bold) in
+                [("title", "large", true), ("subtitle", "default", false), ("text", "default", false)]
+            {
+                if !c[key].is_null() && c[key] != "" {
+                    let text = TAG.replace_all(&show(&c[key]), " ").trim().to_owned();
+                    card.blocks.push(block(text, size, bold, key == "subtitle"));
+                }
+            }
+            for img in c["images"].as_array().into_iter().flatten() {
+                if let Some(url) = img["url"].as_str().filter(|u| u.starts_with("https://")) {
+                    card.images.push(url.to_owned());
+                }
+            }
+            card.actions.extend(c["buttons"].as_array().into_iter().flatten().filter_map(action));
+        }
+        if !card.blocks.is_empty() || !card.actions.is_empty() {
+            out.push(card);
+        }
+    }
+    out
+}
+
+fn files(props: &Value) -> Vec<File> {
+    let parsed;
+    let list = match &props["files"] {
+        Value::String(s) => {
+            parsed = serde_json::from_str::<Value>(s).unwrap_or_default();
+            &parsed
+        }
+        v => v,
+    };
+    list.as_array()
+        .into_iter()
+        .flatten()
+        .filter(|f| f.is_object())
+        .map(|f| File {
+            name: text(&f["fileName"]).or_else(|| text(&f["title"])).unwrap_or("File").to_owned(),
+            url: text(&f["objectUrl"]).or_else(|| text(&f["fileInfo"]["fileUrl"])).map(str::to_owned),
+            kind: f["fileType"].as_str().unwrap_or_default().to_lowercase(),
+            size: f["fileSize"].clone(),
+        })
+        .collect()
+}
+
+/// A finished meeting recording as a file entry. Teams also posts interim chunks (empty link): those give None.
+fn recording(content: &str) -> Option<File> {
+    let href = REC_HREF.captures(content)?;
+    let mut name = REC_TITLE.captures(content).map_or("Recording".to_owned(), |t| unescape(&t[1]).trim().to_owned());
+    if let Some(d) = REC_DURATION.captures(content) {
+        let n = |i: usize| d[i].parse::<u64>().unwrap_or(0);
+        let (h, m, s) = (n(1), n(2), n(3));
+        if h > 0 {
+            name += &format!(" ({h}:{m:02}:{s:02})");
+        } else if m > 0 || s > 0 {
+            name += &format!(" ({m}:{s:02})");
+        }
+    }
+    Some(File { name, url: Some(unescape(&href[1])), kind: "recording".to_owned(), size: Value::Null })
+}
+
+fn preview(m: &Value) -> String {
+    let content = m["content"].as_str().unwrap_or_default();
+    match m["messagetype"].as_str() {
+        Some("RichText/Media_CallRecording") => "Recording".to_owned(),
+        Some("RichText/Media_Card") => {
+            cards(content).first().and_then(|c| c.blocks.first()).map_or("Card".to_owned(), |b| chars(&b.text, 200))
+        }
+        _ => {
+            let text = text_of(content);
+            if !text.is_empty() {
+                return text;
+            }
+            files(&m["properties"]).into_iter().next().map(|f| f.name).unwrap_or_default()
+        }
+    }
+}
+
+fn message(m: &Value, my: &str) -> Option<Message> {
+    let kind = m["messagetype"].as_str().unwrap_or_default();
+    if !(kind.starts_with("RichText") || kind == "Text") || kind == "RichText/Media_CallTranscript" {
+        return None;
+    }
+
+    let props = &m["properties"];
+    let deleted = !props["deletetime"].is_null() && props["deletetime"] != "" && props["deletetime"] != 0;
+    let content = m["content"].as_str().unwrap_or_default();
+    let is_recording = kind == "RichText/Media_CallRecording";
+    let is_card = kind == "RichText/Media_Card";
+    let files = if is_recording {
+        let rec = recording(content)?;
+        if deleted {
+            return None;
+        }
+        vec![rec]
+    } else {
+        files(props)
+    };
+
+    let from = m["from"].as_str().unwrap_or_default();
+    Some(Message {
+        id: show(&m["id"]),
+        from_id: oid(from).to_owned(),
+        from: m["imdisplayname"].as_str().unwrap_or_default().to_owned(),
+        mine: oid(from) == my,
+        time: m["composetime"].as_str().map(str::to_owned),
+        html: if deleted || is_card || is_recording { String::new() } else { content.to_owned() },
+        format: if kind.starts_with("RichText") { "html" } else { "text" },
+        cards: if is_card { cards(content) } else { vec![] },
+        files,
+        edited: !props["edittime"].is_null() && props["edittime"] != "",
+        deleted,
+        subject: text(&props["subject"]).map(str::to_owned),
+    })
+}
+
+fn escape(line: &str) -> String {
+    let mut out = String::with_capacity(line.len());
+    for c in line.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&#x27;"),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+fn conversation(base: &Url, conv: &str, tail: &[&str], query: Option<&str>) -> Url {
+    let mut segments = vec!["v1", "users", "ME", "conversations", conv];
+    segments.extend_from_slice(tail);
+    join(base, &segments, query)
+}
+
+impl Microsoft {
+    pub async fn me(&self) -> Result<Me> {
+        if let Some(me) = self.me.lock().expect("lock").clone() {
+            return Ok(me);
+        }
+        let d: Value =
+            self.graph(self.graph_url(&["me"], Some("$select=id,displayName,mail,userPrincipalName"))).await?;
+        let me = Me {
+            id: show(&d["id"]),
+            name: show(&d["displayName"]),
+            mail: text(&d["mail"]).or_else(|| text(&d["userPrincipalName"])).map(str::to_owned),
+        };
+        *self.me.lock().expect("lock") = Some(me.clone());
+        Ok(me)
+    }
+
+    /// Display names for user object ids, cached for good. Unknown ids give "".
+    async fn names(&self, ids: &[String]) -> Result<HashMap<String, String>> {
+        let mut missing: Vec<&String> = {
+            let known = self.names.lock().expect("lock");
+            ids.iter().filter(|i| !i.is_empty() && !known.contains_key(*i)).collect()
+        };
+        missing.sort();
+        missing.dedup();
+
+        for chunk in missing.chunks(20) {
+            let requests: Vec<Value> = chunk
+                .iter()
+                .enumerate()
+                .map(|(n, oid)| json!({"id": n.to_string(), "method": "GET", "url": format!("/users/{oid}?$select=id,displayName")}))
+                .collect();
+            let res = self.bearer(Method::POST, self.graph_url(&["$batch"], None)).await?;
+            let body: Value = res.json(&json!({"requests": requests})).send().await?.json().await?;
+            let mut known = self.names.lock().expect("lock");
+            for r in body["responses"].as_array().into_iter().flatten() {
+                if let Some(oid) = r["id"].as_str().and_then(|i| i.parse::<usize>().ok()).and_then(|i| chunk.get(i)) {
+                    known.insert((*oid).clone(), show(&r["body"]["displayName"]));
+                }
+            }
+        }
+
+        let known = self.names.lock().expect("lock");
+        Ok(ids.iter().map(|i| (i.clone(), known.get(i).cloned().unwrap_or_default())).collect())
+    }
+
+    pub async fn chats(&self) -> Result<Vec<Chat>> {
+        let my = self.me().await?.id;
+        let query = Some("view=msnp24Equivalent&pageSize=200");
+        let d: Value = self
+            .chat(Method::GET, |b| Ok(join(b, &["v1", "users", "ME", "conversations"], query)), None)
+            .await?
+            .json()
+            .await?;
+
+        let mut out = vec![];
+        for c in d["conversations"].as_array().into_iter().flatten() {
+            let tp = &c["threadProperties"];
+            let kind = match tp["threadType"].as_str() {
+                Some("chat") => "chat",
+                Some("meeting") => "meeting",
+                Some("topic") => "channel",
+                _ => continue,
+            };
+            if c["properties"]["isemptyconversation"] == "True" {
+                continue;
+            }
+
+            let last = &c["lastMessage"];
+            let horizon = text(&c["properties"]["consumptionhorizon"]).unwrap_or("0");
+            let horizon = horizon.split(';').next().unwrap_or_default();
+            let last_id = text(&last["id"]).unwrap_or("0");
+            let mine = oid(last["from"].as_str().unwrap_or_default()) == my;
+            let newer = match (last_id.parse::<u128>(), horizon.parse::<u128>()) {
+                (Ok(id), Ok(h)) => id > h,
+                _ => false,
+            };
+            out.push(Chat {
+                id: show(&c["id"]),
+                kind,
+                title: text(&tp["topic"]).or_else(|| text(&tp["spaceThreadTopic"])).unwrap_or_default().to_owned(),
+                last: last.as_object().filter(|o| !o.is_empty()).map(|_| Last {
+                    text: preview(last),
+                    from: last["imdisplayname"].as_str().unwrap_or_default().to_owned(),
+                    time: last["composetime"].as_str().map(str::to_owned),
+                    mine,
+                }),
+                unread: !mine && newer,
+            });
+        }
+
+        self.title_from_members(&mut out, &my).await?;
+        self.channel_prefs(&mut out).await?;
+        out.sort_by(|a, b| {
+            let time = |c: &Chat| c.last.as_ref().and_then(|l| l.time.clone()).unwrap_or_default();
+            time(b).cmp(&time(a))
+        });
+        Ok(out)
+    }
+
+    /// Untitled chats are named after up to four other members.
+    async fn title_from_members(&self, chats: &mut [Chat], my: &str) -> Result<()> {
+        let untitled: Vec<String> = chats.iter().filter(|c| c.title.is_empty()).map(|c| c.id.clone()).collect();
+        let members: Vec<(String, Vec<String>)> = stream::iter(untitled)
+            .map(|id| async move {
+                let url = |b: &Url| Ok(join(b, &["v1", "threads", &id], Some("view=msnp24Equivalent")));
+                let thread: Value = match self.chat(Method::GET, url, None).await {
+                    Ok(res) => res.json().await.unwrap_or_default(),
+                    Err(_) => Value::Null,
+                };
+                let ids = thread["members"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .map(|m| oid(m["id"].as_str().unwrap_or_default()))
+                    .filter(|o| !o.is_empty() && *o != my)
+                    .map(str::to_owned)
+                    .collect();
+                (id, ids)
+            })
+            .buffered(8)
+            .collect()
+            .await;
+
+        let all: Vec<String> = members.iter().flat_map(|(_, ids)| ids.iter().cloned()).collect();
+        let names = self.names(&all).await?;
+        let titles: HashMap<String, String> = members
+            .into_iter()
+            .map(|(id, ids)| {
+                let shown: Vec<&str> =
+                    ids.iter().take(4).map(|i| names[i].as_str()).filter(|n| !n.is_empty()).collect();
+                (id, if shown.is_empty() { "Chat".to_owned() } else { shown.join(", ") })
+            })
+            .collect();
+        for c in chats.iter_mut().filter(|c| c.title.is_empty()) {
+            c.title = titles.get(&c.id).cloned().unwrap_or_else(|| "Chat".to_owned());
+        }
+        Ok(())
+    }
+
+    /// Own names for channel conversations; a hidden channel (or one of a hidden team) is muted: never unread.
+    async fn channel_prefs(&self, chats: &mut [Chat]) -> Result<()> {
+        if !self.prefs.any_set() || !chats.iter().any(|c| c.kind == "channel") {
+            return Ok(());
+        }
+        let teams = match self.teams().await {
+            Err(Error::Upstream { .. }) => return Ok(()),
+            other => other?,
+        };
+
+        let by: HashMap<&str, (&super::teams::Team, &super::teams::Team)> =
+            teams.iter().flat_map(|t| t.channels().iter().map(move |c| (c.id.as_str(), (t, c)))).collect();
+        for chat in chats.iter_mut().filter(|c| c.kind == "channel") {
+            let Some((t, c)) = by.get(chat.id.as_str()) else { continue };
+            if chat.title == c.original {
+                chat.title = c.name.clone();
+            } else if chat.title == t.original {
+                chat.title = t.name.clone();
+            }
+            if t.hidden || c.hidden {
+                chat.unread = false;
+            }
+        }
+        Ok(())
+    }
+
+    /// The newest page of a conversation, or the older page behind `cursor` (oldest first).
+    pub async fn messages(&self, conv: &str, cursor: Option<&str>) -> Result<Page> {
+        let my = self.me().await?.id;
+        let url = |base: &Url| match cursor {
+            // The cursor is the chat service's own backward link: it has to stay on that service, or the skype token
+            // would go wherever the client points it.
+            Some(c) => Url::parse(c)
+                .ok()
+                .filter(|u| u.origin() == base.origin() && u.path().starts_with("/v1/"))
+                .ok_or_else(|| Error::bad("bad_url", "Bad cursor")),
+            None => Ok(conversation(
+                base,
+                conv,
+                &["messages"],
+                Some("view=msnp24Equivalent|supportsMessageProperties&pageSize=50&startTime=1"),
+            )),
+        };
+        let d: Value = self.chat(Method::GET, url, None).await?.json().await?;
+
+        let mut messages: Vec<Message> =
+            d["messages"].as_array().into_iter().flatten().filter_map(|m| message(m, &my)).collect();
+        messages.reverse();
+        Ok(Page { messages, cursor: text(&d["_metadata"]["backwardLink"]).map(str::to_owned) })
+    }
+
+    pub async fn send(&self, conv: &str, text: &str) -> Result<Sent> {
+        let me = self.me().await?;
+        let content: String = text
+            .split('\n')
+            .map(|line| {
+                let line = escape(line);
+                format!("<p>{}</p>", if line.is_empty() { "&nbsp;" } else { &line })
+            })
+            .collect();
+        let client_id = rand::random_range(10u64.pow(18)..2 * 10u64.pow(18)).to_string();
+        let payload = json!({
+            "content": content,
+            "messagetype": "RichText/Html",
+            "contenttype": "text",
+            "clientmessageid": client_id,
+            "imdisplayname": me.name,
+            "properties": {"importance": "", "subject": ""},
+        });
+        let res = self.chat(Method::POST, |b| Ok(conversation(b, conv, &["messages"], None)), Some(payload)).await?;
+        let d: Value = res.json().await.unwrap_or_default();
+        Ok(Sent { id: show(&d["OriginalArrivalTime"]), client_id })
+    }
+
+    pub async fn mark_read(&self, conv: &str, message_id: &str) -> Result<()> {
+        let now =
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).expect("clock after 1970").as_millis();
+        let body = json!({"consumptionhorizon": format!("{message_id};{now};{message_id}")});
+        let url = |b: &Url| Ok(conversation(b, conv, &["properties"], Some("name=consumptionhorizon")));
+        self.chat(Method::PUT, url, Some(body)).await?;
+        Ok(())
+    }
+
+    /// An image from Teams' media hosts (check `media_allowed` first), as a streaming response.
+    pub async fn media(&self, url: &str) -> Result<(reqwest::Response, String)> {
+        let (token, _) = self.skype().await?;
+        let res = self.http.get(url).header("Authorization", format!("skype_token {token}")).send().await?;
+        let res = check(res).await?;
+        let ctype =
+            res.headers().get("content-type").and_then(|v| v.to_str().ok()).unwrap_or("application/octet-stream");
+        if !ctype.starts_with("image/") {
+            return Err(Error::upstream(415, "not an image"));
+        }
+        let ctype = ctype.to_owned();
+        Ok((res, ctype))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cards_from_adaptive_and_hero_attachments() {
+        let link = format!(
+            "https://teams.microsoft.com/l/entity/{ASSIGNMENT_APP}/classroom?context={}",
+            percent_encoding::utf8_percent_encode(
+                &json!({"subEntityId": json!({"config": {"classes": [{"id": "c1", "assignmentIds": ["a1"]}]}}).to_string()})
+                    .to_string(),
+                percent_encoding::NON_ALPHANUMERIC
+            )
+        );
+        let swift = json!({"attachments": [
+            {"contentType": "application/vnd.microsoft.card.adaptive", "content": {
+                "body": [
+                    {"type": "TextBlock", "text": " Hi ", "size": "Large", "weight": "Bolder"},
+                    {"type": "TextBlock", "text": "  "},
+                    {"type": "Container", "items": [{"type": "FactSet", "facts": [{"title": "Due", "value": 3}]}]},
+                    {"type": "Image", "url": "http://insecure.example/x.png"},
+                ],
+                "actions": [{"type": "Action.OpenUrl", "title": "View", "url": link}],
+            }},
+            {"contentType": "application/vnd.microsoft.card.hero", "content": {
+                "title": "<b>Title</b>", "subtitle": "Sub", "images": [{"url": "https://img.example/a.png"}],
+                "buttons": [{"type": "openUrl", "value": "https://example.com"}, {"type": "imBack", "value": "x"}],
+            }},
+            {"contentType": "application/vnd.microsoft.card.adaptive", "content": {"body": []}},
+        ]});
+        let b64 = base64::engine::general_purpose::STANDARD.encode(swift.to_string());
+        let out = serde_json::to_value(cards(&format!(r#"<URIObject><Swift b64="{b64}"/></URIObject>"#))).unwrap();
+        assert_eq!(
+            out,
+            json!([
+                {"blocks": [
+                    {"text": "Hi", "size": "large", "bold": true, "subtle": false},
+                    {"text": "Due: 3", "size": "small", "bold": false, "subtle": false},
+                ], "images": [], "actions": [{"title": "View", "url": link, "assignment": {"classId": "c1", "id": "a1"}}]},
+                {"blocks": [
+                    {"text": "Title", "size": "large", "bold": true, "subtle": false},
+                    {"text": "Sub", "size": "default", "bold": false, "subtle": true},
+                ], "images": ["https://img.example/a.png"], "actions": [{"title": "Open", "url": "https://example.com", "assignment": null}]},
+            ])
+        );
+    }
+
+    #[test]
+    fn recordings_files_and_previews() {
+        let rec = r#"<URIObject><Title>Mathe &amp; Co</Title><a href="https://x.sharepoint.com/r?a=1&amp;b=2">link</a><OriginalName duration="0:05:07"/></URIObject>"#;
+        let m = message(
+            &json!({"id": "1", "messagetype": "RichText/Media_CallRecording", "content": rec, "from": "8:orgid:me"}),
+            "me",
+        )
+        .unwrap();
+        assert_eq!(
+            serde_json::to_value(&m.files).unwrap(),
+            json!([{"name": "Mathe & Co (5:07)", "url": "https://x.sharepoint.com/r?a=1&b=2", "type": "recording", "size": null}])
+        );
+        assert!(m.mine && m.html.is_empty());
+
+        let interim = json!({"id": "2", "messagetype": "RichText/Media_CallRecording", "content": "<URIObject/>"});
+        assert!(message(&interim, "me").is_none());
+        assert!(message(&json!({"messagetype": "Control/Typing"}), "me").is_none());
+
+        let with_file = json!({"messagetype": "RichText/Html", "content": "<p></p>", "properties": {"files": r#"[{"fileName": "A.PDF", "fileType": "PDF", "objectUrl": "https://x/a.pdf", "fileSize": 3}]"#}});
+        assert_eq!(preview(&with_file), "A.PDF");
+        assert_eq!(
+            serde_json::to_value(files(&with_file["properties"])).unwrap(),
+            json!([{"name": "A.PDF", "url": "https://x/a.pdf", "type": "pdf", "size": 3}])
+        );
+        assert_eq!(text_of("<p>Hallo&nbsp;&amp; tsch\u{fc}ss</p>\n<p>zweite</p>"), "Hallo\u{a0}& tsch\u{fc}ss");
+    }
+
+    #[test]
+    fn sent_text_is_escaped_per_line() {
+        assert_eq!(escape(r#"<b>"x" & 'y'</b>"#), "&lt;b&gt;&quot;x&quot; &amp; &#x27;y&#x27;&lt;/b&gt;");
+    }
+
+    #[test]
+    fn media_only_from_teams_hosts() {
+        assert!(media_allowed("https://eu-api.asm.skype.com/v1/objects/0-weu-d1/views/imgo"));
+        assert!(media_allowed("https://eu-prod.asyncgw.teams.microsoft.com/v1/objects/x"));
+        for url in [
+            "http://eu-api.asm.skype.com/x",
+            "https://evil.example/.asm.skype.com",
+            "https://asm.skype.com.evil.example/x",
+            "https://a.asm.skype.com@evil.example/",
+        ] {
+            assert!(!media_allowed(url), "{url}");
+        }
+    }
+}

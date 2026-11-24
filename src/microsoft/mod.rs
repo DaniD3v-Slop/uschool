@@ -1,0 +1,151 @@
+//! Microsoft (AI-written): device login and tokens, the Teams chat service, Graph and the Assignments backend. Every
+//! function returns the app's own API shapes (docs/API.md), never raw upstream JSON.
+
+pub mod assignments;
+pub mod chats;
+pub mod routes;
+mod session;
+pub mod teams;
+pub mod tools;
+
+use std::{
+    collections::HashMap,
+    path::PathBuf,
+    sync::{Arc, Mutex},
+    time::Instant,
+};
+
+use reqwest::{Method, Response};
+use serde::de::DeserializeOwned;
+use serde_json::Value;
+use url::Url;
+
+use crate::{
+    config::Upstreams,
+    error::{Error, Result},
+    prefs::Prefs,
+};
+
+pub use session::Device;
+
+pub struct Microsoft {
+    http: reqwest::Client,
+    up: Upstreams,
+    prefs: Arc<Prefs>,
+    token_file: PathBuf,
+    refresh: Mutex<Option<String>>,
+    /// Access tokens per scope with their expiry.
+    access: Mutex<HashMap<&'static str, (String, Instant)>>,
+    /// Serializes refresh-token exchanges, so a rotated refresh token is never used twice.
+    refreshing: tokio::sync::Mutex<()>,
+    skype: Mutex<Option<session::Skype>>,
+    device: Mutex<Option<Device>>,
+    me: Mutex<Option<chats::Me>>,
+    /// User object id to display name, filled through Graph batches.
+    names: Mutex<HashMap<String, String>>,
+    teams: Mutex<Option<(Instant, Arc<Vec<teams::RawTeam>>)>>,
+}
+
+/// `base` with the path segments appended (each percent-encoded, so ids can't add path or query) and `query`.
+pub fn join(base: &Url, segments: &[&str], query: Option<&str>) -> Url {
+    let mut url = base.clone();
+    url.path_segments_mut().expect("upstream base URLs have a path").pop_if_empty().extend(segments);
+    url.set_query(query);
+    url
+}
+
+/// A non-empty string field; Python's `x.get(k) or ...`.
+pub(crate) fn text(v: &Value) -> Option<&str> {
+    v.as_str().filter(|s| !s.is_empty())
+}
+
+/// Python's `str()` of a JSON value, for fields that aren't always strings; null gives "".
+pub(crate) fn show(v: &Value) -> String {
+    match v {
+        Value::String(s) => s.clone(),
+        Value::Null => String::new(),
+        other => other.to_string(),
+    }
+}
+
+/// Turns an error status into `Error::Upstream`, with Graph's error message when there is one.
+async fn check(res: Response) -> Result<Response> {
+    let status = res.status();
+    if !status.is_client_error() && !status.is_server_error() {
+        return Ok(res);
+    }
+
+    let body = res.text().await.unwrap_or_default();
+    let detail = serde_json::from_str::<Value>(&body)
+        .ok()
+        .and_then(|v| match &v["error"]["message"] {
+            Value::Null => None,
+            Value::String(s) => Some(s.clone()),
+            other => Some(other.to_string()),
+        })
+        .unwrap_or(body);
+    Err(Error::upstream(status.as_u16(), detail))
+}
+
+impl Microsoft {
+    pub fn new(http: reqwest::Client, up: Upstreams, prefs: Arc<Prefs>, data_dir: &std::path::Path) -> Self {
+        let token_file = data_dir.join("tokens.json");
+        let refresh = crate::store::read_json::<Value>(&token_file)["refresh_token"].as_str().map(str::to_owned);
+        Self {
+            http,
+            up,
+            prefs,
+            token_file,
+            refresh: Mutex::new(refresh),
+            access: Mutex::default(),
+            refreshing: tokio::sync::Mutex::default(),
+            skype: Mutex::default(),
+            device: Mutex::default(),
+            me: Mutex::default(),
+            names: Mutex::default(),
+            teams: Mutex::default(),
+        }
+    }
+
+    pub fn graph_url(&self, segments: &[&str], query: Option<&str>) -> Url {
+        join(&self.up.graph, segments, query)
+    }
+
+    /// Graph drive item URLs (how assignment files are stored) start with this.
+    pub fn drives_prefix(&self) -> String {
+        format!("{}drives/", self.up.graph)
+    }
+
+    async fn bearer(&self, method: Method, url: Url) -> Result<reqwest::RequestBuilder> {
+        let token = self.token(session::GRAPH).await?;
+        Ok(self.http.request(method, url).bearer_auth(token))
+    }
+
+    async fn graph<T: DeserializeOwned>(&self, url: Url) -> Result<T> {
+        Ok(check(self.bearer(Method::GET, url).await?.send().await?).await?.json().await?)
+    }
+
+    /// A call to the Assignments backend; `body` goes as JSON.
+    async fn edu(&self, method: Method, segments: &[&str], body: Option<Value>) -> Result<Response> {
+        let mut req = self.bearer(method, join(&self.up.assignments, segments, None)).await?;
+        if let Some(body) = body {
+            req = req.json(&body);
+        }
+        check(req.send().await?).await
+    }
+
+    /// A call to the regional chat service; `url` builds the address from its base.
+    async fn chat(
+        &self,
+        method: Method,
+        url: impl FnOnce(&Url) -> Result<Url>,
+        body: Option<Value>,
+    ) -> Result<Response> {
+        let (token, base) = self.skype().await?;
+        let mut req = self.http.request(method, url(&base)?).header("Authentication", format!("skypetoken={token}"));
+        if let Some(body) = body {
+            req = req.json(&body);
+        }
+        check(req.send().await?).await
+    }
+}

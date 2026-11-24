@@ -4,11 +4,13 @@ pub mod auth;
 pub mod config;
 pub mod error;
 pub mod extract;
+pub mod mcp;
+pub mod microsoft;
 pub mod prefs;
 pub mod store;
 pub mod web;
 
-use std::{ops::Deref, sync::Arc};
+use std::{ops::Deref, sync::Arc, time::Duration};
 
 use axum::{
     Json, Router,
@@ -34,7 +36,9 @@ pub struct App(Arc<Inner>);
 pub struct Inner {
     pub config: Config,
     pub auth: auth::Auth,
-    pub prefs: prefs::Prefs,
+    pub prefs: Arc<prefs::Prefs>,
+    pub ms: Arc<microsoft::Microsoft>,
+    pub mcp_token: String,
 }
 
 impl Deref for App {
@@ -57,9 +61,18 @@ impl App {
             (_, AppAuth::None) => String::new(),
         };
 
+        let http = reqwest::Client::builder()
+            .connect_timeout(Duration::from_secs(10))
+            .read_timeout(Duration::from_secs(60))
+            .build()
+            .map_err(std::io::Error::other)?;
+        let prefs = Arc::new(prefs::Prefs::load(data.join("prefs.json")));
+
         Ok(Self(Arc::new(Inner {
             auth: auth::Auth::new(config.app_auth, secret, password, config.secure_cookies),
-            prefs: prefs::Prefs::load(data.join("prefs.json")),
+            ms: Arc::new(microsoft::Microsoft::new(http, config.upstreams.clone(), prefs.clone(), data)),
+            mcp_token: store::secret(&data.join("mcp-token"), || store::token(36))?,
+            prefs,
             config,
         })))
     }
@@ -68,12 +81,14 @@ impl App {
 pub fn router(app: App) -> Router {
     let guarded = Router::new()
         .route("/api/prefs/{item}", put(set_pref))
+        .merge(microsoft::routes::routes())
         .route_layer(middleware::from_fn_with_state(app.clone(), auth::require));
 
     Router::new()
         .route("/healthz", get(|| async { Json(json!({"ok": true})) }))
         .merge(auth::routes())
         .merge(guarded)
+        .merge(mcp::routes(&app))
         .merge(web::website(&app))
         .layer(middleware::from_fn_with_state(app.clone(), web::canonical_host))
         .layer(middleware::from_fn(web::same_origin))

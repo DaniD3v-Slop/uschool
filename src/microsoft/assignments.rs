@@ -1,0 +1,309 @@
+//! Teams assignments through the Assignments backend (Graph's edu API with student rights), and turning in
+//! (AI-written).
+
+use std::{collections::HashMap, sync::LazyLock};
+
+use bytes::{Bytes, BytesMut};
+use futures_util::{Stream, StreamExt};
+use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
+use reqwest::Method;
+use serde::Serialize;
+use serde_json::{Value, json};
+use url::Url;
+
+use super::{Microsoft, check, show, teams::DRIVE_ID, text};
+use crate::error::{Error, Result};
+
+const FILE_RESOURCE: &str = "#microsoft.education.assignments.api.educationFileResource";
+/// Upload session chunks have to be multiples of 320 KiB.
+const CHUNK: usize = 5 * 1024 * 1024;
+/// Python's `quote(s, safe="")`: everything but letters, digits and `_.-~`.
+const COMPONENT: &AsciiSet = &NON_ALPHANUMERIC.remove(b'_').remove(b'.').remove(b'-').remove(b'~');
+
+static DRIVE_ITEM: LazyLock<regex::Regex> =
+    LazyLock::new(|| regex::Regex::new(r"^drives/([^/]+)/items/([^/]+)$").expect("static regex"));
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Assignment {
+    pub id: String,
+    pub class_id: String,
+    pub class_name: String,
+    pub title: String,
+    pub due: Option<String>,
+    pub closes: Option<String>,
+    pub assigned: Option<String>,
+    pub done: bool,
+    pub status: Option<String>,
+    pub points: Value,
+    pub web_url: Option<String>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Detail {
+    #[serde(flatten)]
+    pub assignment: Assignment,
+    pub instructions: String,
+    pub resources: Vec<Resource>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub submission: Option<Submission>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub can_edit: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub can_undo: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub late_allowed: Option<bool>,
+}
+
+#[derive(Serialize)]
+pub struct Submission {
+    pub id: String,
+    pub status: Option<String>,
+    pub submitted: Option<String>,
+    pub returned: Option<String>,
+    pub resources: Vec<Resource>,
+    pub feedback: Vec<String>,
+    pub points: Value,
+}
+
+#[derive(Serialize)]
+pub struct Resource {
+    pub id: Option<String>,
+    pub name: String,
+    pub kind: String,
+    pub url: Option<String>,
+}
+
+fn string(v: &Value) -> Option<String> {
+    v.as_str().map(str::to_owned)
+}
+
+fn flag(v: &Value) -> bool {
+    v.as_bool().unwrap_or(true)
+}
+
+fn values(v: &Value) -> &[Value] {
+    v["value"].as_array().map(Vec::as_slice).unwrap_or_default()
+}
+
+impl Microsoft {
+    /// `{graph}drives/{drive}/items/{item}` with checked ids, or None.
+    pub fn drive_item(&self, url: &str) -> Option<(String, String)> {
+        let rest = url.strip_prefix(self.up.graph.as_str())?;
+        let caps = DRIVE_ITEM.captures(rest)?;
+        let (drive, item) = (&caps[1], &caps[2]);
+        (DRIVE_ID.is_match(drive) && DRIVE_ID.is_match(item)).then(|| (drive.to_owned(), item.to_owned()))
+    }
+
+    fn resource(&self, r: &Value) -> Resource {
+        let res = &r["resource"];
+        let mut url =
+            text(&res["link"]).or_else(|| text(&res["fileUrl"])).or_else(|| text(&r["webUrl"])).map(str::to_owned);
+        if let Some(u) = url.as_mut().filter(|u| u.starts_with(&self.drives_prefix())) {
+            // Graph items open through our redirect.
+            *u = format!("/api/files/open?url={}", utf8_percent_encode(u, COMPONENT));
+        }
+        Resource {
+            id: string(&r["id"]),
+            name: res["displayName"].as_str().unwrap_or_default().to_owned(),
+            kind: res["@odata.type"].as_str().unwrap_or_default().rsplit('.').next().unwrap_or_default().to_owned(),
+            url,
+        }
+    }
+
+    async fn class_names(&self) -> Result<HashMap<String, String>> {
+        Ok(self.teams().await?.into_iter().map(|t| (t.id, t.name)).collect())
+    }
+
+    async fn edu_json(&self, segments: &[&str], query: &str) -> Result<Value> {
+        let url = super::join(&self.up.assignments, segments, Some(query));
+        self.graph(url).await
+    }
+
+    pub async fn assignments(&self) -> Result<Vec<Assignment>> {
+        let (classes, work) = tokio::try_join!(
+            self.class_names(),
+            self.edu_json(&["me", "work"], "$top=200&$expand=submissions($select=status)")
+        )?;
+        let mut out: Vec<Assignment> = values(&work).iter().map(|a| assignment(a, &classes)).collect();
+        out.sort_by(|a, b| a.due.as_deref().unwrap_or("9999").cmp(b.due.as_deref().unwrap_or("9999")));
+        Ok(out)
+    }
+
+    pub async fn assignment(&self, class: &str, id: &str) -> Result<Detail> {
+        let path = ["classes", class, "assignments", id];
+        let subs_path = ["classes", class, "assignments", id, "submissions"];
+        let (classes, mut a, subs) = tokio::try_join!(
+            self.class_names(),
+            self.edu_json(&path, "$expand=resources"),
+            self.edu_json(&subs_path, "$expand=resources,submittedResources,outcomes"),
+        )?;
+        a["submissions"] = Value::Array(values(&subs).to_vec());
+
+        let sub = values(&subs).first();
+        let outcomes = sub.and_then(|s| s["outcomes"].as_array()).map(Vec::as_slice).unwrap_or_default();
+        let status = sub.and_then(|s| s["status"].as_str());
+        Ok(Detail {
+            assignment: assignment(&a, &classes),
+            instructions: a["instructions"]["content"].as_str().unwrap_or_default().to_owned(),
+            resources: a["resources"].as_array().into_iter().flatten().map(|r| self.resource(r)).collect(),
+            submission: sub.map(|s| Submission {
+                id: s["id"].as_str().unwrap_or_default().to_owned(),
+                status: string(&s["status"]),
+                submitted: string(&s["submittedDateTime"]),
+                returned: string(&s["returnedDateTime"]),
+                resources: s["resources"].as_array().into_iter().flatten().map(|r| self.resource(r)).collect(),
+                feedback: outcomes.iter().filter_map(|o| string(&o["feedback"]["text"]["content"])).collect(),
+                points: outcomes
+                    .iter()
+                    .find(|o| o["points"].is_object())
+                    .map_or(Value::Null, |o| o["points"]["points"].clone()),
+            }),
+            can_edit: sub.map(|_| {
+                matches!(status, Some("working" | "reassigned")) && flag(&a["allowStudentsToAddResourcesToSubmission"])
+            }),
+            can_undo: sub.map(|_| status == Some("submitted") && flag(&a["allowStudentsToUndoTurnIn"])),
+            late_allowed: sub.map(|_| flag(&a["allowLateSubmissions"])),
+        })
+    }
+
+    async fn my_submission(&self, class: &str, id: &str) -> Result<Value> {
+        let subs: Value =
+            self.edu(Method::GET, &["classes", class, "assignments", id, "submissions"], None).await?.json().await?;
+        values(&subs).first().cloned().ok_or_else(|| Error::upstream(404, "no submission"))
+    }
+
+    /// Streams a file into the submission folder (a Graph upload session) and attaches it to the own work.
+    pub async fn upload<S, E>(&self, class: &str, id: &str, name: &str, size: u64, mut body: S) -> Result<Resource>
+    where
+        S: Stream<Item = Result<Bytes, E>> + Unpin,
+        E: std::fmt::Display,
+    {
+        let sub = self.my_submission(class, id).await?;
+        let sid = sub["id"].as_str().unwrap_or_default().to_owned();
+        let base = ["classes", class, "assignments", id, "submissions", &sid];
+        let mut folder = string(&sub["resourcesFolderUrl"]);
+        if folder.is_none() {
+            self.edu(Method::POST, &[&base[..], &["setUpResourcesFolder"]].concat(), Some(json!({}))).await?;
+            folder = string(&self.my_submission(class, id).await?["resourcesFolderUrl"]);
+        }
+        let Some(folder) = folder.filter(|f| f.starts_with(&self.drives_prefix())) else {
+            return Err(Error::upstream(502, "no submission folder"));
+        };
+
+        let session = format!("{folder}:/{}:/createUploadSession", utf8_percent_encode(name, COMPONENT));
+        let session = Url::parse(&session).map_err(|_| Error::upstream(502, "bad submission folder"))?;
+        let res = self.bearer(Method::POST, session).await?;
+        let res =
+            check(res.json(&json!({"item": {"@microsoft.graph.conflictBehavior": "rename"}})).send().await?).await?;
+        let upload: Value = res.json().await?;
+        let Some(upload_url) = upload["uploadUrl"].as_str().and_then(|u| Url::parse(u).ok()) else {
+            return Err(Error::upstream(502, "no upload URL"));
+        };
+
+        // The upload URL is pre-authenticated: no bearer token goes there.
+        let put = |data: Bytes, start: u64| {
+            let range = format!("bytes {start}-{}/{size}", start + data.len() as u64 - 1);
+            self.http.put(upload_url.clone()).header("Content-Range", range).body(data).send()
+        };
+        let mut sent = 0u64;
+        let mut buf = BytesMut::with_capacity(CHUNK);
+        let mut last = None;
+        let mut failed = None;
+        while let Some(part) = body.next().await {
+            let part = match part {
+                Ok(p) => p,
+                Err(e) => {
+                    failed = Some(Error::bad("bad_file", format!("upload aborted: {e}")));
+                    break;
+                }
+            };
+            if sent + (buf.len() + part.len()) as u64 > size {
+                failed = Some(Error::upstream(400, "size mismatch"));
+                break;
+            }
+            buf.extend_from_slice(&part);
+            while buf.len() >= CHUNK {
+                let chunk = buf.split_to(CHUNK).freeze();
+                let len = chunk.len() as u64;
+                last = Some(check(put(chunk, sent).await?).await?);
+                sent += len;
+            }
+        }
+        if failed.is_none() && sent + buf.len() as u64 != size {
+            failed = Some(Error::upstream(400, "size mismatch"));
+        }
+        if let Some(e) = failed {
+            let _ = self.http.delete(upload_url.clone()).send().await;
+            return Err(e);
+        }
+        if !buf.is_empty() {
+            last = Some(check(put(buf.freeze(), sent).await?).await?);
+        }
+
+        let item: Value = last.ok_or_else(|| Error::bad("bad_file", "Empty file"))?.json().await?;
+        let (Some(drive), Some(item_id)) = (item["parentReference"]["driveId"].as_str(), item["id"].as_str()) else {
+            return Err(Error::upstream(502, "upload answered without an item"));
+        };
+        let resource = json!({"resource": {
+            "@odata.type": FILE_RESOURCE,
+            "displayName": item["name"],
+            "fileUrl": self.graph_url(&["drives", drive, "items", item_id], None).as_str(),
+        }});
+        let res = self.edu(Method::POST, &[&base[..], &["resources"]].concat(), Some(resource)).await?;
+        Ok(self.resource(&res.json().await?))
+    }
+
+    pub async fn remove_file(&self, class: &str, id: &str, resource: &str) -> Result<()> {
+        let sub = self.my_submission(class, id).await?;
+        let sid = sub["id"].as_str().unwrap_or_default();
+        self.edu(
+            Method::DELETE,
+            &["classes", class, "assignments", id, "submissions", sid, "resources", resource],
+            None,
+        )
+        .await?;
+        Ok(())
+    }
+
+    pub async fn turn_in(&self, class: &str, id: &str, undo: bool) -> Result<()> {
+        let sub = self.my_submission(class, id).await?;
+        let sid = sub["id"].as_str().unwrap_or_default();
+        let action = if undo { "unsubmit" } else { "submit" };
+        self.edu(Method::POST, &["classes", class, "assignments", id, "submissions", sid, action], None).await?;
+        Ok(())
+    }
+
+    /// The SharePoint page of a Graph drive item (how assignment files are stored).
+    pub async fn web_url(&self, drive: &str, item: &str) -> Result<Url> {
+        let d: Value = self.graph(self.graph_url(&["drives", drive, "items", item], Some("$select=webUrl"))).await?;
+        d["webUrl"]
+            .as_str()
+            .and_then(|u| Url::parse(u).ok())
+            .filter(|u| u.scheme() == "https")
+            .ok_or_else(|| Error::upstream(502, "no web URL"))
+    }
+}
+
+fn assignment(a: &Value, classes: &HashMap<String, String>) -> Assignment {
+    let class_id = a["classId"].as_str().unwrap_or_default().to_owned();
+    // Per student the own submission decides; the assignment flags are the teacher's view.
+    let done = match a["submissions"].as_array() {
+        Some(subs) => subs.iter().any(|s| matches!(s["status"].as_str(), Some("submitted" | "returned"))),
+        None => a["isCompleted"].as_bool().unwrap_or(false),
+    };
+    Assignment {
+        id: show(&a["id"]),
+        class_name: classes.get(&class_id).cloned().unwrap_or_default(),
+        class_id,
+        title: a["displayName"].as_str().unwrap_or_default().to_owned(),
+        due: string(&a["dueDateTime"]),
+        closes: string(&a["closeDateTime"]),
+        assigned: string(&a["assignedDateTime"]),
+        done,
+        status: string(&a["status"]),
+        points: a["grading"]["maxPoints"].clone(),
+        web_url: string(&a["webUrl"]),
+    }
+}

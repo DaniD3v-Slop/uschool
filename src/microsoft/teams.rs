@@ -1,0 +1,230 @@
+//! Class teams with their channels, and the channel file libraries on SharePoint (AI-written).
+
+use std::{
+    sync::{Arc, LazyLock},
+    time::{Duration, Instant},
+};
+
+use futures_util::{StreamExt, stream};
+use regex::Regex;
+use reqwest::Method;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use super::{Microsoft, check};
+use crate::error::{Error, Result};
+
+/// Drive and item ids as Graph hands them out.
+pub static DRIVE_ID: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[A-Za-z0-9!_\-]{1,200}$").expect("static regex"));
+
+/// Office formats Graph converts to PDF, so they open in the browser without SharePoint.
+const TO_PDF: [&str; 12] = ["doc", "docx", "ppt", "pptx", "pps", "ppsx", "xls", "xlsx", "odt", "odp", "ods", "rtf"];
+const INLINE: [&str; 5] = ["application/pdf", "image/", "text/plain", "video/", "audio/"];
+
+pub struct RawTeam {
+    id: String,
+    name: String,
+    channels: Vec<(String, String)>,
+}
+
+/// A team or channel as shown: `name` is the own display name (prefs), `original` Microsoft's.
+#[derive(Serialize)]
+pub struct Team {
+    pub id: String,
+    pub name: String,
+    pub original: String,
+    pub hidden: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub channels: Option<Vec<Team>>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Item {
+    pub id: String,
+    pub name: String,
+    pub folder: bool,
+    pub count: Option<u64>,
+    pub size: Option<u64>,
+    pub modified: Option<String>,
+    pub web_url: Option<String>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChannelFolder {
+    pub drive: String,
+    pub id: String,
+    pub name: String,
+    pub web_url: Option<String>,
+    pub items: Vec<Item>,
+}
+
+#[derive(Serialize)]
+pub struct Folder {
+    pub items: Vec<Item>,
+}
+
+pub struct Download {
+    pub name: String,
+    pub mime: String,
+    pub inline: bool,
+    pub body: reqwest::Response,
+}
+
+#[derive(Deserialize)]
+struct List<T> {
+    #[serde(default = "Vec::new")]
+    value: Vec<T>,
+    #[serde(rename = "@odata.nextLink")]
+    next: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct Named {
+    id: String,
+    #[serde(rename = "displayName", default)]
+    name: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RawItem {
+    id: String,
+    #[serde(default)]
+    name: String,
+    folder: Option<Value>,
+    size: Option<u64>,
+    last_modified_date_time: Option<String>,
+    web_url: Option<String>,
+}
+
+impl From<RawItem> for Item {
+    fn from(x: RawItem) -> Self {
+        Self {
+            count: x.folder.as_ref().and_then(|f| f["childCount"].as_u64()),
+            folder: x.folder.is_some(),
+            id: x.id,
+            name: x.name,
+            size: x.size,
+            modified: x.last_modified_date_time,
+            web_url: x.web_url,
+        }
+    }
+}
+
+impl Team {
+    pub fn channels(&self) -> &[Team] {
+        self.channels.as_deref().unwrap_or_default()
+    }
+}
+
+impl Microsoft {
+    fn shown(&self, id: &str, name: &str, channels: Option<Vec<Team>>) -> Team {
+        Team {
+            id: id.to_owned(),
+            name: self.prefs.name(id, name),
+            original: name.to_owned(),
+            hidden: self.prefs.hidden(id),
+            channels,
+        }
+    }
+
+    /// Teams with channels, sorted by shown name. Microsoft's list is cached 10 minutes; prefs apply at once.
+    pub async fn teams(&self) -> Result<Vec<Team>> {
+        let raw = self.teams_raw().await?;
+        let mut out: Vec<Team> = raw
+            .iter()
+            .map(|t| {
+                let channels = t.channels.iter().map(|(id, name)| self.shown(id, name, None)).collect();
+                self.shown(&t.id, &t.name, Some(channels))
+            })
+            .collect();
+        out.sort_by_cached_key(|t| t.name.to_lowercase());
+        Ok(out)
+    }
+
+    async fn teams_raw(&self) -> Result<Arc<Vec<RawTeam>>> {
+        if let Some((at, teams)) = &*self.teams.lock().expect("lock")
+            && at.elapsed() < Duration::from_secs(600)
+        {
+            return Ok(teams.clone());
+        }
+
+        let url = self.graph_url(&["me", "joinedTeams"], Some("$select=id,displayName,description"));
+        let teams: List<Named> = self.graph(url).await?;
+        let raw: Vec<RawTeam> = stream::iter(teams.value)
+            .map(|t| async move {
+                let url = self.graph_url(&["teams", &t.id, "channels"], Some("$select=id,displayName,membershipType"));
+                let channels = match self.graph::<List<Named>>(url).await {
+                    Ok(list) => list.value.into_iter().map(|c| (c.id, c.name)).collect(),
+                    Err(Error::Upstream { .. }) => vec![],
+                    Err(e) => return Err(e),
+                };
+                Ok(RawTeam { id: t.id, name: t.name, channels })
+            })
+            .buffered(4)
+            .collect::<Vec<_>>()
+            .await
+            .into_iter()
+            .collect::<Result<_>>()?;
+
+        let raw = Arc::new(raw);
+        *self.teams.lock().expect("lock") = Some((Instant::now(), raw.clone()));
+        Ok(raw)
+    }
+
+    pub async fn channel_folder(&self, team: &str, channel: &str) -> Result<ChannelFolder> {
+        let f: Value = self.graph(self.graph_url(&["teams", team, "channels", channel, "filesFolder"], None)).await?;
+        let (Some(drive), Some(id)) = (f["parentReference"]["driveId"].as_str(), f["id"].as_str()) else {
+            return Err(Error::upstream(502, "channel has no files folder"));
+        };
+        Ok(ChannelFolder {
+            items: self.folder(drive, id).await?.items,
+            drive: drive.to_owned(),
+            id: id.to_owned(),
+            name: f["name"].as_str().unwrap_or_default().to_owned(),
+            web_url: f["webUrl"].as_str().map(str::to_owned),
+        })
+    }
+
+    /// A folder's children, folders first. Callers check ids against `DRIVE_ID`.
+    pub async fn folder(&self, drive: &str, item: &str) -> Result<Folder> {
+        let query = "$top=500&$select=id,name,size,lastModifiedDateTime,webUrl,folder,file";
+        let mut url = Some(self.graph_url(&["drives", drive, "items", item, "children"], Some(query)));
+        let mut items: Vec<Item> = vec![];
+        while let Some(u) = url {
+            let page: List<RawItem> = self.graph(u).await?;
+            items.extend(page.value.into_iter().map(Item::from));
+            url = page.next.filter(|n| n.starts_with(self.up.graph.as_str())).and_then(|n| n.parse().ok());
+        }
+        items.sort_by_cached_key(|i| (!i.folder, i.name.to_lowercase()));
+        Ok(Folder { items })
+    }
+
+    /// A file for viewing in the browser, streamed. Office files come converted to PDF.
+    pub async fn download(&self, drive: &str, item: &str) -> Result<Download> {
+        let meta: Value =
+            self.graph(self.graph_url(&["drives", drive, "items", item], Some("$select=name,file"))).await?;
+        let mut name = meta["name"].as_str().unwrap_or("file").to_owned();
+        let mut mime = super::text(&meta["file"]["mimeType"]).unwrap_or("application/octet-stream").to_owned();
+        let mut query = None;
+        if let Some((stem, ext)) = name.rsplit_once('.')
+            && TO_PDF.contains(&ext.to_lowercase().as_str())
+        {
+            query = Some("format=pdf");
+            name = format!("{stem}.pdf");
+            mime = "application/pdf".to_owned();
+        }
+
+        let url = self.graph_url(&["drives", drive, "items", item, "content"], query);
+        let req = self.bearer(Method::GET, url).await?;
+        let body = check(req.send().await?).await.map_err(|e| match e {
+            Error::Upstream { status, .. } => Error::upstream(status, "download failed"),
+            e => e,
+        })?;
+        // SVG can carry scripts: never rendered on our origin.
+        let inline = INLINE.iter().any(|p| mime.starts_with(p)) && !mime.contains("svg");
+        Ok(Download { name, mime, inline, body })
+    }
+}
