@@ -24,7 +24,7 @@ cargo-rw *args:
 
 test *args: (cargo "test" args)
 
-check: (cargo "clippy" "--all-targets" "--" "-D" "warnings") (cargo "fmt" "--check") (cargo "test")
+check: (cargo "clippy" "--workspace" "--all-targets" "--" "-D" "warnings") (cargo "fmt" "--all" "--check") (cargo "test" "--workspace")
 
 npm-ci:
     podman run --rm -v slop-evaluate-school-node-modules:/src/web/node_modules -v {{justfile_directory()}}/web:/src/web:Z -w /src/web {{node}} npm ci --ignore-scripts --no-audit --no-fund

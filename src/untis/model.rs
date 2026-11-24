@@ -27,9 +27,8 @@ impl<'de> Deserialize<'de> for UntisDate {
     }
 }
 
-pub fn untis_date(d: Date) -> i32 {
-    i32::from(d.year()) * 10000 + i32::from(d.month()) * 100 + i32::from(d.day())
-}
+/// A WebUntis date as a number: 20261006.
+pub use webuntis::date_number as untis_date;
 
 /// A WebUntis time (HHMM as a number) in minutes since midnight.
 #[derive(Debug, Clone, Copy)]

@@ -1,0 +1,15 @@
+[package]
+name = "webuntis"
+description = "Minimal WebUntis client: JSON-RPC login and master data, the web UI's REST absence endpoints (AI-written)"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+base64.workspace = true
+cookie = "0.18.3"
+jiff.workspace = true
+reqwest = { workspace = true, features = ["json", "query"] }
+serde_json.workspace = true
+thiserror.workspace = true
+url.workspace = true

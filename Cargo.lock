@@ -2773,6 +2773,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "url",
+ "webuntis",
  "wiremock",
 ]
 
@@ -3729,6 +3730,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "293198dcebfb821155b5092ab94b5a82ff180eddd7241df3bd6e66a4ffd1a585"
 dependencies = [
  "rustls-pki-types",
+]
+
+[[package]]
+name = "webuntis"
+version = "0.1.0"
+dependencies = [
+ "base64 0.23.1",
+ "cookie",
+ "jiff 1.0.3",
+ "reqwest",
+ "serde_json",
+ "thiserror 2.0.21",
+ "url",
 ]
 
 [[package]]

@@ -2,9 +2,9 @@
 //! The last raw pull is stored per user, not the model, so model fixes apply without a new pull. A rejected login
 //! is never retried: its hash blocks the sync until the user changes the login.
 
-mod client;
 pub mod letter;
 pub mod model;
+mod pull;
 pub mod routes;
 
 use std::{
@@ -25,8 +25,8 @@ use crate::{
     db::{Db, UserId, now},
     error::{Error, Result},
 };
-use client::{Session, UntisError};
 use model::{Absence, Group, Snapshot, Stats};
+use webuntis::{Error as UntisError, Session};
 
 const SERVICE: &str = "untis";
 const STALE_AFTER: Duration = Duration::from_secs(30 * 60);
@@ -207,7 +207,7 @@ impl Untis {
     }
 
     async fn find_school(&self, server: &str) -> Option<String> {
-        client::find_school(&self.http, &self.up.untis_schools, server).await
+        webuntis::find_school(&self.http, &self.up.untis_schools, server).await
     }
 
     fn login(&self, user: UserId) -> Result<Option<Login>> {
@@ -347,7 +347,7 @@ impl Untis {
         let Some(login) = self.login(user)? else { return self.status(user) };
         let pulled = match self.session(&login).await {
             Ok(mut s) => {
-                let raw = client::pull(&mut s, today(), utc_iso()).await;
+                let raw = pull::pull(&mut s, today(), utc_iso()).await;
                 s.logout().await;
                 raw
             }

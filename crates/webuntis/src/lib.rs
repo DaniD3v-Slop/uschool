@@ -1,21 +1,19 @@
 //! Minimal WebUntis client (AI-written): JSON-RPC for login and master data, the web UI's REST endpoints for
 //! absences. Schools lock accounts after failed logins, so nothing here retries a login. One session is one login,
-//! the calls, one logout; callers always end it with [`Session::logout`].
+//! the calls, one logout; callers always end it with [`Session::logout`]. Answers stay WebUntis' own JSON.
 
-use axum_extra::extract::cookie::Cookie;
 use base64::{Engine, engine::general_purpose::STANDARD};
+use cookie::Cookie;
 use jiff::{ToSpan, civil::Date};
 use reqwest::{RequestBuilder, Response};
 use serde_json::{Value, json};
 use url::Url;
 
-use super::model::untis_date;
-
 const USER_AGENT: &str =
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36";
 
 #[derive(Debug, thiserror::Error)]
-pub enum UntisError {
+pub enum Error {
     /// Wrong user name or password: never retried automatically.
     #[error("{0}: user name or password rejected")]
     Rejected(&'static str),
@@ -28,8 +26,17 @@ pub enum UntisError {
     Failed(String),
 }
 
-fn failed(what: &'static str, e: reqwest::Error) -> UntisError {
-    UntisError::Failed(format!("{what}: {}", e.without_url()))
+fn failed(what: &'static str, e: reqwest::Error) -> Error {
+    Error::Failed(format!("{what}: {}", e.without_url()))
+}
+
+/// A WebUntis date as the API spells it: 20261006.
+pub fn date_number(d: Date) -> i32 {
+    i32::from(d.year()) * 10000 + i32::from(d.month()) * 100 + i32::from(d.day())
+}
+
+fn data(mut v: Value, field: &str) -> Value {
+    v["data"][field].take()
 }
 
 pub struct Session<'a> {
@@ -51,7 +58,7 @@ impl<'a> Session<'a> {
         school: &str,
         user: &str,
         password: &str,
-    ) -> Result<Self, UntisError> {
+    ) -> Result<Self, Error> {
         let mut s = Self {
             http,
             base,
@@ -63,7 +70,7 @@ impl<'a> Session<'a> {
             klasse_id: 0,
         };
         let r = s.rpc("authenticate", json!({"user": user, "password": password, "client": "school"})).await?;
-        let session = r["sessionId"].as_str().ok_or_else(|| UntisError::Failed("authenticate: no session".into()))?;
+        let session = r["sessionId"].as_str().ok_or_else(|| Error::Failed("authenticate: no session".into()))?;
         s.set_cookie("JSESSIONID", session);
         s.person_id = r["personId"].as_i64().unwrap_or(0);
         s.person_type = r["personType"].as_i64().unwrap_or(0);
@@ -99,7 +106,7 @@ impl<'a> Session<'a> {
         self.base.join(path).expect("static WebUntis path")
     }
 
-    pub async fn rpc(&mut self, method: &'static str, params: Value) -> Result<Value, UntisError> {
+    pub async fn rpc(&mut self, method: &'static str, params: Value) -> Result<Value, Error> {
         self.rpc_id += 1;
         let body = json!({"id": self.rpc_id.to_string(), "method": method, "params": params, "jsonrpc": "2.0"});
         let req = self.http.post(self.url("jsonrpc.do")).query(&[("school", &self.school)]).json(&body);
@@ -107,19 +114,19 @@ impl<'a> Session<'a> {
         self.keep_cookies(&res);
         match res.status().as_u16() {
             200 => {}
-            404 => return Err(UntisError::UnknownSchool(method)),
-            status => return Err(UntisError::Failed(format!("{method}: HTTP {status}"))),
+            404 => return Err(Error::UnknownSchool(method)),
+            status => return Err(Error::Failed(format!("{method}: HTTP {status}"))),
         }
 
         let mut body: Value =
-            res.json().await.map_err(|_| UntisError::Failed(format!("{method}: no JSON answer (session expired?)")))?;
+            res.json().await.map_err(|_| Error::Failed(format!("{method}: no JSON answer (session expired?)")))?;
         let error = &body["error"];
         if error.is_object() {
             if error["code"] == -8504 {
-                return Err(UntisError::Rejected(method));
+                return Err(Error::Rejected(method));
             }
             let message = error["message"].as_str().unwrap_or("error");
-            return Err(UntisError::Failed(format!("{method}: {message}")));
+            return Err(Error::Failed(format!("{method}: {message}")));
         }
         Ok(body["result"].take())
     }
@@ -131,7 +138,7 @@ impl<'a> Session<'a> {
         path: &str,
         query: &[(&str, String)],
         bearer: Option<&(String, Option<String>)>,
-    ) -> Result<Value, UntisError> {
+    ) -> Result<Value, Error> {
         let mut req = self.request(self.http.get(self.url(path)).query(query));
         if let Some((token, tenant)) = bearer {
             req = req.bearer_auth(token);
@@ -142,18 +149,18 @@ impl<'a> Session<'a> {
         let res = req.send().await.map_err(|e| failed(what, e))?;
         self.keep_cookies(&res);
         if res.status() != 200 {
-            return Err(UntisError::Failed(format!("{what}: HTTP {}", res.status().as_u16())));
+            return Err(Error::Failed(format!("{what}: HTTP {}", res.status().as_u16())));
         }
-        res.json().await.map_err(|_| UntisError::Failed(format!("{what}: no JSON answer")))
+        res.json().await.map_err(|_| Error::Failed(format!("{what}: no JSON answer")))
     }
 
     /// A short-lived JWT for `api/rest/view/v1/*` and its tenant id (optional).
-    pub async fn token(&mut self) -> Result<(String, Option<String>), UntisError> {
+    pub async fn token(&mut self) -> Result<(String, Option<String>), Error> {
         let req = self.request(self.http.get(self.url("api/token/new")));
         let res = req.send().await.map_err(|e| failed("token/new", e))?;
         self.keep_cookies(&res);
         if res.status() != 200 {
-            return Err(UntisError::Failed(format!("token/new: HTTP {}", res.status().as_u16())));
+            return Err(Error::Failed(format!("token/new: HTTP {}", res.status().as_u16())));
         }
         let token = res.text().await.map_err(|e| failed("token/new", e))?.trim().to_owned();
         let tenant = token
@@ -169,6 +176,64 @@ impl<'a> Session<'a> {
         Ok((token, tenant))
     }
 
+    /// The timetable of one element (5 = student) in 4-week pieces, one after another: Spengergasse resets bursts
+    /// of requests.
+    pub async fn timetable(&mut self, id: i64, kind: i64, start: Date, end: Date) -> Result<Vec<Value>, Error> {
+        let mut lessons = vec![];
+        for (a, b) in chunks(start, end, 28) {
+            let options = json!({"options": {
+                "element": {"id": id, "type": kind},
+                "startDate": date_number(a),
+                "endDate": date_number(b),
+                "showInfo": true,
+                "showSubstText": true,
+                "showLsText": true,
+                "klasseFields": ["id", "name", "longname"],
+                "subjectFields": ["id", "name", "longname"],
+            }});
+            if let Value::Array(part) = self.rpc("getTimetable", options).await? {
+                lessons.extend(part);
+            }
+        }
+        Ok(lessons)
+    }
+
+    fn span(student: i64, start: Date, end: Date) -> Vec<(&'static str, String)> {
+        vec![
+            ("startDate", date_number(start).to_string()),
+            ("endDate", date_number(end).to_string()),
+            ("studentId", student.to_string()),
+            ("excuseStatusId", "-1".to_owned()),
+        ]
+    }
+
+    /// The class register's absences of a student, with their excuse state.
+    pub async fn absences(&mut self, student: i64, start: Date, end: Date) -> Result<Value, Error> {
+        let span = Self::span(student, start, end);
+        Ok(data(self.rest("absences", "api/classreg/absences/students", &span, None).await?, "absences"))
+    }
+
+    /// The per-lesson view of absences, or of lateness only. Not every school lets students call it.
+    pub async fn absence_times(
+        &mut self,
+        student: i64,
+        start: Date,
+        end: Date,
+        lateness: bool,
+    ) -> Result<Value, Error> {
+        let mut q = Self::span(student, start, end);
+        q.push(("excludeAbsences", lateness.to_string()));
+        q.push(("excludeLateness", (!lateness).to_string()));
+        Ok(data(self.rest("absencetimes", "api/classreg/absencetimes/student", &q, None).await?, "absenceTimes"))
+    }
+
+    /// The signed-in person's display name from the web UI's app data.
+    pub async fn display_name(&mut self) -> Result<Value, Error> {
+        let token = self.token().await?;
+        let mut app = self.rest("app/data", "api/rest/view/v1/app/data", &[], Some(&token)).await?;
+        Ok(app["user"]["person"]["displayName"].take())
+    }
+
     /// Ends the session; it may already be gone.
     pub async fn logout(mut self) {
         let _ = self.rpc("logout", json!({})).await;
@@ -176,7 +241,7 @@ impl<'a> Session<'a> {
 }
 
 /// `[start, end]` in pieces of at most `days` days.
-pub fn chunks(mut start: Date, end: Date, days: i64) -> Vec<(Date, Date)> {
+fn chunks(mut start: Date, end: Date, days: i64) -> Vec<(Date, Date)> {
     let mut out = vec![];
     while start <= end {
         let last = start.checked_add((days - 1).days()).expect("dates stay in range");
@@ -201,83 +266,6 @@ pub async fn find_school(http: &reqwest::Client, search: &Url, server: &str) -> 
         [one] => Some(one.to_owned()),
         _ => None,
     }
-}
-
-fn data(mut v: Value, field: &str) -> Value {
-    v["data"][field].take()
-}
-
-/// Everything the absence pages need, in WebUntis' own shapes (dates YYYYMMDD, times HHMM), up to `today`.
-pub async fn pull(s: &mut Session<'_>, today: Date, fetched_at: String) -> Result<Value, UntisError> {
-    let schoolyear = s.rpc("getCurrentSchoolyear", json!({})).await?;
-    let holidays = s.rpc("getHolidays", json!({})).await?;
-    let timegrid = s.rpc("getTimegridUnits", json!({})).await?;
-
-    let year: super::model::SchoolYear = serde_json::from_value(schoolyear.clone())
-        .map_err(|_| UntisError::Failed("getCurrentSchoolyear: no school year".into()))?;
-    let (start, end) = (year.start_date.0, year.end_date.0.min(today));
-
-    // The timetable in 4-week pieces, one after another (Spengergasse resets bursts of requests).
-    let mut lessons = vec![];
-    for (a, b) in chunks(start, end, 28) {
-        let options = json!({"options": {
-            "element": {"id": s.person_id, "type": if s.person_type == 0 { 5 } else { s.person_type }},
-            "startDate": untis_date(a),
-            "endDate": untis_date(b),
-            "showInfo": true,
-            "showSubstText": true,
-            "showLsText": true,
-            "klasseFields": ["id", "name", "longname"],
-            "subjectFields": ["id", "name", "longname"],
-        }});
-        if let Value::Array(part) = s.rpc("getTimetable", options).await? {
-            lessons.extend(part);
-        }
-    }
-
-    let span = [
-        ("startDate", untis_date(start).to_string()),
-        ("endDate", untis_date(end).to_string()),
-        ("studentId", s.person_id.to_string()),
-        ("excuseStatusId", "-1".to_owned()),
-    ];
-    let absences = data(s.rest("absences", "api/classreg/absences/students", &span, None).await?, "absences");
-
-    // The per-lesson view: once without lateness (real absences), once lateness only. Not every school lets
-    // students call it; the model then falls back to its own overlap logic.
-    let times = |absences: bool| {
-        let mut q = span.to_vec();
-        q.push(("excludeAbsences", (!absences).to_string()));
-        q.push(("excludeLateness", absences.to_string()));
-        q
-    };
-    let (mut absence_times, mut lateness_times) = (Value::Null, Value::Null);
-    if let Ok(a) = s.rest("absencetimes", "api/classreg/absencetimes/student", &times(true), None).await
-        && let Ok(l) = s.rest("absencetimes", "api/classreg/absencetimes/student", &times(false), None).await
-    {
-        (absence_times, lateness_times) = (data(a, "absenceTimes"), data(l, "absenceTimes"));
-    }
-
-    let mut display_name = Value::Null;
-    if let Ok(token) = s.token().await
-        && let Ok(mut app) = s.rest("app/data", "api/rest/view/v1/app/data", &[], Some(&token)).await
-    {
-        display_name = app["user"]["person"]["displayName"].take();
-    }
-
-    Ok(json!({
-        "fetchedAt": fetched_at,
-        "personId": s.person_id,
-        "klasseId": s.klasse_id,
-        "displayName": display_name,
-        "schoolyear": schoolyear,
-        "holidays": holidays,
-        "timegrid": timegrid,
-        "lessons": lessons,
-        "absences": absences,
-        "absenceTimes": absence_times,
-        "latenessTimes": lateness_times,
-    }))
 }
 
 #[cfg(test)]
