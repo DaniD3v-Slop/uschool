@@ -3,18 +3,19 @@
 use axum::{
     Json, Router,
     body::Body,
-    extract::{FromRequestParts, Path},
+    extract::{DefaultBodyLimit, FromRequestParts, Path},
     http::{HeaderMap, HeaderValue, StatusCode, header, request::Parts},
     response::{IntoResponse, Response},
     routing::{delete, get, post},
 };
+use base64::{Engine, prelude::BASE64_STANDARD};
 use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use std::sync::Arc;
 
-use super::{Microsoft, chats, teams::DRIVE_ID};
+use super::{Microsoft, chats, mail, teams::DRIVE_ID};
 use crate::{
     App,
     db::UserId,
@@ -57,6 +58,34 @@ pub fn routes() -> Router<App> {
         .route("/api/assignments/{class}/{id}/turn-in", post(turn_in))
         .route("/api/assignments/{class}/{id}/undo-turn-in", post(undo_turn_in))
         .route("/api/files/open", get(open_file))
+        .route("/api/mail", get(mails))
+        .route(
+            "/api/mail/unread",
+            get(async |Ms(ms): Ms| Ok::<_, Error>(Json(json!({"count": ms.unread_mails().await?})))),
+        )
+        .route("/api/mail/people", get(people))
+        // Attachments come base64-encoded in the JSON body.
+        .route("/api/mail/compose", post(compose).layer(DefaultBodyLimit::max(mail::MAX_FILES / 3 * 4 + (1 << 20))))
+        .route(
+            "/api/mail/{mid}",
+            get(async |Ms(ms): Ms, Path(mid): Path<String>| {
+                mail_ids(&[&mid])?;
+                Ok::<_, Error>(Json(ms.mail(&mid).await?))
+            }),
+        )
+        .route(
+            "/api/mail/{mid}/thread",
+            get(async |Ms(ms): Ms, Path(mid): Path<String>| {
+                mail_ids(&[&mid])?;
+                Ok::<_, Error>(Json(ms.thread(&mid).await?))
+            }),
+        )
+        .route("/api/mail/{mid}/attachments/{aid}", get(mail_attachment))
+        .route("/api/mail/{mid}/attachments/{aid}/parts/{n}", get(signed_part))
+}
+
+fn mail_ids(ids: &[&str]) -> Result<()> {
+    if ids.iter().all(|i| mail::ID.is_match(i)) { Ok(()) } else { Err(Error::bad_id()) }
 }
 
 fn ids(ids: &[&str]) -> Result<()> {
@@ -226,4 +255,125 @@ async fn open_file(Ms(ms): Ms, Query(q): Query<UrlQuery>) -> Result<Response> {
     let (drive, item) = ms.drive_item(&q.url).ok_or_else(|| Error::bad("bad_url", "Not a drive item"))?;
     let target = ms.web_url(&drive, &item).await?;
     Ok((StatusCode::FOUND, [(header::LOCATION, target.to_string())]).into_response())
+}
+
+#[derive(Deserialize)]
+struct MailQuery {
+    #[serde(default)]
+    folder: String,
+    cursor: Option<String>,
+    #[serde(default)]
+    unread: bool,
+    #[serde(default)]
+    q: String,
+}
+
+async fn mails(Ms(ms): Ms, Query(q): Query<MailQuery>) -> Result<Json<mail::Page>> {
+    Ok(Json(ms.mails(&q.folder, q.cursor.as_deref(), q.unread, q.q.trim()).await?))
+}
+
+#[derive(Deserialize)]
+struct Search {
+    q: String,
+}
+
+async fn people(Ms(ms): Ms, Query(q): Query<Search>) -> Result<Json<Vec<mail::Address>>> {
+    let q = q.q.trim();
+    if q.chars().count() < 2 {
+        return Ok(Json(Vec::new()));
+    }
+    Ok(Json(ms.people(q).await?))
+}
+
+#[derive(Deserialize)]
+struct Compose {
+    #[serde(default)]
+    mode: mail::Mode,
+    id: Option<String>,
+    #[serde(default)]
+    to: Vec<String>,
+    #[serde(default)]
+    cc: Vec<String>,
+    #[serde(default)]
+    subject: String,
+    #[serde(default)]
+    html: String,
+    #[serde(default)]
+    files: Vec<Attachment>,
+}
+
+#[derive(Deserialize)]
+struct Attachment {
+    name: String,
+    #[serde(rename = "type")]
+    kind: Option<String>,
+    data: String,
+}
+
+async fn compose(Ms(ms): Ms, Payload(p): Payload<Compose>) -> Result<StatusCode> {
+    if let Some(id) = &p.id {
+        mail_ids(&[id])?;
+    }
+    let files = p
+        .files
+        .into_iter()
+        .map(|f| {
+            let data = BASE64_STANDARD.decode(&f.data).map_err(|_| Error::bad("bad_file", "Bad attachment"))?;
+            let name: String = f.name.chars().take(200).collect();
+            let name = if name.is_empty() { "file".to_owned() } else { name };
+            let kind = f.kind.filter(|k| !k.is_empty()).unwrap_or_else(|| "application/octet-stream".to_owned());
+            Ok(mail::Outgoing { name, kind, data })
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let html = p.html.trim().to_owned();
+    if p.to.is_empty() || (html.is_empty() && files.is_empty() && p.mode != mail::Mode::Forward) {
+        return Err(Error::bad("bad_mail", "Recipient and text needed"));
+    }
+
+    let subject: String = p.subject.chars().take(300).collect();
+    ms.compose(mail::Draft { mode: p.mode, id: p.id, to: p.to, cc: p.cc, subject, html, files }).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// A mail file, shown in the browser only for types that can't run script.
+fn mail_file(ctype: &str, name: &str, download: bool, len: Option<u64>, body: Body) -> Response {
+    let inline = !download
+        && ["image/", "application/pdf", "text/plain"].iter().any(|t| ctype.starts_with(t))
+        && !ctype.contains("svg");
+    let mut headers = HeaderMap::new();
+    headers.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::try_from(ctype).unwrap_or(HeaderValue::from_static("application/octet-stream")),
+    );
+    headers.insert(header::CONTENT_DISPOSITION, disposition(inline, name));
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("private, max-age=86400"));
+    headers.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
+    if let Some(len) = len {
+        headers.insert(header::CONTENT_LENGTH, len.into());
+    }
+    (headers, body).into_response()
+}
+
+async fn mail_attachment(
+    Ms(ms): Ms,
+    Path((mid, aid)): Path<(String, String)>,
+    Query(q): Query<Download>,
+) -> Result<Response> {
+    mail_ids(&[&mid, &aid])?;
+    let (res, ctype, name) = ms.mail_attachment(&mid, &aid).await?;
+    let len = res.content_length();
+    Ok(mail_file(&ctype, &name, q.download, len, Body::from_stream(res.bytes_stream())))
+}
+
+/// A file from inside an S/MIME signed mail.
+async fn signed_part(
+    Ms(ms): Ms,
+    Path((mid, aid, n)): Path<(String, String, usize)>,
+    Query(q): Query<Download>,
+) -> Result<Response> {
+    mail_ids(&[&mid, &aid])?;
+    let parts = ms.signed_parts(&mid, &aid).await?;
+    let p = parts.get(n).ok_or_else(|| Error::new(StatusCode::NOT_FOUND, "not_found", "No such part"))?;
+    let name = if p.name.is_empty() { "file" } else { &p.name };
+    Ok(mail_file(&p.kind, name, q.download, Some(p.data.len() as u64), Body::from(p.data.clone())))
 }

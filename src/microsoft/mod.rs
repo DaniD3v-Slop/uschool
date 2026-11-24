@@ -3,6 +3,7 @@
 
 pub mod assignments;
 pub mod chats;
+pub mod mail;
 pub mod routes;
 mod session;
 pub mod teams;
@@ -14,6 +15,7 @@ use std::{
     time::Instant,
 };
 
+use percent_encoding::{AsciiSet, NON_ALPHANUMERIC};
 use reqwest::{Method, Response};
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -33,12 +35,13 @@ pub struct Accounts {
     http: reqwest::Client,
     up: Upstreams,
     db: Arc<Db>,
+    signed: mail::SignedCache,
     map: Mutex<HashMap<UserId, Arc<Microsoft>>>,
 }
 
 impl Accounts {
     pub fn new(http: reqwest::Client, up: Upstreams, db: Arc<Db>) -> Self {
-        Self { http, up, db, map: Mutex::default() }
+        Self { http, up, db, signed: mail::signed_cache(), map: Mutex::default() }
     }
 
     pub fn get(&self, user: UserId) -> Result<Arc<Microsoft>> {
@@ -48,7 +51,7 @@ impl Accounts {
         }
 
         let refresh = self.db.login::<session::Stored>(user, session::SERVICE)?.map(|s| s.refresh_token);
-        let account = Arc::new(Microsoft::new(self.http.clone(), self.up.clone(), self.db.clone(), user, refresh));
+        let account = Arc::new(Microsoft::new(self, user, refresh));
         map.insert(user, account.clone());
         Ok(account)
     }
@@ -71,7 +74,13 @@ pub struct Microsoft {
     /// User object id to display name, filled through Graph batches.
     names: Mutex<HashMap<String, String>>,
     teams: Mutex<Option<(Instant, Arc<Vec<teams::RawTeam>>)>>,
+    /// Ids of the mail folders a conversation view leaves out.
+    mail_skip: Mutex<Vec<String>>,
+    signed: mail::SignedCache,
 }
+
+/// Python's `quote(s, safe="")`: everything but letters, digits and `_.-~`.
+pub(crate) const COMPONENT: &AsciiSet = &NON_ALPHANUMERIC.remove(b'_').remove(b'.').remove(b'-').remove(b'~');
 
 /// `base` with the path segments appended (each percent-encoded, so ids can't add path or query) and `query`.
 pub fn join(base: &Url, segments: &[&str], query: Option<&str>) -> Url {
@@ -115,11 +124,11 @@ async fn check(res: Response) -> Result<Response> {
 }
 
 impl Microsoft {
-    fn new(http: reqwest::Client, up: Upstreams, db: Arc<Db>, user: UserId, refresh: Option<String>) -> Self {
+    fn new(accounts: &Accounts, user: UserId, refresh: Option<String>) -> Self {
         Self {
-            http,
-            up,
-            db,
+            http: accounts.http.clone(),
+            up: accounts.up.clone(),
+            db: accounts.db.clone(),
             user,
             refresh: Mutex::new(refresh),
             access: Mutex::default(),
@@ -129,6 +138,8 @@ impl Microsoft {
             me: Mutex::default(),
             names: Mutex::default(),
             teams: Mutex::default(),
+            mail_skip: Mutex::default(),
+            signed: accounts.signed.clone(),
         }
     }
 

@@ -79,7 +79,7 @@ Team and channel: `{id, name, original, hidden}`.
 
 - `html` is Microsoft's HTML and untrusted: the website renders it only through `mailHtml` ([MAIL.md](MAIL.md)). Inline images (`cid:`) are already rewritten to the attachment routes.
 - `files[]`: `{id, name, size, type, url}`; open `url`, do not build the path yourself (files of signed mails live under `/parts/{n}`).
-- `compose`: `html` is the own text as HTML (the website's editor). Replies and forwards go through an Outlook draft (`createReply`, `createReplyAll`, `createForward`): Outlook adds the quoted mail below the own text and, for a forward, the original attachments. Recipients always come from the request, also for replies (`subject` empty = Outlook's `RE:`/`WG:` subject). If anything fails after the draft was made, the draft is deleted. `html` may be empty for a forward or a mail with attachments.
+- `compose`: `html` is the own text as HTML (the website's editor). Replies and forwards go through an Outlook draft (`createReply`, `createReplyAll`, `createForward`): Outlook adds the quoted mail below the own text and, for a forward, the original attachments. Recipients always come from the request, also for replies (`subject` empty = Outlook's `RE:`/`WG:` subject). If anything fails after the draft was made, the draft is deleted. `html` may be empty for a forward or a mail with attachments. Refused before anything reaches Outlook: `bad_mail` (no recipient, a bad address, `id` missing or given for `new`), `bad_file` (bad base64, over 25 MB).
 - The MCP tools `send_mail` and `reply_mail` still take plain text (`mail.send`, `mail.reply`).
 
 ## Absences (WebUntis)

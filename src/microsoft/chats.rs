@@ -360,7 +360,7 @@ fn message(m: &Value, my: &str) -> Option<Message> {
     })
 }
 
-fn escape(line: &str) -> String {
+pub(super) fn escape(line: &str) -> String {
     let mut out = String::with_capacity(line.len());
     for c in line.chars() {
         match c {

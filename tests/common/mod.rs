@@ -2,6 +2,8 @@
 
 #![allow(dead_code)]
 
+pub mod ms;
+
 use axum::{
     Router,
     body::Body,

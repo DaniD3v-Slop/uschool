@@ -5,20 +5,18 @@ use std::{collections::HashMap, sync::LazyLock};
 
 use bytes::{Bytes, BytesMut};
 use futures_util::{Stream, StreamExt};
-use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
+use percent_encoding::utf8_percent_encode;
 use reqwest::Method;
 use serde::Serialize;
 use serde_json::{Value, json};
 use url::Url;
 
-use super::{Microsoft, check, show, teams::DRIVE_ID, text};
+use super::{COMPONENT, Microsoft, check, show, teams::DRIVE_ID, text};
 use crate::error::{Error, Result};
 
 const FILE_RESOURCE: &str = "#microsoft.education.assignments.api.educationFileResource";
 /// Upload session chunks have to be multiples of 320 KiB.
 const CHUNK: usize = 5 * 1024 * 1024;
-/// Python's `quote(s, safe="")`: everything but letters, digits and `_.-~`.
-const COMPONENT: &AsciiSet = &NON_ALPHANUMERIC.remove(b'_').remove(b'.').remove(b'-').remove(b'~');
 
 static DRIVE_ITEM: LazyLock<regex::Regex> =
     LazyLock::new(|| regex::Regex::new(r"^drives/([^/]+)/items/([^/]+)$").expect("static regex"));
