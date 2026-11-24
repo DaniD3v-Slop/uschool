@@ -1,3 +1,4 @@
+use axum::serve::ListenerExt;
 use clap::Parser;
 use tracing_subscriber::EnvFilter;
 
@@ -11,6 +12,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let listener = tokio::net::TcpListener::bind(config.listen).await?;
     let app = school::App::new(config)?;
     tracing::info!("listening on {}", listener.local_addr()?);
+    // Files go out as headers then body: with Nagle on, the body waits for the client's delayed ACK (40 ms).
+    let listener = listener.tap_io(|tcp| {
+        if let Err(e) = tcp.set_nodelay(true) {
+            tracing::debug!("TCP_NODELAY: {e}");
+        }
+    });
     axum::serve(listener, school::router(app)).with_graceful_shutdown(shutdown()).await?;
     Ok(())
 }
