@@ -9,6 +9,7 @@ pub mod mcp;
 pub mod microsoft;
 pub mod prefs;
 pub mod store;
+pub mod untis;
 pub mod web;
 
 use std::{ops::Deref, sync::Arc, time::Duration};
@@ -40,6 +41,7 @@ pub struct Inner {
     pub db: Arc<Db>,
     pub auth: auth::Auth,
     pub ms: microsoft::Accounts,
+    pub untis: untis::Untis,
 }
 
 impl Deref for App {
@@ -63,6 +65,7 @@ impl App {
         Ok(Self(Arc::new(Inner {
             auth: auth::Auth::new(&config, &db)?,
             ms: microsoft::Accounts::new(http, config.upstreams.clone(), db.clone()),
+            untis: untis::Untis::new(config.upstreams.clone(), db.clone())?,
             db,
             config,
         })))
@@ -73,6 +76,7 @@ pub fn router(app: App) -> Router {
     let guarded = Router::new()
         .route("/api/prefs/{item}", put(set_pref))
         .merge(microsoft::routes::routes())
+        .merge(untis::routes::routes())
         .merge(mcp::token_routes())
         .route_layer(middleware::from_fn_with_state(app.clone(), auth::require));
 

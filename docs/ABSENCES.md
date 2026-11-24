@@ -23,9 +23,9 @@ The Absences tab shows the school absences from WebUntis, keeps an own reason pe
 
 ## The WebUntis login
 
-Stored in `/data/untis.json` (0600): `{server, school, user, password, place}`. `place` is the town on the letter (`Wien, am ...`); empty gives `Am ...`.
+Stored per user in `school.db` (`logins`, service `untis`): `{server, school, user, password, place}`. The server must be a `*.webuntis.com` host; the server never follows a redirect from it. `place` is the town on the letter (`Wien, am ...`); empty gives `Am ...`.
 
-Saving the card does **one** login and logout at WebUntis, and only when server, school, user or password changed. The login is stored only if that worked. An empty password field keeps the stored one.
+Saving the card does **one** login and logout at WebUntis, and only when server, school, user or password changed. The login is stored only if that worked. An empty password field keeps the stored one, only for the same server and user.
 
 **School means the login name**, not the real name. For Spengergasse it is `spengergasse` (the `school=` value in the WebUntis login URL); WebUntis itself calls the school "HBLVA Wien 5". A wrong name gets HTTP 404 from `jsonrpc.do` before any password check. The hub then looks the name up in the public school search (`POST https://mobile.webuntis.com/ms/schoolquery2`, method `searchSchool`, the one school whose `server` is the given host) and tries once with it. An empty school field is looked up the same way. If nothing is found: `School not found on this server`.
 
@@ -33,9 +33,9 @@ Saving the card does **one** login and logout at WebUntis, and only when server,
 
 | Situation | What the hub does |
 |---|---|
-| WebUntis rejects user or password while saving (error code -8504) | nothing is stored, the next save is refused for 60 s |
-| WebUntis rejects the *stored* login during a sync | meta `auth_blocked` = hash of the login; every sync is skipped until the login is changed in Settings |
-| login changed in Settings | `auth_blocked`, `last_error`, `last_sync`, `last_attempt` are cleared, the next page open pulls |
+| WebUntis rejects user or password while saving (error code -8504) | nothing is stored, the user's next save is refused for 60 s |
+| WebUntis rejects the *stored* login during a sync | `blocked_login` = hash of the login; every sync is skipped until the login is changed in Settings |
+| login changed in Settings | `blocked_login`, `last_error`, `last_sync`, `last_attempt` are cleared, the next page open pulls |
 
 ## Sync
 
@@ -83,19 +83,19 @@ Counted in grid lessons, never in minutes.
 
 ## The letter (`letter.py`)
 
-German, A4, Helvetica, made with reportlab. Name and class top left, `<place>, am <date>` top right, title *Entschuldigung*, a table (Datum, Uhrzeit, Stunden, Grund), the closing and 140 pt of empty space for the ID Austria signature. No subjects in it. File name `Entschuldigung_<Name>_<date>.pdf`.
+German, A4, Helvetica (a PDF base font, WinAnsi: characters outside it print as `?`), written with pdf-writer. Name and class top left, `<place>, am <date>` top right, title *Entschuldigung*, a table (Datum, Uhrzeit, Stunden, Grund), the closing and 140 pt of empty space for the ID Austria signature. No subjects in it. File name `Entschuldigung_<Name>_<date>.pdf`.
 
 Every day needs a reason, otherwise the request fails with the list of days that lack one. Making the PDF sets `exported_at` on its days.
 
 ## Storage
 
-`/data/absences.db` (SQLite, WAL):
+Per user in `school.db` (migration `0002_untis.sql`):
 
 | Table | Content |
 |---|---|
-| `snapshot` | one row: `raw` (the last pull as JSON), `updated_at` |
-| `day_notes` | per date: `reason`, `updated_at`, `exported_at` (in a PDF), `asked_at` (the assistant asked for the reason) |
-| `meta` | `last_sync`, `last_attempt`, `last_error`, `auth_blocked`, `subject_groups` (JSON `[{name, subjects}]`) |
+| `untis_sync` | `raw` (the last pull as JSON), `fetched_at`, `last_sync`, `last_attempt`, `last_error`, `blocked_login` |
+| `absence_notes` | per date: `reason`, `updated_at`, `exported_at` (in a PDF), `asked_at` (the assistant asked for the reason) |
+| `subject_groups` | `name`, `subjects` (JSON array), in creation order |
 
 ## MCP tools
 
@@ -127,26 +127,12 @@ Moved over on 2026-11-09: the last pull, all reasons with their `exported_at` an
 
 ## Testing without WebUntis
 
-Never log in at WebUntis from a test or a script. The tests build a small pull by hand:
+Never log in at WebUntis from a test or a script. The model tests build a small pull by hand (`src/untis/model.rs`);
+`tests/absences.rs` runs the routes against a mocked WebUntis (`Upstreams::untis` points every server there):
 
 ```
-cd server && ../.venv/bin/python -m pytest tests/test_absences.py
+just check
 ```
-
-To look at the page with real data and no login, seed an empty data folder with a saved pull and block the sync:
-
-```
-cd server && PYTHONPATH=. DATA_DIR=/path/to/empty APP_AUTH=none ../.venv/bin/python - <<'EOF'
-import json
-from school import absences as ab
-ab.save_snapshot(json.load(open("/path/to/pull.json")))      # the raw shape of untis.fetch_snapshot
-ab.set_meta("last_sync", ab.utc_iso())
-ab.save_login({"server": "x.webuntis.com", "school": "s", "user": "u", "password": "p", "place": "Wien"})
-ab.set_meta("auth_blocked", ab.login_hash(ab.load_login()))  # the sync is skipped, nothing reaches WebUntis
-EOF
-```
-
-Then start the server with that `DATA_DIR`. A pull of the live data: `snapshot.raw` in `/data/absences.db`. For screenshots: Playwright with the Chrome headless shell under `~/.cache/ms-playwright`, and answer `/api/chats` and `/api/ms/status` in the page (`page.route`) so no Microsoft account is needed.
 
 ## Not done
 

@@ -28,12 +28,13 @@ url = "2.5.9"
 rmcp = { version = "3.11.0", features = ["server", "transport-streamable-http-server", "macros"] }
 schemars = "1.2.3"
 html-escape = "0.3.1"
-jiff = "0.2"
+jiff = { version = "1.0.3", features = ["serde", "static"] }
 rusqlite_migration = "2.9.0"
 openidconnect = { version = "4.1.0", default-features = false }
 rusqlite = { version = "0.43", features = ["bundled"] }
 mail-parser = "1.0.2"
 moka = { version = "0.12.16", features = ["sync"] }
+pdf-writer = "0.15.0"
 
 [dev-dependencies]
 tokio = { version = "1.54.1", features = ["test-util"] }

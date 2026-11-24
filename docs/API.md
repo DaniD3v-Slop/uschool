@@ -84,8 +84,9 @@ Team and channel: `{id, name, original, hidden}`.
 
 ## Absences (WebUntis)
 
-Own login for WebUntis (`/data/untis.json`), checked once at WebUntis before it is stored. A rejected login blocks all
-syncing until the login is changed: schools lock accounts, so nothing retries. Times are minutes since midnight.
+Each user's own WebUntis login (in `school.db`), checked once at WebUntis before it is stored. Only `*.webuntis.com`
+hosts are accepted. A rejected login blocks that user's syncing until the login is changed: schools lock accounts, so
+nothing retries. Times are minutes since midnight.
 Background and rules: [ABSENCES.md](ABSENCES.md).
 
 `sync` = `{configured, lastSync, lastError, blocked, stale}`. An absence entry = `{id, date, start, end, excused, status,

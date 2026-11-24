@@ -18,8 +18,12 @@ use serde::{Serialize, de::DeserializeOwned};
 
 use crate::error::{Error, Result};
 
-static MIGRATIONS: LazyLock<Migrations> =
-    LazyLock::new(|| Migrations::new(vec![M::up(include_str!("../migrations/0001_users.sql"))]));
+static MIGRATIONS: LazyLock<Migrations> = LazyLock::new(|| {
+    Migrations::new(vec![
+        M::up(include_str!("../migrations/0001_users.sql")),
+        M::up(include_str!("../migrations/0002_untis.sql")),
+    ])
+});
 
 /// A row of `users`: whose data a request reads and writes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
