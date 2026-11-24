@@ -73,13 +73,20 @@ fn redirect(canonical: &str, req: &Request) -> Option<String> {
 /// The built frontend: hashed assets cached forever, everything else revalidated, unknown paths get index.html.
 pub fn website(app: &App) -> Router<App> {
     let dir = &app.config.web_dir;
-    let assets = ServeDir::new(dir.join("assets")).append_index_html_on_directories(false);
+    // The build writes .br and .gz copies; the compression layer leaves those alone.
+    let assets = ServeDir::new(dir.join("assets"))
+        .append_index_html_on_directories(false)
+        .precompressed_br()
+        .precompressed_gzip();
     let cache = |v| SetResponseHeaderLayer::overriding(header::CACHE_CONTROL, HeaderValue::from_static(v));
-    let pages = ServeDir::new(dir).fallback(ServeFile::new(dir.join("index.html")));
+    let index = ServeFile::new(dir.join("index.html")).precompressed_br().precompressed_gzip();
+    let pages = ServeDir::new(dir).precompressed_br().precompressed_gzip().fallback(index);
     Router::new()
         .nest_service("/assets", cache("public, max-age=31536000, immutable").layer(assets))
         .fallback(move |req: Request| page(pages.clone(), req))
         .layer(SetResponseHeaderLayer::if_not_present(header::CACHE_CONTROL, HeaderValue::from_static("no-cache")))
+        // The precompressed copies depend on Accept-Encoding too, but only the compression layer says so on its own.
+        .layer(SetResponseHeaderLayer::if_not_present(header::VARY, HeaderValue::from_static("accept-encoding")))
         // No other site may frame the hub, and nothing it serves is sniffed into another type.
         .layer(SetResponseHeaderLayer::overriding(
             header::CONTENT_SECURITY_POLICY,

@@ -158,6 +158,15 @@ async fn website_serves_the_spa() {
     }
     assert_eq!(body(s.get("/favicon.svg").await).await, b"<svg/>");
 
+    std::fs::write(web.join("assets/app-123.js.br"), "js-br").unwrap();
+    std::fs::write(web.join("index.html.br"), "app-br").unwrap();
+    for (path, copy) in [("/assets/app-123.js", "js-br"), ("/chats", "app-br")] {
+        let res = s.send(Request::get(path).header("accept-encoding", "br").body(Body::empty()).unwrap()).await;
+        assert_eq!(header(&res, "content-encoding"), "br", "{path}");
+        assert_eq!(header(&res, "vary"), "accept-encoding", "{path}");
+        assert_eq!(body(res).await, copy.as_bytes(), "{path}");
+    }
+
     let res = s.get("/api/nope").await;
     assert_eq!(res.status(), 404);
     assert_eq!(body_json(res).await["error"], "not_found");
