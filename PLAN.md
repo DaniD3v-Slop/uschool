@@ -49,8 +49,8 @@ AI-written (fullslop mode).
     when the service says their content changed, through its change feed or content hash (2026-11-25).
   - Indexing must not turn into stale serving: what the user opens is always fetched fresh.
   - File text extraction runs in a container or a light sandbox.
-  - Extraction: the Kreuzberg crate with only its `pdf` and `office` features (no OCR, no LibreOffice), compiled into
-    the school binary and run as `school extract` in its own container from the same image (2026-11-25).
+  - Extraction: Xberg with only its `pdf`, `office` and `excel` features, no OCR, compiled into the school binary and run as
+    `school extract` in its own container from the same image (2026-11-25).
   - Identical documents (books, class files) are stored and embedded once by content hash and shared; a user reaches
     one only through a link row their own sync created (2026-11-25).
   - The file size limit is configurable (`RAG_FILE_LIMIT`) (2026-11-25).
@@ -147,8 +147,8 @@ AI-written (fullslop mode).
     chunk with its document in view; ONNX or Transformers only) and Qwen3-Embedding (TEI on CPU). The eval needs
     questions with known target documents; they stay out of the repository.
   - The embedder runs as its own local container in a compose profile `rag`; without it, search is full text only.
-  - The extraction container has no network and a memory limit. Xberg's pure-Rust PDF reader is compared with
-    Kreuzberg's pdfium on the user's files.
+  - Xberg (MIT) is the renamed successor of Kreuzberg by the same maintainers; its `pdf` feature is pure Rust (no
+    pdfium). The extraction container has no network and a memory limit.
   - Late chunking in overlapping windows (the user's idea of about 1k tokens of context on each side): windows of
     about 4k tokens advancing by 2k, each keeping only the chunks in its middle; a short header (title, course,
     folder) leads each window without being pooled. No document size limit, and a change re-embeds only the windows
