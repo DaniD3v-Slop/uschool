@@ -82,7 +82,7 @@ pub struct Order {
 
 impl Prefs {
     pub fn load(db: &Db, user: UserId) -> Result<Self> {
-        db.with(|c| {
+        db.read(|c| {
             let mut prefs = Self::default();
             let mut rows =
                 c.prepare_cached("SELECT kind, item, name, hidden, position FROM item_prefs WHERE user_id = ?1")?;
@@ -134,7 +134,7 @@ async fn set_pref(
     }
     let rename = change.name.is_some();
     let name = change.name.flatten().map(|n| truncate(n.trim().to_owned(), 80)).filter(|n| !n.is_empty());
-    app.db.with(|c| {
+    app.db.write(|c| {
         c.execute(
             "INSERT INTO item_prefs (user_id, kind, item, name, hidden) VALUES (?1, ?2, ?3, ?4, coalesce(?5, 0))
              ON CONFLICT DO UPDATE SET name = iif(?6, excluded.name, name), hidden = coalesce(?5, hidden)",
@@ -155,7 +155,7 @@ async fn set_order(
     if order.len() > 1000 || !order.iter().all(|i| ID.is_match(i)) {
         return Err(Error::bad_id());
     }
-    app.db.with(|c| {
+    app.db.write(|c| {
         let tx = c.unchecked_transaction()?;
         let mut set = tx.prepare(
             "INSERT INTO item_prefs (user_id, kind, item, position) VALUES (?1, ?2, ?3, ?4)

@@ -150,7 +150,7 @@ impl Moodle {
 
     /// Returns the key of the login the token belongs to, the token, and the key of a rejected login.
     fn token_row(&self, user: UserId) -> Result<(Option<String>, Option<String>, Option<String>)> {
-        let row = self.db.with(|c| {
+        let row = self.db.read(|c| {
             c.query_row("SELECT token_key, token, blocked_login FROM moodle_state WHERE user_id = ?1", [user], |r| {
                 Ok((r.get(0)?, r.get(1)?, r.get(2)?))
             })
@@ -160,7 +160,7 @@ impl Moodle {
     }
 
     fn set_token_row(&self, user: UserId, key: &str, token: Option<&str>, blocked: Option<&str>) -> Result<()> {
-        self.db.with(|c| {
+        self.db.write(|c| {
             c.execute(
                 "INSERT INTO moodle_state (user_id, token_key, token, blocked_login) VALUES (?1, ?2, ?3, ?4)
                  ON CONFLICT DO UPDATE SET token_key = excluded.token_key, token = excluded.token,

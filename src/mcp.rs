@@ -88,7 +88,7 @@ pub fn routes(app: &App) -> Router<App> {
 async fn bearer(State(app): State<App>, headers: HeaderMap, mut req: Request, next: Next) -> Response {
     let token = headers.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()?.strip_prefix("Bearer "));
     let user = token.map_or(Ok(None), |t| {
-        app.db.with(|c| {
+        app.db.read(|c| {
             c.query_row("SELECT user_id FROM mcp_tokens WHERE token_hash = ?1", [store::hash(t)], |r| {
                 r.get::<_, UserId>(0)
             })
@@ -112,7 +112,7 @@ pub fn token_routes() -> Router<App> {
 
 async fn new_token(State(app): State<App>, user: UserId) -> Result<Json<serde_json::Value>> {
     let token = store::token(36);
-    app.db.with(|c| {
+    app.db.write(|c| {
         c.execute(
             "INSERT INTO mcp_tokens (token_hash, user_id) VALUES (?1, ?2)
              ON CONFLICT (user_id) DO UPDATE SET token_hash = excluded.token_hash",

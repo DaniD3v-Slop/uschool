@@ -50,7 +50,7 @@ async fn prefs_rename_hide_and_reset() {
     let put = |body| json("PUT", &format!("/api/prefs/channel/{id}"), body);
     let prefs = || Prefs::load(&s.app.db, local_user(&s)).unwrap();
     let rows =
-        || -> i64 { s.app.db.with(|c| c.query_row("SELECT count(*) FROM item_prefs", [], |r| r.get(0))).unwrap() };
+        || -> i64 { s.app.db.write(|c| c.query_row("SELECT count(*) FROM item_prefs", [], |r| r.get(0))).unwrap() };
 
     assert_eq!(s.send(put(json!({"name": "  Mathe  ", "hidden": true}))).await.status(), 204);
     assert_eq!(prefs().name(Kind::Channel, id, "orig"), "Mathe");

@@ -70,6 +70,8 @@ pub struct Books {
     jobs: download::Jobs,
     /// Books downloading at once over all users; each holds a few pages in memory.
     downloads: Arc<tokio::sync::Semaphore>,
+    /// Searches running at once, so they leave database readers free for the short lookups.
+    searches: Arc<tokio::sync::Semaphore>,
 }
 
 fn not_connected(detail: &str) -> Error {
@@ -224,6 +226,7 @@ impl Books {
             users: Arc::default(),
             jobs: download::Jobs::default(),
             downloads: Arc::new(tokio::sync::Semaphore::new(2)),
+            searches: Arc::new(tokio::sync::Semaphore::new(2)),
         }
     }
 
@@ -342,7 +345,7 @@ impl Books {
 
     fn stored(&self, user: UserId, id: i64) -> Result<Option<Stored>> {
         let sql = format!("SELECT {}, pages, toc FROM books WHERE user_id = ?1 AND id = ?2", Summary::COLUMNS);
-        self.db.with(|c| c.query_row(&sql, (user, id), Stored::from_row).optional())
+        self.db.read(|c| c.query_row(&sql, (user, id), Stored::from_row).optional())
     }
 
     fn book_dir(&self, user: UserId, id: i64) -> PathBuf {
@@ -398,7 +401,7 @@ impl Books {
         let sql = format!("SELECT id, {} FROM books WHERE user_id = ?1 ORDER BY id", Summary::COLUMNS);
         let mut local: Vec<(i64, Summary)> = self
             .db
-            .with(|c| c.prepare(&sql)?.query_map([user], |r| Ok((r.get(0)?, Summary::from_row(r, 1)?)))?.collect())?;
+            .read(|c| c.prepare(&sql)?.query_map([user], |r| Ok((r.get(0)?, Summary::from_row(r, 1)?)))?.collect())?;
 
         let mut books: Vec<ShelfBook> = vec![];
         for b in remote {
@@ -469,7 +472,7 @@ impl Books {
     /// Drops a downloaded book: its rows, its text and its files.
     pub async fn remove(&self, user: UserId, id: i64) -> Result<()> {
         self.jobs.stop(user, id);
-        self.db.with(|c| c.execute("DELETE FROM books WHERE user_id = ?1 AND id = ?2", (user, id)))?;
+        self.db.write(|c| c.execute("DELETE FROM books WHERE user_id = ?1 AND id = ?2", (user, id)))?;
         match tokio::fs::remove_dir_all(self.book_dir(user, id)).await {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
             _ => Ok(()),
@@ -479,7 +482,7 @@ impl Books {
     /// The page's text runs, `[x, top, width, height, text]` in SVG coordinates.
     pub fn runs(&self, user: UserId, id: i64, n: usize) -> Result<String> {
         self.known(user, id, n)?;
-        let runs: Option<String> = self.db.with(|c| {
+        let runs: Option<String> = self.db.read(|c| {
             c.query_row(
                 "SELECT runs FROM book_pages WHERE user_id = ?1 AND book_id = ?2 AND n = ?3",
                 (user, id, n as i64),
@@ -510,7 +513,7 @@ impl Books {
 
     fn known(&self, user: UserId, id: i64, n: usize) -> Result<()> {
         let sql = "SELECT page_count FROM books WHERE user_id = ?1 AND id = ?2";
-        let pages: Option<i64> = self.db.with(|c| c.query_row(sql, (user, id), |r| r.get(0)).optional())?;
+        let pages: Option<i64> = self.db.read(|c| c.query_row(sql, (user, id), |r| r.get(0)).optional())?;
         let pages = pages.ok_or_else(|| not_found("Book not downloaded"))?;
         if !(1..=pages).contains(&(n as i64)) {
             return Err(not_found("No such page"));
@@ -533,13 +536,20 @@ impl Books {
              ORDER BY {} LIMIT ?4",
             if book.is_some() { "p.n" } else { "bm25(book_pages_fts)" }
         );
-        let rows: Vec<(i64, i64, String, String, String)> = self.db.with(|c| {
-            c.prepare(&sql)?
-                .query_map((query, user, book, limit as i64), |r| {
-                    Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
-                })?
-                .collect()
-        })?;
+        // A common word matches most pages and takes tens of milliseconds: too long for an async worker.
+        let db = self.db.clone();
+        let _turn = self.searches.acquire().await.expect("never closed");
+        let rows: Vec<(i64, i64, String, String, String)> = tokio::task::spawn_blocking(move || {
+            db.read(|c| {
+                c.prepare_cached(&sql)?
+                    .query_map((query, user, book, limit as i64), |r| {
+                        Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+                    })?
+                    .collect()
+            })
+        })
+        .await
+        .expect("search panicked")?;
         let shelf = if book.is_none() { self.remote_shelf(user, false).await.ok() } else { None };
         Ok(rows
             .into_iter()

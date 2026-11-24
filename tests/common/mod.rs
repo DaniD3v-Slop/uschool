@@ -70,7 +70,7 @@ pub async fn body_json(res: Response<Body>) -> serde_json::Value {
 
 /// The one user of `APP_AUTH=none`.
 pub fn local_user(s: &Server) -> UserId {
-    s.app.db.with(|c| c.query_row("SELECT id FROM users WHERE issuer = 'local'", [], |r| r.get(0))).unwrap()
+    s.app.db.write(|c| c.query_row("SELECT id FROM users WHERE issuer = 'local'", [], |r| r.get(0))).unwrap()
 }
 
 pub fn header<'a>(res: &'a Response<Body>, name: &str) -> &'a str {

@@ -111,7 +111,7 @@ impl Books {
         if jobs.contains_key(&key) {
             return Ok(());
         }
-        self.db.with(|c| {
+        self.db.write(|c| {
             c.execute(
                 "INSERT INTO books (user_id, id, code, title, publisher, state) VALUES (?1, ?2, ?3, ?4, ?5, 'loading')
                  ON CONFLICT (user_id, id) DO UPDATE SET code = ?3, title = ?4, publisher = ?5, state = 'loading',
@@ -135,7 +135,7 @@ impl Books {
                 tracing::warn!("book {} of user {}: {e}", book.id, user.0);
                 let error = truncate(e, 300);
                 let set = "UPDATE books SET state = 'error', error = ?3 WHERE user_id = ?1 AND id = ?2";
-                if let Err(e) = this.db.with(|c| c.execute(set, (user, book.id, error))) {
+                if let Err(e) = this.db.write(|c| c.execute(set, (user, book.id, error))) {
                     tracing::error!("book {}: {e}", book.id);
                 }
             }
@@ -252,7 +252,7 @@ impl Books {
                 .collect()
         };
         let set = "UPDATE books SET state = 'text', pages = ?3, toc = ?4, has_text = ?5 WHERE user_id = ?1 AND id = ?2";
-        self.db.with(|c| c.execute(set, (user, id, json(&pages(&slots)), json(&toc), has_text)))?;
+        self.db.write(|c| c.execute(set, (user, id, json(&pages(&slots)), json(&toc), has_text)))?;
 
         // 2. Every other page.
         let first: HashSet<usize> = first.into_iter().collect();
@@ -292,7 +292,7 @@ impl Books {
         let (state, error) =
             if missing == 0 { ("ready", None) } else { ("error", Some(format!("{missing} pages missing"))) };
         let set = "UPDATE books SET pages = ?3, state = ?4, error = ?5, place = ?6 WHERE user_id = ?1 AND id = ?2";
-        self.db.with(|c| c.execute(set, (user, id, json(&pages(&slots)), state, error, PLACE)))?;
+        self.db.write(|c| c.execute(set, (user, id, json(&pages(&slots)), state, error, PLACE)))?;
         Ok(())
     }
 
@@ -305,7 +305,7 @@ impl Books {
             .collect();
         let db = self.db.clone();
         spawn_blocking(move || {
-            db.with(|c| {
+            db.write(|c| {
                 let tx = c.unchecked_transaction()?;
                 tx.execute("DELETE FROM book_pages WHERE user_id = ?1 AND book_id = ?2", (user, id))?;
                 let mut insert = tx.prepare(

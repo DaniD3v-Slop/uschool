@@ -300,7 +300,7 @@ impl Untis {
 
         self.db.set_login(user, SERVICE, &new)?;
         if changed {
-            self.db.with(|c| {
+            self.db.write(|c| {
                 c.execute(
                     "UPDATE untis_sync SET last_sync = NULL, last_error = NULL, last_attempt = NULL,
                      blocked_login = NULL WHERE user_id = ?1",
@@ -313,7 +313,7 @@ impl Untis {
 
     pub fn status(&self, user: UserId) -> Result<SyncStatus> {
         let login = self.login(user)?;
-        let row = self.db.with(|c| {
+        let row = self.db.read(|c| {
             c.query_row("SELECT last_sync, last_error, blocked_login FROM untis_sync WHERE user_id = ?1", [user], |r| {
                 Ok((r.get::<_, Option<String>>(0)?, r.get(1)?, r.get::<_, Option<String>>(2)?))
             })
@@ -337,7 +337,7 @@ impl Untis {
     pub async fn sync(&self, user: UserId, force: bool) -> Result<SyncStatus> {
         let busy = self.state(user).busy.clone().lock_owned().await;
         let status = self.status(user)?;
-        let last_attempt: Option<i64> = self.db.with(|c| {
+        let last_attempt: Option<i64> = self.db.read(|c| {
             c.query_row("SELECT last_attempt FROM untis_sync WHERE user_id = ?1", [user], |r| r.get(0))
                 .optional()
                 .map(Option::flatten)
@@ -370,7 +370,7 @@ impl Untis {
         match pulled {
             Ok(raw) => {
                 let fetched = raw["fetchedAt"].as_str().expect("set by pull").to_owned();
-                self.db.with(|c| {
+                self.db.write(|c| {
                     c.execute(
                         "UPDATE untis_sync SET raw = ?2, fetched_at = ?3, last_sync = ?3, last_error = NULL
                          WHERE user_id = ?1",
@@ -388,7 +388,7 @@ impl Untis {
     }
 
     fn update(&self, user: UserId, set: &str, value: impl rusqlite::ToSql) -> Result<()> {
-        self.db.with(|c| {
+        self.db.write(|c| {
             c.execute("INSERT INTO untis_sync (user_id) VALUES (?1) ON CONFLICT DO NOTHING", [user])?;
             c.execute(&format!("UPDATE untis_sync SET {set} WHERE user_id = ?1"), (user, value))
         })?;
@@ -397,7 +397,7 @@ impl Untis {
 
     /// The model of the user's last pull, None before the first one.
     pub async fn snapshot(&self, user: UserId) -> Result<Option<Arc<Snapshot>>> {
-        let fetched: Option<String> = self.db.with(|c| {
+        let fetched: Option<String> = self.db.read(|c| {
             c.query_row("SELECT fetched_at FROM untis_sync WHERE user_id = ?1 AND raw IS NOT NULL", [user], |r| {
                 r.get(0)
             })
@@ -409,7 +409,7 @@ impl Untis {
         }
 
         let raw: String =
-            self.db.with(|c| c.query_row("SELECT raw FROM untis_sync WHERE user_id = ?1", [user], |r| r.get(0)))?;
+            self.db.read(|c| c.query_row("SELECT raw FROM untis_sync WHERE user_id = ?1", [user], |r| r.get(0)))?;
         let snap =
             tokio::task::spawn_blocking(move || serde_json::from_str::<model::Raw>(&raw).map(|r| model::build(&r)))
                 .await
@@ -421,7 +421,7 @@ impl Untis {
     }
 
     fn notes(&self, user: UserId) -> Result<HashMap<Date, Note>> {
-        self.db.with(|c| {
+        self.db.read(|c| {
             let mut rows =
                 c.prepare_cached("SELECT date, reason, exported_at, asked_at FROM absence_notes WHERE user_id = ?1")?;
             let rows = rows.query_map([user], |r| {
@@ -456,7 +456,7 @@ impl Untis {
     }
 
     pub fn save_reason(&self, user: UserId, day: Date, reason: &str) -> Result<()> {
-        self.db.with(|c| {
+        self.db.write(|c| {
             c.execute(
                 "INSERT INTO absence_notes (user_id, date, reason, updated_at) VALUES (?1, ?2, ?3, ?4)
                  ON CONFLICT DO UPDATE SET reason = excluded.reason, updated_at = excluded.updated_at",
@@ -468,7 +468,7 @@ impl Untis {
 
     fn mark_exported(&self, user: UserId, days: &[Date]) -> Result<()> {
         let at = utc_iso();
-        self.db.with(|c| {
+        self.db.write(|c| {
             let mut mark = c.prepare_cached(
                 "INSERT INTO absence_notes (user_id, date, updated_at, exported_at) VALUES (?1, ?2, ?3, ?4)
                  ON CONFLICT DO UPDATE SET exported_at = excluded.exported_at",
@@ -481,7 +481,7 @@ impl Untis {
     }
 
     pub fn groups(&self, user: UserId) -> Result<Vec<Group>> {
-        self.db.with(|c| {
+        self.db.read(|c| {
             let mut rows =
                 c.prepare_cached("SELECT name, subjects FROM subject_groups WHERE user_id = ?1 ORDER BY id")?;
             let rows = rows.query_map([user], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
@@ -506,7 +506,7 @@ impl Untis {
             .filter(|g| g.subjects.len() >= 2)
             .collect();
         groups.push(group);
-        self.db.with(|c| {
+        self.db.write(|c| {
             let tx = c.unchecked_transaction()?;
             tx.execute("DELETE FROM subject_groups WHERE user_id = ?1", [user])?;
             for g in &groups {
@@ -520,7 +520,7 @@ impl Untis {
     }
 
     pub fn delete_group(&self, user: UserId, name: &str) -> Result<()> {
-        self.db.with(|c| c.execute("DELETE FROM subject_groups WHERE user_id = ?1 AND name = ?2", (user, name)))?;
+        self.db.write(|c| c.execute("DELETE FROM subject_groups WHERE user_id = ?1 AND name = ?2", (user, name)))?;
         Ok(())
     }
 

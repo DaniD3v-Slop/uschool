@@ -1,16 +1,17 @@
-//! The SQLite database DATA_DIR/school.db (AI-written). One connection behind a mutex: every query is a short indexed
-//! lookup, so it runs inline on the async workers. The schema lives in `migrations/`, applied on start.
+//! The SQLite database DATA_DIR/school.db (AI-written). One writer behind a mutex and a few read-only connections,
+//! which WAL lets read while the writer writes. Queries are short indexed lookups and run inline on the async workers;
+//! the book search runs on a blocking thread. The schema lives in `migrations/`, applied on start.
 
 use std::{
     fs::OpenOptions,
     os::unix::fs::OpenOptionsExt,
     path::Path,
-    sync::{LazyLock, Mutex},
+    sync::{Condvar, LazyLock, Mutex},
     time::Duration,
 };
 
 use rusqlite::{
-    Connection, OptionalExtension, ToSql,
+    Connection, OpenFlags, OptionalExtension, ToSql,
     types::{FromSql, FromSqlResult, ToSqlOutput, ValueRef},
 };
 use rusqlite_migration::{M, Migrations};
@@ -46,7 +47,28 @@ impl FromSql for UserId {
     }
 }
 
-pub struct Db(Mutex<Connection>);
+pub struct Db {
+    writer: Mutex<Connection>,
+    readers: Mutex<Vec<Connection>>,
+    returned: Condvar,
+}
+
+const READERS: usize = 4;
+
+/// Puts a reader back, also when the query panicked.
+struct Reader<'a> {
+    db: &'a Db,
+    conn: Option<Connection>,
+}
+
+impl Drop for Reader<'_> {
+    fn drop(&mut self) {
+        if let Some(c) = self.conn.take() {
+            self.db.readers.lock().expect("db lock").push(c);
+            self.db.returned.notify_one();
+        }
+    }
+}
 
 /// Seconds since the epoch, the unit of every `*_at` column.
 pub fn now() -> i64 {
@@ -64,16 +86,33 @@ impl Db {
         conn.pragma_update(None, "synchronous", "NORMAL")?;
         conn.busy_timeout(Duration::from_secs(5))?;
         MIGRATIONS.to_latest(&mut conn)?;
-        Ok(Self(Mutex::new(conn)))
+
+        let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+        let readers = (0..READERS).map(|_| Connection::open_with_flags(path, flags)).collect::<Result<_, _>>()?;
+        Ok(Self { writer: Mutex::new(conn), readers: Mutex::new(readers), returned: Condvar::new() })
     }
 
-    pub fn with<T>(&self, f: impl FnOnce(&Connection) -> rusqlite::Result<T>) -> Result<T> {
-        Ok(f(&self.0.lock().expect("db lock"))?)
+    pub fn write<T>(&self, f: impl FnOnce(&Connection) -> rusqlite::Result<T>) -> Result<T> {
+        Ok(f(&self.writer.lock().expect("db lock"))?)
+    }
+
+    /// Runs `f` on a read-only connection; writes there fail. Sees every write that returned before.
+    pub fn read<T>(&self, f: impl FnOnce(&Connection) -> rusqlite::Result<T>) -> Result<T> {
+        let mut idle = self.readers.lock().expect("db lock");
+        let conn = loop {
+            match idle.pop() {
+                Some(c) => break c,
+                None => idle = self.returned.wait(idle).expect("db lock"),
+            }
+        };
+        drop(idle);
+        let reader = Reader { db: self, conn: Some(conn) };
+        Ok(f(reader.conn.as_ref().expect("taken on drop"))?)
     }
 
     /// The stored login of `service` (a `logins.service` value).
     pub fn login<T: DeserializeOwned>(&self, user: UserId, service: &str) -> Result<Option<T>> {
-        let data: Option<String> = self.with(|c| {
+        let data: Option<String> = self.read(|c| {
             c.query_row("SELECT data FROM logins WHERE user_id = ?1 AND service = ?2", (user, service), |r| r.get(0))
                 .optional()
         })?;
@@ -82,7 +121,7 @@ impl Db {
 
     pub fn set_login(&self, user: UserId, service: &str, data: &impl Serialize) -> Result<()> {
         let data = serde_json::to_string(data).expect("logins serialize");
-        self.with(|c| {
+        self.write(|c| {
             c.execute(
                 "INSERT INTO logins (user_id, service, data) VALUES (?1, ?2, ?3)
                  ON CONFLICT DO UPDATE SET data = excluded.data",
@@ -93,7 +132,7 @@ impl Db {
     }
 
     pub fn delete_login(&self, user: UserId, service: &str) -> Result<()> {
-        self.with(|c| c.execute("DELETE FROM logins WHERE user_id = ?1 AND service = ?2", (user, service)))?;
+        self.write(|c| c.execute("DELETE FROM logins WHERE user_id = ?1 AND service = ?2", (user, service)))?;
         Ok(())
     }
 }
@@ -127,6 +166,17 @@ mod tests {
                 ("channel".into(), "19:c@thread.tacv2".into(), None, true),
             ]
         );
+    }
+
+    #[test]
+    fn readers_see_returned_writes_and_cannot_write() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Db::open(&dir.path().join("school.db")).unwrap();
+        db.write(|c| c.execute("INSERT INTO users VALUES (1, 'i', 's', 0)", [])).unwrap();
+
+        let count = db.read(|c| c.query_row("SELECT count(*) FROM users", [], |r| r.get::<_, i64>(0))).unwrap();
+        assert_eq!(count, 1);
+        assert!(db.read(|c| c.execute("DELETE FROM users", [])).is_err());
     }
 
     #[test]

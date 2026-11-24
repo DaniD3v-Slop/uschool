@@ -144,7 +144,7 @@ async fn authenticated(s: &Server, cookie: &str) -> bool {
 }
 
 fn user(s: &Server, sub: &str) -> UserId {
-    s.app.db.with(|c| c.query_row("SELECT id FROM users WHERE subject = ?1", [sub], |r| r.get(0))).unwrap()
+    s.app.db.write(|c| c.query_row("SELECT id FROM users WHERE subject = ?1", [sub], |r| r.get(0))).unwrap()
 }
 
 #[tokio::test]
@@ -220,7 +220,7 @@ async fn an_id_token_for_another_client_is_refused() {
     let res = finish(&s, &q["state"], Some(&cookie)).await;
     assert_eq!(res.status(), 502);
     assert_eq!(body_json(res).await["error"], "login_failed");
-    let users: i64 = s.app.db.with(|c| c.query_row("SELECT count(*) FROM users", [], |r| r.get(0))).unwrap();
+    let users: i64 = s.app.db.write(|c| c.query_row("SELECT count(*) FROM users", [], |r| r.get(0))).unwrap();
     assert_eq!(users, 0);
 }
 

@@ -105,7 +105,7 @@ impl Auth {
             Mode::None(user) => Ok(Some(*user)),
             Mode::Oidc(_) => {
                 let Some(cookie) = jar.get(self.session) else { return Ok(None) };
-                db.with(|c| {
+                db.read(|c| {
                     c.query_row(
                         "SELECT user_id FROM sessions WHERE token_hash = ?1 AND expires_at > ?2",
                         (store::hash(cookie.value()), now()),
@@ -166,7 +166,7 @@ fn failed(e: impl std::error::Error) -> Error {
 
 /// The user row for an identity, created on first login.
 fn user(db: &Db, issuer: &str, subject: &str) -> Result<UserId> {
-    db.with(|c| {
+    db.write(|c| {
         c.query_row(
             "INSERT INTO users (issuer, subject, created_at) VALUES (?1, ?2, ?3)
              ON CONFLICT DO UPDATE SET subject = excluded.subject RETURNING id",
@@ -294,7 +294,7 @@ async fn callback(State(app): State<App>, jar: CookieJar, Query(q): Query<Callba
     let user = user(&app.db, claims.issuer().as_str(), claims.subject().as_str())?;
 
     let token = store::token(32);
-    app.db.with(|c| {
+    app.db.write(|c| {
         c.execute("DELETE FROM sessions WHERE expires_at <= ?1", [now()])?;
         c.execute(
             "INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?1, ?2, ?3)",
@@ -309,7 +309,7 @@ async fn callback(State(app): State<App>, jar: CookieJar, Query(q): Query<Callba
 
 async fn logout(State(app): State<App>, jar: CookieJar) -> Result<impl IntoResponse> {
     if let Some(cookie) = jar.get(app.auth.session) {
-        app.db.with(|c| c.execute("DELETE FROM sessions WHERE token_hash = ?1", [store::hash(cookie.value())]))?;
+        app.db.write(|c| c.execute("DELETE FROM sessions WHERE token_hash = ?1", [store::hash(cookie.value())]))?;
     }
     Ok((StatusCode::NO_CONTENT, jar.remove(Cookie::build(app.auth.session).path("/"))))
 }
