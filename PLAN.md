@@ -11,6 +11,8 @@ AI-written (fullslop mode).
 - Rearranging teams in the website; designed together with the user before any work (2026-11-24).
 - Pins in the Mail tab; what they do is settled with the user before any work (2026-11-24).
 - WebUntis settings: search for the school instead of typing server and school name (2026-11-24).
+- Renaming and hiding many more website items than Teams teams and channels; designed with the user (2026-11-24).
+- One task list across Teams assignments and Moodle assignments; designed with the user (2026-11-24).
 
 ## Decisions (from the user)
 
@@ -93,3 +95,5 @@ AI-written (fullslop mode).
 11. Pins in the Mail tab: design them with the user first.
 12. WebUntis school search in Settings. Proposal: the public school search Untis Mobile uses
     (`mobile.webuntis.com/ms/schoolquery2`, `searchSchool`), which returns the server and login name.
+13. Renaming and hiding more website items: design it with the user first.
+14. One task list for Teams and Moodle assignments: design it with the user first.
