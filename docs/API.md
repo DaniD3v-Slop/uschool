@@ -68,7 +68,7 @@ the hub; the school services never see them.
 | Method | Path | Returns |
 |---|---|---|
 | GET | `/api/assignments` | `Assignment[]` by due date; `done` = own submission submitted or returned |
-| GET | `/api/assignments/{classId}/{id}` | assignment with instructions, resources and own submission |
+| GET | `/api/assignments/{classId}/{id}` | assignment with instructions, resources and own submission; `canEdit` (add files, turn in) while the work is `working`, `returned` or `reassigned` (returned for revision) |
 | POST | `/api/assignments/{classId}/{id}/files?name=` | raw file body (max 250 MB) -> added to the own work |
 | DELETE | `/api/assignments/{classId}/{id}/files/{rid}` | removes a file from the own work |
 | POST | `/api/assignments/{classId}/{id}/turn-in`, `/undo-turn-in` | 204 |

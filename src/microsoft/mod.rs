@@ -82,6 +82,9 @@ pub struct Microsoft {
 }
 
 /// Python's `quote(s, safe="")`: everything but letters, digits and `_.-~`.
+/// Without it, Graph reports a submission returned for revision ("reassigned") as plain "returned".
+const NEW_ENUMS: &str = "include-unknown-enum-members";
+
 pub(crate) const COMPONENT: &AsciiSet = &NON_ALPHANUMERIC.remove(b'_').remove(b'.').remove(b'-').remove(b'~');
 
 /// `base` with the path segments appended (each percent-encoded, so ids can't add path or query) and `query`.
@@ -166,7 +169,8 @@ impl Microsoft {
 
     /// A call to the Assignments backend; `body` goes as JSON.
     async fn edu(&self, method: Method, segments: &[&str], body: Option<Value>) -> Result<Response> {
-        let mut req = self.bearer(method, join(&self.up.assignments, segments, None)).await?;
+        let mut req =
+            self.bearer(method, join(&self.up.assignments, segments, None)).await?.header("prefer", NEW_ENUMS);
         if let Some(body) = body {
             req = req.json(&body);
         }

@@ -116,7 +116,8 @@ impl Microsoft {
 
     async fn edu_json(&self, segments: &[&str], query: &str) -> Result<Value> {
         let url = super::join(&self.up.assignments, segments, Some(query));
-        self.graph(url).await
+        let req = self.bearer(Method::GET, url).await?.header("prefer", super::NEW_ENUMS);
+        Ok(super::check(req.send().await?).await?.json().await?)
     }
 
     pub async fn assignments(&self) -> Result<Vec<Assignment>> {
@@ -159,7 +160,8 @@ impl Microsoft {
                     .map_or(Value::Null, |o| o["points"]["points"].clone()),
             }),
             can_edit: sub.map(|_| {
-                matches!(status, Some("working" | "reassigned")) && flag(&a["allowStudentsToAddResourcesToSubmission"])
+                matches!(status, Some("working" | "returned" | "reassigned"))
+                    && flag(&a["allowStudentsToAddResourcesToSubmission"])
             }),
             can_undo: sub.map(|_| status == Some("submitted") && flag(&a["allowStudentsToUndoTurnIn"])),
             late_allowed: sub.map(|_| flag(&a["allowLateSubmissions"])),

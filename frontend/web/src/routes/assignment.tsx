@@ -176,6 +176,7 @@ function MyWork({ a }: { a: AssignmentDetail }) {
 
   const late = !!a.due && Date.parse(a.due) < Date.now()
   const closed = !!a.closes && Date.parse(a.closes) < Date.now()
+  const again = sub.status === 'returned' || sub.status === 'reassigned'
 
   return (
     <section
@@ -245,7 +246,7 @@ function MyWork({ a }: { a: AssignmentDetail }) {
               disabled={busy || uploading.length > 0 || closed || (late && !a.lateAllowed)}
               onClick={() => void run(() => api.turnIn(a.classId, a.id))}
             >
-              {busy && <Loader2 className="animate-spin" />} Turn in{late ? ' late' : ''}
+              {busy && <Loader2 className="animate-spin" />} Turn in{again ? ' again' : late ? ' late' : ''}
             </Button>
           </>
         )}

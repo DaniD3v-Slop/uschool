@@ -389,6 +389,33 @@ async fn assignments_list_and_detail() {
 }
 
 #[tokio::test]
+async fn returned_work_can_be_changed_and_turned_in_again() {
+    let mock = MockServer::start().await;
+    tokens(&mock).await;
+    assignment_mocks(&mock).await;
+    // Graph reports "reassigned" (returned for revision) only to callers that ask for newer enum members.
+    for (status, prefer) in [("returned", None), ("reassigned", Some("include-unknown-enum-members"))] {
+        let mut sub = Mock::given(method("GET")).and(path("/edu/classes/t1/assignments/a2/submissions"));
+        if let Some(prefer) = prefer {
+            sub = sub.and(header("prefer", prefer));
+        }
+        sub.respond_with(ResponseTemplate::new(200).set_body_json(json!({"value": [{"id": "s1", "status": status}]})))
+            .with_priority(if prefer.is_some() { 1 } else { 2 })
+            .mount(&mock)
+            .await;
+    }
+    graph(&mock, "/edu/classes/t1/assignments/a9", json!({"id": "a9", "classId": "t1"})).await;
+    graph(&mock, "/edu/classes/t1/assignments/a9/submissions", json!({"value": [{"id": "s9", "status": "returned"}]}))
+        .await;
+    let s = connected(&mock, Some("rt")).await;
+
+    for (id, status) in [("a2", "reassigned"), ("a9", "returned")] {
+        let a = body_json(s.get(&format!("/api/assignments/t1/{id}")).await).await;
+        assert_eq!((&a["submission"]["status"], &a["canEdit"]), (&json!(status), &json!(true)), "{id}");
+    }
+}
+
+#[tokio::test]
 async fn upload_goes_in_chunks_to_the_upload_session() {
     let mock = MockServer::start().await;
     tokens(&mock).await;
