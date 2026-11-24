@@ -2,7 +2,7 @@
 FROM docker.io/library/node:24-trixie-slim AS web
 WORKDIR /web
 COPY frontend/web/package.json frontend/web/package-lock.json ./
-RUN npm ci --ignore-scripts --no-audit --no-fund
+RUN --mount=type=cache,target=/root/.npm npm ci --ignore-scripts --no-audit --no-fund
 COPY frontend/web/ ./
 RUN npm run build
 
