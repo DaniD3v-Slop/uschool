@@ -36,3 +36,21 @@ web-build:
 # The production image, at idle priority on at most 8 cores.
 container tag="localhost/school":
     nice -n 19 podman build --cpuset-cpus 0-7 -t {{tag}} .
+
+local_image := "localhost/slop-evaluate-school"
+backups := env("HOME") / "backups/school-local"
+
+# Copies the local instance's data volume to ~/backups/school-local, stopped for a consistent SQLite; keeps the last
+# five. It holds every school login, so the files are private.
+backup:
+    mkdir -p -m 700 {{backups}}
+    podman stop school-local
+    podman volume export school-local-data -o {{backups}}/$(date +%Y%m%d-%H%M%S).tar
+    podman start school-local
+    chmod 600 {{backups}}/*.tar
+    ls -t {{backups}}/*.tar | tail -n +6 | xargs -r rm
+
+# Rebuilds the local instance at http://127.0.0.1:8788 on the same data, after a backup.
+local: (container local_image) backup
+    podman rm -f school-local
+    podman run -d --name school-local --read-only --cap-drop ALL --security-opt no-new-privileges --memory 512m -p 127.0.0.1:8788:8000 -v school-local-data:/data -e APP_AUTH=none -e SECURE_COOKIES=0 {{local_image}}
