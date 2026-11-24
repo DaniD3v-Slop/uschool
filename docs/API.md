@@ -19,7 +19,7 @@ The website does not retry 400, 401, 404 and 409. Types: `frontend/web/src/lib/t
 | GET | `/healthz` | `{ok: true}` |
 | GET | `/api/auth/me` | `{authenticated}` (always true with `APP_AUTH=none`) |
 | GET | `/api/auth/login?redirect=` | 303 to the OIDC provider; after the login back to `redirect` (a path on this site, else `/`) |
-| GET | `/api/auth/callback` | the provider's redirect target: opens the session (`tm_session`, 90 days) |
+| GET | `/api/auth/callback` | the provider's redirect target: opens the session (`__Host-tm_session` over HTTPS, `tm_session` without, 90 days) |
 | POST | `/api/auth/logout` | ends this session |
 | GET | `/api/ms/status` | `{connected: true, me}` or `{connected: false, device}` |
 | POST | `/api/ms/device` | starts device login: `{state, userCode, url, expiresAt}` |

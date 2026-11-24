@@ -90,8 +90,8 @@ fn id_token(idp: &Idp, audience: &str, sub: &str, nonce: &str) -> String {
 async fn start(s: &Server, redirect: &str) -> (HashMap<String, String>, String) {
     let res = s.get(&format!("/api/auth/login?redirect={redirect}")).await;
     assert_eq!(res.status(), 303);
-    let cookie = set_cookie(&res, "tm_oidc");
-    for attr in ["HttpOnly", "Secure", "SameSite=Lax", "Path=/api/auth"] {
+    let cookie = set_cookie(&res, "__Host-tm_oidc");
+    for attr in ["HttpOnly", "Secure", "SameSite=Lax", "Path=/"] {
         assert!(cookie.contains(attr), "{cookie}");
     }
     let to = Url::parse(header(&res, "location")).unwrap();
@@ -124,7 +124,7 @@ async fn login(s: &Server, idp: &Idp, sub: &str) -> String {
     assert_eq!(res.status(), 303);
     assert_eq!(header(&res, "location"), "/teams");
 
-    let session = set_cookie(&res, "tm_session");
+    let session = set_cookie(&res, "__Host-tm_session");
     for attr in ["HttpOnly", "Secure", "SameSite=Strict", "Path=/", "Max-Age=7776000"] {
         assert!(session.contains(attr), "{session}");
     }
@@ -148,7 +148,7 @@ async fn login_opens_a_session_per_user() {
     let res = s.send(json("PUT", "/api/prefs/0123456789", json!({"hidden": true}))).await;
     assert_eq!(res.status(), 401);
     assert_eq!(body_json(res).await["error"], "login_required");
-    assert!(!authenticated(&s, "tm_session=nope").await);
+    assert!(!authenticated(&s, "__Host-tm_session=nope").await);
 
     let alice = login(&s, &idp, "alice").await;
     let bob = login(&s, &idp, "bob").await;
@@ -184,13 +184,17 @@ async fn a_login_finishes_once_and_only_in_its_browser() {
     let (q, cookie) = start(&s, "/").await;
     let tokens =
         json!({"access_token": "at", "token_type": "Bearer", "id_token": id_token(&idp, "school", "a", &q["nonce"])});
+    // The IdP takes a code once.
     Mock::given(method("POST"))
         .and(path("/token"))
         .respond_with(ResponseTemplate::new(200).set_body_json(tokens))
+        .up_to_n_times(1)
         .mount(&idp.mock)
         .await;
     assert_eq!(finish(&s, &q["state"], Some(&cookie)).await.status(), 303);
-    assert_eq!(finish(&s, &q["state"], Some(&cookie)).await.status(), 400);
+    assert_eq!(finish(&s, &q["state"], Some(&cookie)).await.status(), 502);
+    let other = cookie.replacen('=', "=x", 1);
+    assert_eq!(finish(&s, &q["state"], Some(&other)).await.status(), 400);
 }
 
 #[tokio::test]
@@ -216,9 +220,15 @@ async fn an_id_token_for_another_client_is_refused() {
 #[tokio::test]
 async fn logins_return_only_to_this_site() {
     let s = server(&[]);
-    for (asked, back) in
-        [("/teams?x=1", "/teams?x=1"), ("//evil.example", "/"), ("https://evil.example", "/"), ("/%5Cevil", "/")]
-    {
+    for (asked, back) in [
+        ("/teams?x=1", "/teams?x=1"),
+        ("//evil.example", "/"),
+        ("https://evil.example", "/"),
+        ("/%5Cevil", "/"),
+        ("/%09/evil.example", "/"),
+        ("/%C3%A4", "/"),
+        ("/%01", "/"),
+    ] {
         let res = s.get(&format!("/api/auth/login?redirect={asked}")).await;
         assert_eq!(header(&res, "location"), back, "{asked}");
     }
@@ -231,4 +241,15 @@ fn oidc_needs_its_settings() {
     let config = <school::config::Config as clap::Parser>::try_parse_from(["school", "--data-dir", &data]).unwrap();
     let err = school::App::new(config).err().unwrap();
     assert!(err.to_string().contains("OIDC_ISSUER"), "{err}");
+}
+
+/// Unfinished logins cost the server nothing, so starting many locks nobody out.
+#[tokio::test]
+async fn unfinished_logins_never_block_a_new_one() {
+    let idp = idp().await;
+    let s = app(&idp);
+    for _ in 0..1001 {
+        assert_eq!(s.get("/api/auth/login").await.status(), 303);
+    }
+    login(&s, &idp, "alice").await;
 }

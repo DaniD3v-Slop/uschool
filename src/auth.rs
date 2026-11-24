@@ -1,6 +1,8 @@
 //! App login (AI-written): the OIDC authorization code flow with PKCE and nonce against `OIDC_ISSUER`, then a
-//! server-side session. A user is the pair (issuer, `sub`); who may sign in is the IdP's decision. With
-//! `APP_AUTH=none` every request is the one local user (development and tests).
+//! server-side session. The pending login lives only in its browser's cookie, so unfinished logins cost the server
+//! nothing; the IdP's one-time code and the PKCE verifier keep it single-use. A user is the pair (issuer, `sub`); who
+//! may sign in is the IdP's decision. With `APP_AUTH=none` every request is the one local user (development and
+//! tests).
 
 use std::{
     sync::Mutex,
@@ -24,6 +26,7 @@ use openidconnect::{
     Nonce, PkceCodeChallenge, PkceCodeVerifier, RedirectUrl, TokenResponse,
     core::{CoreAuthenticationFlow, CoreClient, CoreProviderMetadata},
 };
+use percent_encoding::{NON_ALPHANUMERIC, percent_decode_str, utf8_percent_encode};
 use rusqlite::OptionalExtension;
 use serde::Deserialize;
 use serde_json::json;
@@ -37,12 +40,8 @@ use crate::{
     store,
 };
 
-const COOKIE: &str = "tm_session";
-const STATE_COOKIE: &str = "tm_oidc";
 const MAX_AGE: Duration = Duration::from_secs(90 * 24 * 3600);
 const LOGIN_TTL: Duration = Duration::from_secs(600);
-/// Logins started and not finished; more are refused until the oldest expire.
-const MAX_PENDING: i64 = 1000;
 /// Provider metadata and keys are fetched again after this, so a key rotation needs no restart.
 const DISCOVERY_TTL: Duration = Duration::from_secs(600);
 
@@ -52,6 +51,9 @@ type Client =
 pub struct Auth {
     mode: Mode,
     secure: bool,
+    /// Cookie names, `__Host-` over HTTPS so no other host can set them.
+    session: &'static str,
+    state: &'static str,
 }
 
 enum Mode {
@@ -92,7 +94,9 @@ impl Auth {
                 }))
             }
         };
-        Ok(Self { mode, secure: config.secure_cookies })
+        let (session, state) =
+            if config.secure_cookies { ("__Host-tm_session", "__Host-tm_oidc") } else { ("tm_session", "tm_oidc") };
+        Ok(Self { mode, secure: config.secure_cookies, session, state })
     }
 
     /// The signed-in user of a request, if any.
@@ -100,7 +104,7 @@ impl Auth {
         match &self.mode {
             Mode::None(user) => Ok(Some(*user)),
             Mode::Oidc(_) => {
-                let Some(cookie) = jar.get(COOKIE) else { return Ok(None) };
+                let Some(cookie) = jar.get(self.session) else { return Ok(None) };
                 db.with(|c| {
                     c.query_row(
                         "SELECT user_id FROM sessions WHERE token_hash = ?1 AND expires_at > ?2",
@@ -113,20 +117,13 @@ impl Auth {
         }
     }
 
-    fn cookie(
-        &self,
-        name: &'static str,
-        value: String,
-        same_site: SameSite,
-        path: &'static str,
-        max_age: Duration,
-    ) -> Cookie<'static> {
+    fn cookie(&self, name: &'static str, value: String, same_site: SameSite, max_age: Duration) -> Cookie<'static> {
         Cookie::build((name, value))
             .max_age(max_age.try_into().expect("fits"))
             .http_only(true)
             .secure(self.secure)
             .same_site(same_site)
-            .path(path)
+            .path("/")
             .build()
     }
 }
@@ -179,10 +176,15 @@ fn user(db: &Db, issuer: &str, subject: &str) -> Result<UserId> {
     })
 }
 
-/// A same-site path to go back to after the login; anything else (other hosts, `//host`) becomes `/`.
+/// A same-site path to go back to after the login; anything else (other hosts, `//host`, `/\thost`) becomes `/`.
+/// Only visible ASCII: browsers drop tabs and newlines from URLs, and a header can't hold the rest.
 fn back_to(redirect: Option<&str>) -> String {
     match redirect {
-        Some(r) if r.starts_with('/') && !r.starts_with("//") && !r.contains(['\\', '\r', '\n']) => r.to_owned(),
+        Some(r)
+            if r.starts_with('/') && !r.starts_with("//") && r.bytes().all(|b| b.is_ascii_graphic() && b != b'\\') =>
+        {
+            r.to_owned()
+        }
         _ => "/".to_owned(),
     }
 }
@@ -233,29 +235,21 @@ async fn login(State(app): State<App>, jar: CookieJar, Query(q): Query<LoginQuer
     let to = back_to(q.redirect.as_deref());
     let Mode::Oidc(oidc) = &app.auth.mode else { return Ok(Redirect::to(&to).into_response()) };
 
-    let pending: i64 = app.db.with(|c| {
-        c.execute("DELETE FROM oidc_logins WHERE expires_at <= ?1", [now()])?;
-        c.query_row("SELECT count(*) FROM oidc_logins", [], |r| r.get(0))
-    })?;
-    if pending >= MAX_PENDING {
-        return Err(Error::new(StatusCode::TOO_MANY_REQUESTS, "too_many_attempts", "Try again later"));
-    }
-
     let client = oidc.client().await?;
     let (challenge, verifier) = PkceCodeChallenge::new_random_sha256();
     let (url, state, nonce) = client
         .authorize_url(CoreAuthenticationFlow::AuthorizationCode, CsrfToken::new_random, Nonce::new_random)
         .set_pkce_challenge(challenge)
         .url();
-    app.db.with(|c| {
-        c.execute(
-            "INSERT INTO oidc_logins (state, nonce, verifier, redirect, expires_at) VALUES (?1, ?2, ?3, ?4, ?5)",
-            (state.secret(), nonce.secret(), verifier.secret(), &to, now() + LOGIN_TTL.as_secs() as i64),
-        )
-    })?;
-
+    let pending = format!(
+        "{}.{}.{}.{}",
+        state.secret(),
+        nonce.secret(),
+        verifier.secret(),
+        utf8_percent_encode(&to, NON_ALPHANUMERIC)
+    );
     // Lax: the IdP's redirect back is a cross-site navigation.
-    let cookie = app.auth.cookie(STATE_COOKIE, state.into_secret(), SameSite::Lax, "/api/auth", LOGIN_TTL);
+    let cookie = app.auth.cookie(app.auth.state, pending, SameSite::Lax, LOGIN_TTL);
     Ok((jar.add(cookie), Redirect::to(url.as_str())).into_response())
 }
 
@@ -272,18 +266,15 @@ async fn callback(State(app): State<App>, jar: CookieJar, Query(q): Query<Callba
         return Err(Error::new(StatusCode::NOT_FOUND, "not_found", "Not found"));
     };
 
-    let bound = jar.get(STATE_COOKIE).is_some_and(|c| bool::from(c.value().as_bytes().ct_eq(q.state.as_bytes())));
-    let pending: Option<(String, String, String)> = app.db.with(|c| {
-        c.query_row(
-            "DELETE FROM oidc_logins WHERE state = ?1 AND expires_at > ?2 RETURNING nonce, verifier, redirect",
-            (&q.state, now()),
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-        )
-        .optional()
-    })?;
-    let (Some((nonce, verifier, to)), true) = (pending, bound) else {
+    // State, nonce, verifier and the percent-encoded path back; the first three are base64url.
+    let pending = jar.get(app.auth.state).map(|c| c.value().splitn(4, '.').map(str::to_owned).collect::<Vec<_>>());
+    let Some([state, nonce, verifier, to]) = pending.and_then(|p| <[String; 4]>::try_from(p).ok()) else {
         return Err(Error::bad("bad_login", "This login expired or was started elsewhere, try again"));
     };
+    if !bool::from(state.as_bytes().ct_eq(q.state.as_bytes())) {
+        return Err(Error::bad("bad_login", "This login expired or was started elsewhere, try again"));
+    }
+    let to = back_to(Some(&percent_decode_str(&to).decode_utf8_lossy()));
     if let Some(e) = q.error {
         return Err(Error::new(StatusCode::FORBIDDEN, "login_refused", truncate(e, 100)));
     }
@@ -311,19 +302,14 @@ async fn callback(State(app): State<App>, jar: CookieJar, Query(q): Query<Callba
         )
     })?;
 
-    let jar = jar.remove(Cookie::build(STATE_COOKIE).path("/api/auth")).add(app.auth.cookie(
-        COOKIE,
-        token,
-        SameSite::Strict,
-        "/",
-        MAX_AGE,
-    ));
+    let session = app.auth.cookie(app.auth.session, token, SameSite::Strict, MAX_AGE);
+    let jar = jar.remove(Cookie::build(app.auth.state).path("/")).add(session);
     Ok((jar, Redirect::to(&to)).into_response())
 }
 
 async fn logout(State(app): State<App>, jar: CookieJar) -> Result<impl IntoResponse> {
-    if let Some(cookie) = jar.get(COOKIE) {
+    if let Some(cookie) = jar.get(app.auth.session) {
         app.db.with(|c| c.execute("DELETE FROM sessions WHERE token_hash = ?1", [store::hash(cookie.value())]))?;
     }
-    Ok((StatusCode::NO_CONTENT, jar.remove(Cookie::build(COOKIE).path("/"))))
+    Ok((StatusCode::NO_CONTENT, jar.remove(Cookie::build(app.auth.session).path("/"))))
 }
