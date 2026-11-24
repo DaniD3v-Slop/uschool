@@ -1,3 +1,5 @@
+# Next to a checkout of this repository: copy .env.example to .env, fill it in, then `docker compose up -d --build`.
+# Put a TLS reverse proxy in front: the login cookies are Secure, so the site needs https.
 name: school
 
 services:
@@ -5,19 +7,17 @@ services:
     build: .
     restart: unless-stopped
     environment:
-      # The app's own OIDC login (Pocket ID); the values come from .env next to this file.
-      PUBLIC_URL: ${PUBLIC_URL:?}
-      OIDC_ISSUER: ${OIDC_ISSUER:?}
-      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:?}
+      PUBLIC_URL: ${PUBLIC_URL:?set PUBLIC_URL in .env}
+      OIDC_ISSUER: ${OIDC_ISSUER:?set OIDC_ISSUER in .env}
+      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:?set OIDC_CLIENT_ID in .env}
       OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-}
-      # Browsers on the old name teams.galsever.com are sent here (API and MCP calls are answered on both).
-      CANONICAL_HOST: school.galsever.com
+      CANONICAL_HOST: ${CANONICAL_HOST:-}
+      MOODLE_URL: ${MOODLE_URL:-https://moodle.spengergasse.at/}
     volumes:
       # school.db holds every user's school logins: back it up like a password.
       - data:/data
     ports:
-      # Loopback unless SCHOOL_BIND names the address the k3s relay for https://school.galsever.com reaches.
-      - "${SCHOOL_BIND:-127.0.0.1}:8788:8000"
+      - "${SCHOOL_BIND:-127.0.0.1}:${SCHOOL_PORT:-8788}:8000"
     tmpfs:
       - /tmp
     read_only: true

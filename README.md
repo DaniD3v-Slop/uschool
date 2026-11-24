@@ -57,10 +57,18 @@ Courses, files, assignments with hand-in, grades, choices and publications, thro
 
 The digi4school books: reader, contents, full text search, MCP `books_*`. The text comes from the book's own `assets/content.xml`, no OCR. Everything about it: [docs/BOOKS.md](docs/BOOKS.md).
 
-## How it runs
+## Run your own
+
+Next to a checkout: copy `.env.example` to `.env`, fill it in, then `docker compose up -d --build` ([compose.yaml](compose.yaml)).
+
+- Users sign in through an OIDC provider such as Pocket ID or ZITADEL. Register a client with the callback `PUBLIC_URL/api/auth/callback`; a public client (PKCE, no secret) is enough. Each account gets its own school logins and data.
+- The port listens on loopback; put a TLS reverse proxy in front, since the login cookies need https.
+- Back up the `data` volume: it holds every user's school logins.
+
+## How it runs (galsever.com)
 
 - Home server `ghs`, Docker Compose project `school`, deployed by doco-cd (every commit on `main` goes live within about a minute).
-- `school.galsever.com` is a personal-infra app (`apps/school-hub`): relay in k3s behind the tailnet gateway, forwarding to `ghs:8788`. Users log in through Pocket ID (OIDC); `.env` next to `compose.yaml` sets `PUBLIC_URL`, `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` (empty for a public client) and `SCHOOL_BIND`. The old name teams.galsever.com still reaches it: pages redirect, API and MCP calls are answered.
+- `school.galsever.com` is a personal-infra app (`apps/school-hub`): relay in k3s behind the tailnet gateway, forwarding to `ghs:8788`. Users log in through Pocket ID (OIDC); `.env` next to `compose.yaml` sets `PUBLIC_URL`, `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` (empty for a public client), `SCHOOL_BIND` and `CANONICAL_HOST=school.galsever.com`. The old name teams.galsever.com still reaches it: pages redirect, API and MCP calls are answered.
 
 ## Develop
 
