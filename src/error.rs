@@ -24,6 +24,9 @@ pub enum Error {
 
     #[error("internal error")]
     Internal(#[from] std::io::Error),
+
+    #[error("internal error")]
+    Db(#[from] rusqlite::Error),
 }
 
 impl Error {
@@ -76,6 +79,10 @@ impl IntoResponse for Error {
             }
             Self::Internal(e) => {
                 tracing::error!("internal: {e}");
+                (StatusCode::INTERNAL_SERVER_ERROR, "internal")
+            }
+            Self::Db(e) => {
+                tracing::error!("database: {e}");
                 (StatusCode::INTERNAL_SERVER_ERROR, "internal")
             }
         };

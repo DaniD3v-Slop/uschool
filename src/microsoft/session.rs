@@ -1,5 +1,5 @@
 //! Microsoft sign-in (AI-written): device code flow with the Teams public client, one refresh token for everything.
-//! The refresh token (DATA_DIR/tokens.json) is exchanged per resource: spaces (api.spaces.skype.com) for the chat
+//! The refresh token (the user's `microsoft` login row) is exchanged per resource: spaces (api.spaces.skype.com) for the chat
 //! service's skype token, graph for Graph and the Assignments backend.
 
 use std::{
@@ -11,15 +11,14 @@ use std::{
 };
 
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::Value;
 use url::Url;
 
 use super::{Microsoft, join};
-use crate::{
-    error::{Error, Result},
-    store,
-};
+use crate::error::{Error, Result};
 
+/// The `logins.service` of the Microsoft account.
+pub const SERVICE: &str = "microsoft";
 const CLIENT_ID: &str = "1fec8e78-bce4-4aaf-ab1b-5451cc387264";
 pub const SPACES: &str = "https://api.spaces.skype.com/.default";
 pub const GRAPH: &str = "https://graph.microsoft.com/.default";
@@ -28,6 +27,11 @@ pub struct Skype {
     token: String,
     chat_service: Url,
     expires: Instant,
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct Stored {
+    pub refresh_token: String,
 }
 
 /// A running device login, for the UI.
@@ -78,8 +82,7 @@ impl Microsoft {
 
     fn save(&self, refresh: &str) -> Result<()> {
         *self.refresh.lock().expect("lock") = Some(refresh.to_owned());
-        store::write(&self.token_file, json!({"refresh_token": refresh}).to_string().as_bytes())?;
-        Ok(())
+        self.db.set_login(self.user, SERVICE, &Stored { refresh_token: refresh.to_owned() })
     }
 
     /// Forgets the account and everything cached for it.
@@ -93,10 +96,7 @@ impl Microsoft {
     pub fn logout(&self) -> Result<()> {
         *self.refresh.lock().expect("lock") = None;
         self.forget();
-        match std::fs::remove_file(&self.token_file) {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
-            _ => Ok(()),
-        }
+        self.db.delete_login(self.user, SERVICE)
     }
 
     pub async fn start_device_login(self: &Arc<Self>) -> Result<Device> {

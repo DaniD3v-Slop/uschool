@@ -2,10 +2,8 @@
 
 mod common;
 
-use std::os::unix::fs::PermissionsExt;
-
 use axum::{body::Body, http::Request};
-use common::{Server, body, body_json, json, server_with};
+use common::{Server, body, body_json, json, local_user, server_with};
 use serde_json::{Value, json};
 use url::Url;
 use wiremock::{
@@ -16,18 +14,22 @@ use wiremock::{
 /// A server whose Microsoft endpoints all point at `mock`, signed in when `refresh` is given.
 async fn connected(mock: &MockServer, refresh: Option<&str>) -> Server {
     let base = mock.uri();
-    server_with(&[], |c| {
+    let s = server_with(&[], |c| {
         let url = |p: &str| Url::parse(&format!("{base}{p}")).unwrap();
         c.upstreams.ms_login = url("/login/");
         c.upstreams.teams_authz = url("/authz");
         c.upstreams.graph = url("/graph/");
         c.upstreams.assignments = url("/edu/");
-        if let Some(refresh) = refresh {
-            let data = c.data_dir.clone();
-            std::fs::create_dir_all(&data).unwrap();
-            std::fs::write(data.join("tokens.json"), json!({"refresh_token": refresh}).to_string()).unwrap();
-        }
-    })
+    });
+    if let Some(refresh) = refresh {
+        s.app.db.set_login(local_user(&s), "microsoft", &json!({"refresh_token": refresh})).unwrap();
+    }
+    s
+}
+
+/// The stored Microsoft login of the local user.
+fn stored(s: &Server) -> Option<Value> {
+    s.app.db.login(local_user(s), "microsoft").unwrap()
 }
 
 async fn tokens(mock: &MockServer) {
@@ -122,12 +124,10 @@ async fn device_login_saves_a_private_refresh_token() {
         tokio::time::sleep(std::time::Duration::from_millis(10)).await;
     }
     assert_eq!(state, "done");
-    let file = s.dir.path().join("data/tokens.json");
-    assert_eq!(std::fs::read_to_string(&file).unwrap(), r#"{"refresh_token":"rt"}"#);
-    assert_eq!(std::fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
+    assert_eq!(stored(&s), Some(json!({"refresh_token": "rt"})));
 
     assert_eq!(s.send(json("POST", "/api/ms/logout", json!({}))).await.status(), 204);
-    assert!(!file.exists());
+    assert_eq!(stored(&s), None);
 }
 
 #[tokio::test]
@@ -142,7 +142,7 @@ async fn a_revoked_refresh_token_signs_out() {
 
     let res = s.get("/api/teams").await;
     assert_eq!(res.status(), 409);
-    assert!(!s.dir.path().join("data/tokens.json").exists());
+    assert_eq!(stored(&s), None);
     assert_eq!(body_json(s.get("/api/ms/status").await).await["connected"], false);
 }
 
@@ -489,7 +489,8 @@ async fn mcp_needs_its_token_and_lists_chats() {
     tokens(&mock).await;
     teams_mocks(&mock).await;
     let s = connected(&mock, Some("rt")).await;
-    let token = std::fs::read_to_string(s.dir.path().join("data/mcp-token")).unwrap();
+    let token =
+        body_json(s.send(json("POST", "/api/mcp/token", json!({}))).await).await["token"].as_str().unwrap().to_owned();
     let rpc = |auth: &str, body: Value| {
         Request::post("/api/mcp")
             .header("host", "school.example")

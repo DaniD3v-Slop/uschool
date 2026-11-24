@@ -56,7 +56,6 @@ const enc = encodeURIComponent
 
 export const api = {
   me: () => request<{ authenticated: boolean }>('/api/auth/me'),
-  login: (password: string) => post('/api/auth/login', { password }),
   msStatus: () => request<MsStatus>('/api/ms/status'),
   msDevice: () => post<DeviceLogin>('/api/ms/device'),
   msDeviceState: () => request<DeviceLogin>('/api/ms/device'),

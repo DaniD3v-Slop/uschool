@@ -12,7 +12,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::{Microsoft, check};
-use crate::error::{Error, Result};
+use crate::{
+    error::{Error, Result},
+    prefs::Prefs,
+};
 
 /// Drive and item ids as Graph hands them out.
 pub static DRIVE_ID: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[A-Za-z0-9!_\-]{1,200}$").expect("static regex"));
@@ -119,25 +122,26 @@ impl Team {
     }
 }
 
-impl Microsoft {
-    fn shown(&self, id: &str, name: &str, channels: Option<Vec<Team>>) -> Team {
-        Team {
-            id: id.to_owned(),
-            name: self.prefs.name(id, name),
-            original: name.to_owned(),
-            hidden: self.prefs.hidden(id),
-            channels,
-        }
+fn shown(prefs: &Prefs, id: &str, name: &str, channels: Option<Vec<Team>>) -> Team {
+    Team {
+        id: id.to_owned(),
+        name: prefs.name(id, name),
+        original: name.to_owned(),
+        hidden: prefs.hidden(id),
+        channels,
     }
+}
 
+impl Microsoft {
     /// Teams with channels, sorted by shown name. Microsoft's list is cached 10 minutes; prefs apply at once.
     pub async fn teams(&self) -> Result<Vec<Team>> {
         let raw = self.teams_raw().await?;
+        let prefs = Prefs::load(&self.db, self.user)?;
         let mut out: Vec<Team> = raw
             .iter()
             .map(|t| {
-                let channels = t.channels.iter().map(|(id, name)| self.shown(id, name, None)).collect();
-                self.shown(&t.id, &t.name, Some(channels))
+                let channels = t.channels.iter().map(|(id, name)| shown(&prefs, id, name, None)).collect();
+                shown(&prefs, &t.id, &t.name, Some(channels))
             })
             .collect();
         out.sort_by_cached_key(|t| t.name.to_lowercase());

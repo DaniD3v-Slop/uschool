@@ -9,7 +9,7 @@ use axum::{
 };
 use clap::Parser;
 use http_body_util::BodyExt;
-use school::config::Config;
+use school::{config::Config, db::UserId};
 use tempfile::TempDir;
 use tower::ServiceExt;
 
@@ -19,7 +19,7 @@ pub struct Server {
     pub dir: TempDir,
 }
 
-/// A server with the given extra settings, e.g. `["--app-auth", "password", "--app-password", "pw"]`.
+/// A server with the given extra settings, e.g. `["--canonical-host", "school.example"]`; `APP_AUTH=none` unless set.
 pub fn server(args: &[&str]) -> Server {
     server_with(args, |_| {})
 }
@@ -64,4 +64,24 @@ pub async fn body(res: Response<Body>) -> Vec<u8> {
 
 pub async fn body_json(res: Response<Body>) -> serde_json::Value {
     serde_json::from_slice(&body(res).await).unwrap()
+}
+
+/// The one user of `APP_AUTH=none`.
+pub fn local_user(s: &Server) -> UserId {
+    s.app.db.with(|c| c.query_row("SELECT id FROM users WHERE issuer = 'local'", [], |r| r.get(0))).unwrap()
+}
+
+pub fn header<'a>(res: &'a Response<Body>, name: &str) -> &'a str {
+    res.headers().get(name).map_or("", |v| v.to_str().unwrap())
+}
+
+/// The `Set-Cookie` header that sets `name`, with its attributes.
+pub fn set_cookie(res: &Response<Body>, name: &str) -> String {
+    let prefix = format!("{name}=");
+    res.headers()
+        .get_all("set-cookie")
+        .iter()
+        .map(|v| v.to_str().unwrap().to_owned())
+        .find(|v| v.starts_with(&prefix))
+        .unwrap_or_else(|| panic!("no {name} cookie"))
 }

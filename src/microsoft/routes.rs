@@ -3,8 +3,8 @@
 use axum::{
     Json, Router,
     body::Body,
-    extract::{Path, State},
-    http::{HeaderMap, HeaderValue, StatusCode, header},
+    extract::{FromRequestParts, Path},
+    http::{HeaderMap, HeaderValue, StatusCode, header, request::Parts},
     response::{IntoResponse, Response},
     routing::{delete, get, post},
 };
@@ -12,9 +12,12 @@ use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::{chats, teams::DRIVE_ID};
+use std::sync::Arc;
+
+use super::{Microsoft, chats, teams::DRIVE_ID};
 use crate::{
     App,
+    db::UserId,
     error::{Error, Result},
     extract::{Json as Payload, Query},
 };
@@ -22,23 +25,32 @@ use crate::{
 /// The largest file the own work takes through the server.
 const MAX_UPLOAD: u64 = 250 * 1024 * 1024;
 
+/// The signed-in user's Microsoft account.
+pub struct Ms(pub Arc<Microsoft>);
+
+impl FromRequestParts<App> for Ms {
+    type Rejection = Error;
+
+    async fn from_request_parts(parts: &mut Parts, app: &App) -> Result<Self> {
+        let user = UserId::from_request_parts(parts, app).await?;
+        Ok(Self(app.ms.get(user)?))
+    }
+}
+
 pub fn routes() -> Router<App> {
     Router::new()
         .route("/api/ms/status", get(status))
         .route("/api/ms/device", get(device).post(start_device))
         .route("/api/ms/logout", post(logout))
-        .route("/api/chats", get(async |State(app): State<App>| Ok::<_, Error>(Json(app.ms.chats().await?))))
+        .route("/api/chats", get(async |Ms(ms): Ms| Ok::<_, Error>(Json(ms.chats().await?))))
         .route("/api/chats/{conv}/messages", get(messages).post(send))
         .route("/api/chats/{conv}/read", post(mark_read))
         .route("/api/media", get(media))
-        .route("/api/teams", get(async |State(app): State<App>| Ok::<_, Error>(Json(app.ms.teams().await?))))
+        .route("/api/teams", get(async |Ms(ms): Ms| Ok::<_, Error>(Json(ms.teams().await?))))
         .route("/api/teams/{team}/channels/{channel}/files", get(channel_files))
         .route("/api/drives/{drive}/items/{item}/children", get(folder))
         .route("/api/drives/{drive}/items/{item}/view", get(view))
-        .route(
-            "/api/assignments",
-            get(async |State(app): State<App>| Ok::<_, Error>(Json(app.ms.assignments().await?))),
-        )
+        .route("/api/assignments", get(async |Ms(ms): Ms| Ok::<_, Error>(Json(ms.assignments().await?))))
         .route("/api/assignments/{class}/{id}", get(assignment))
         .route("/api/assignments/{class}/{id}/files", post(upload))
         .route("/api/assignments/{class}/{id}/files/{resource}", delete(remove_file))
@@ -58,23 +70,23 @@ pub fn disposition(inline: bool, name: &str) -> HeaderValue {
     HeaderValue::try_from(value).expect("percent-encoded header value")
 }
 
-async fn status(State(app): State<App>) -> Result<Json<Value>> {
-    if !app.ms.connected() {
-        return Ok(Json(json!({"connected": false, "device": app.ms.device()})));
+async fn status(Ms(ms): Ms) -> Result<Json<Value>> {
+    if !ms.connected() {
+        return Ok(Json(json!({"connected": false, "device": ms.device()})));
     }
-    Ok(Json(json!({"connected": true, "me": app.ms.me().await?})))
+    Ok(Json(json!({"connected": true, "me": ms.me().await?})))
 }
 
-async fn device(State(app): State<App>) -> Json<Value> {
-    Json(app.ms.device().map_or_else(|| json!({"state": "none"}), |d| json!(d)))
+async fn device(Ms(ms): Ms) -> Json<Value> {
+    Json(ms.device().map_or_else(|| json!({"state": "none"}), |d| json!(d)))
 }
 
-async fn start_device(State(app): State<App>) -> Result<Json<super::Device>> {
-    Ok(Json(app.ms.start_device_login().await?))
+async fn start_device(Ms(ms): Ms) -> Result<Json<super::Device>> {
+    Ok(Json(ms.start_device_login().await?))
 }
 
-async fn logout(State(app): State<App>) -> Result<StatusCode> {
-    app.ms.logout()?;
+async fn logout(Ms(ms): Ms) -> Result<StatusCode> {
+    ms.logout()?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -83,12 +95,8 @@ struct Cursor {
     cursor: Option<String>,
 }
 
-async fn messages(
-    State(app): State<App>,
-    Path(conv): Path<String>,
-    Query(q): Query<Cursor>,
-) -> Result<Json<chats::Page>> {
-    Ok(Json(app.ms.messages(&conv, q.cursor.as_deref()).await?))
+async fn messages(Ms(ms): Ms, Path(conv): Path<String>, Query(q): Query<Cursor>) -> Result<Json<chats::Page>> {
+    Ok(Json(ms.messages(&conv, q.cursor.as_deref()).await?))
 }
 
 #[derive(Deserialize)]
@@ -97,16 +105,12 @@ struct Text {
     text: String,
 }
 
-async fn send(
-    State(app): State<App>,
-    Path(conv): Path<String>,
-    Payload(p): Payload<Text>,
-) -> Result<Json<chats::Sent>> {
+async fn send(Ms(ms): Ms, Path(conv): Path<String>, Payload(p): Payload<Text>) -> Result<Json<chats::Sent>> {
     let text = p.text.trim();
     if text.is_empty() || text.chars().count() > 28000 {
         return Err(Error::bad("bad_text", "Empty or too long"));
     }
-    Ok(Json(app.ms.send(&conv, text).await?))
+    Ok(Json(ms.send(&conv, text).await?))
 }
 
 #[derive(Deserialize)]
@@ -116,12 +120,12 @@ struct Read {
     message_id: Value,
 }
 
-async fn mark_read(State(app): State<App>, Path(conv): Path<String>, Payload(p): Payload<Read>) -> Result<StatusCode> {
+async fn mark_read(Ms(ms): Ms, Path(conv): Path<String>, Payload(p): Payload<Read>) -> Result<StatusCode> {
     let id = super::show(&p.message_id);
     if id.is_empty() || !id.bytes().all(|b| b.is_ascii_digit()) {
         return Err(Error::bad("bad_id", "messageId"));
     }
-    app.ms.mark_read(&conv, &id).await?;
+    ms.mark_read(&conv, &id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -130,11 +134,11 @@ struct UrlQuery {
     url: String,
 }
 
-async fn media(State(app): State<App>, Query(q): Query<UrlQuery>) -> Result<Response> {
+async fn media(Ms(ms): Ms, Query(q): Query<UrlQuery>) -> Result<Response> {
     if !chats::media_allowed(&q.url) {
         return Err(Error::bad("bad_url", "Not a Teams media URL"));
     }
-    let (res, ctype) = app.ms.media(&q.url).await?;
+    let (res, ctype) = ms.media(&q.url).await?;
     let headers = [
         (header::CONTENT_TYPE, ctype),
         (header::CACHE_CONTROL, "private, max-age=86400".to_owned()),
@@ -144,18 +148,15 @@ async fn media(State(app): State<App>, Query(q): Query<UrlQuery>) -> Result<Resp
 }
 
 async fn channel_files(
-    State(app): State<App>,
+    Ms(ms): Ms,
     Path((team, channel)): Path<(String, String)>,
 ) -> Result<Json<super::teams::ChannelFolder>> {
-    Ok(Json(app.ms.channel_folder(&team, &channel).await?))
+    Ok(Json(ms.channel_folder(&team, &channel).await?))
 }
 
-async fn folder(
-    State(app): State<App>,
-    Path((drive, item)): Path<(String, String)>,
-) -> Result<Json<super::teams::Folder>> {
+async fn folder(Ms(ms): Ms, Path((drive, item)): Path<(String, String)>) -> Result<Json<super::teams::Folder>> {
     ids(&[&drive, &item])?;
-    Ok(Json(app.ms.folder(&drive, &item).await?))
+    Ok(Json(ms.folder(&drive, &item).await?))
 }
 
 #[derive(Deserialize)]
@@ -164,13 +165,9 @@ struct Download {
     download: bool,
 }
 
-async fn view(
-    State(app): State<App>,
-    Path((drive, item)): Path<(String, String)>,
-    Query(q): Query<Download>,
-) -> Result<Response> {
+async fn view(Ms(ms): Ms, Path((drive, item)): Path<(String, String)>, Query(q): Query<Download>) -> Result<Response> {
     ids(&[&drive, &item])?;
-    let d = app.ms.download(&drive, &item).await?;
+    let d = ms.download(&drive, &item).await?;
     let mut headers = HeaderMap::new();
     headers.insert(
         header::CONTENT_TYPE,
@@ -185,11 +182,8 @@ async fn view(
     Ok((headers, Body::from_stream(d.body.bytes_stream())).into_response())
 }
 
-async fn assignment(
-    State(app): State<App>,
-    Path((class, id)): Path<(String, String)>,
-) -> Result<Json<super::assignments::Detail>> {
-    Ok(Json(app.ms.assignment(&class, &id).await?))
+async fn assignment(Ms(ms): Ms, Path((class, id)): Path<(String, String)>) -> Result<Json<super::assignments::Detail>> {
+    Ok(Json(ms.assignment(&class, &id).await?))
 }
 
 #[derive(Deserialize)]
@@ -198,7 +192,7 @@ struct Name {
 }
 
 async fn upload(
-    State(app): State<App>,
+    Ms(ms): Ms,
     Path((class, id)): Path<(String, String)>,
     Query(q): Query<Name>,
     headers: HeaderMap,
@@ -209,30 +203,27 @@ async fn upload(
     if name.is_empty() || !(1..=MAX_UPLOAD).contains(&size) {
         return Err(Error::bad("bad_file", "Empty, too big or no name"));
     }
-    Ok(Json(app.ms.upload(&class, &id, &name, size, body.into_data_stream()).await?))
+    Ok(Json(ms.upload(&class, &id, &name, size, body.into_data_stream()).await?))
 }
 
-async fn remove_file(
-    State(app): State<App>,
-    Path((class, id, resource)): Path<(String, String, String)>,
-) -> Result<StatusCode> {
-    app.ms.remove_file(&class, &id, &resource).await?;
+async fn remove_file(Ms(ms): Ms, Path((class, id, resource)): Path<(String, String, String)>) -> Result<StatusCode> {
+    ms.remove_file(&class, &id, &resource).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn turn_in(State(app): State<App>, Path((class, id)): Path<(String, String)>) -> Result<StatusCode> {
-    app.ms.turn_in(&class, &id, false).await?;
+async fn turn_in(Ms(ms): Ms, Path((class, id)): Path<(String, String)>) -> Result<StatusCode> {
+    ms.turn_in(&class, &id, false).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn undo_turn_in(State(app): State<App>, Path((class, id)): Path<(String, String)>) -> Result<StatusCode> {
-    app.ms.turn_in(&class, &id, true).await?;
+async fn undo_turn_in(Ms(ms): Ms, Path((class, id)): Path<(String, String)>) -> Result<StatusCode> {
+    ms.turn_in(&class, &id, true).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
 /// Assignment files are Graph drive item URLs; the browser goes to their SharePoint page.
-async fn open_file(State(app): State<App>, Query(q): Query<UrlQuery>) -> Result<Response> {
-    let (drive, item) = app.ms.drive_item(&q.url).ok_or_else(|| Error::bad("bad_url", "Not a drive item"))?;
-    let target = app.ms.web_url(&drive, &item).await?;
+async fn open_file(Ms(ms): Ms, Query(q): Query<UrlQuery>) -> Result<Response> {
+    let (drive, item) = ms.drive_item(&q.url).ok_or_else(|| Error::bad("bad_url", "Not a drive item"))?;
+    let target = ms.web_url(&drive, &item).await?;
     Ok((StatusCode::FOUND, [(header::LOCATION, target.to_string())]).into_response())
 }

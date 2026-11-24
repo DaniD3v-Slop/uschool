@@ -1,14 +1,16 @@
-//! MCP server (AI-written): streamable HTTP at /api/mcp, stateless with JSON answers, behind its own bearer token
-//! (DATA_DIR/mcp-token) instead of the app login. Tools live next to the code they call (`microsoft::tools`).
+//! MCP server (AI-written): streamable HTTP at /api/mcp, stateless with JSON answers, behind a per-user bearer token
+//! instead of the app login. Tools live next to the code they call (`microsoft::tools`) and act for the token's user.
+//! Provisional until the MCP design is agreed with the user.
 
 use std::sync::Arc;
 
 use axum::{
     Json, Router,
     extract::{Request, State},
-    http::{HeaderMap, StatusCode, header},
+    http::{HeaderMap, StatusCode, header, request::Parts},
     middleware::{self, Next},
     response::{IntoResponse, Response},
+    routing::post,
 };
 use rmcp::{
     ServerHandler,
@@ -18,10 +20,16 @@ use rmcp::{
         StreamableHttpServerConfig, StreamableHttpService, session::local::LocalSessionManager,
     },
 };
+use rusqlite::OptionalExtension;
 use serde_json::json;
-use subtle::ConstantTimeEq;
 
-use crate::{App, error::Error};
+use crate::{
+    App,
+    db::UserId,
+    error::{Error, Result},
+    microsoft::Microsoft,
+    store,
+};
 
 pub type ToolResult = Result<String, String>;
 
@@ -37,6 +45,14 @@ pub fn fail(e: Error) -> String {
 pub struct Mcp {
     pub(crate) app: App,
     router: Arc<ToolRouter<Mcp>>,
+}
+
+impl Mcp {
+    /// The Microsoft account of the token's user.
+    pub(crate) fn ms(&self, parts: &Parts) -> Result<Arc<Microsoft>, String> {
+        let user = parts.extensions.get::<UserId>().copied().ok_or("unauthorized")?;
+        self.app.ms.get(user).map_err(fail)
+    }
 }
 
 #[tool_handler(
@@ -68,11 +84,40 @@ pub fn routes(app: &App) -> Router<App> {
     Router::new().route_service("/api/mcp", service).route_layer(middleware::from_fn_with_state(app.clone(), bearer))
 }
 
-async fn bearer(State(app): State<App>, headers: HeaderMap, req: Request, next: Next) -> Response {
-    let expected = format!("Bearer {}", app.mcp_token);
-    let given = headers.get(header::AUTHORIZATION).map(|v| v.as_bytes()).unwrap_or_default();
-    if !bool::from(given.ct_eq(expected.as_bytes())) {
-        return (StatusCode::UNAUTHORIZED, Json(json!({"error": "unauthorized"}))).into_response();
+/// Finds the token's user by the token's hash and hands it to the tools as a request extension.
+async fn bearer(State(app): State<App>, headers: HeaderMap, mut req: Request, next: Next) -> Response {
+    let token = headers.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()?.strip_prefix("Bearer "));
+    let user = token.map_or(Ok(None), |t| {
+        app.db.with(|c| {
+            c.query_row("SELECT user_id FROM mcp_tokens WHERE token_hash = ?1", [store::hash(t)], |r| {
+                r.get::<_, UserId>(0)
+            })
+            .optional()
+        })
+    });
+    match user {
+        Ok(Some(user)) => {
+            req.extensions_mut().insert(user);
+            next.run(req).await
+        }
+        Ok(None) => (StatusCode::UNAUTHORIZED, Json(json!({"error": "unauthorized"}))).into_response(),
+        Err(e) => e.into_response(),
     }
-    next.run(req).await
+}
+
+/// `POST /api/mcp/token` (app login): a new token for the user; the old one stops working.
+pub fn token_routes() -> Router<App> {
+    Router::new().route("/api/mcp/token", post(new_token))
+}
+
+async fn new_token(State(app): State<App>, user: UserId) -> Result<Json<serde_json::Value>> {
+    let token = store::token(36);
+    app.db.with(|c| {
+        c.execute(
+            "INSERT INTO mcp_tokens (token_hash, user_id) VALUES (?1, ?2)
+             ON CONFLICT (user_id) DO UPDATE SET token_hash = excluded.token_hash",
+            (store::hash(&token), user),
+        )
+    })?;
+    Ok(Json(json!({"token": token})))
 }

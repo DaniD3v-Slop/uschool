@@ -3,8 +3,13 @@
 
 use std::{fmt::Write, sync::LazyLock};
 
+use axum::http::request::Parts;
 use regex::Regex;
-use rmcp::{handler::server::wrapper::Parameters, schemars::JsonSchema, tool, tool_router};
+use rmcp::{
+    handler::server::{common::Extension, wrapper::Parameters},
+    schemars::JsonSchema,
+    tool, tool_router,
+};
 use serde::Deserialize;
 
 use super::teams::DRIVE_ID;
@@ -103,9 +108,10 @@ impl Mcp {
         description = "List chats, meeting chats and active channels with their last message, newest first. Use the id with read_messages.",
         annotations(read_only_hint = true)
     )]
-    async fn list_chats(&self, Parameters(p): Parameters<ListChats>) -> ToolResult {
+    async fn list_chats(&self, Extension(parts): Extension<Parts>, Parameters(p): Parameters<ListChats>) -> ToolResult {
+        let ms = self.ms(&parts)?;
         let mut out = String::new();
-        for c in self.app.ms.chats().await.map_err(fail)? {
+        for c in ms.chats().await.map_err(fail)? {
             let kind_matches = match p.kind {
                 None => true,
                 Some(Kind::Chat) => c.kind == "chat",
@@ -132,12 +138,17 @@ impl Mcp {
         description = "Read the latest messages of a chat or channel (oldest first), including cards, attached files and assignment links.",
         annotations(read_only_hint = true)
     )]
-    async fn read_messages(&self, Parameters(p): Parameters<ReadMessages>) -> ToolResult {
+    async fn read_messages(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(p): Parameters<ReadMessages>,
+    ) -> ToolResult {
+        let ms = self.ms(&parts)?;
         let limit = p.limit.unwrap_or(40).clamp(1, 200) as usize;
         let mut msgs = vec![];
         let mut cursor = None;
         while msgs.len() < limit {
-            let page = self.app.ms.messages(&p.chat_id, cursor.as_deref()).await.map_err(fail)?;
+            let page = ms.messages(&p.chat_id, cursor.as_deref()).await.map_err(fail)?;
             let empty = page.messages.is_empty();
             msgs.splice(0..0, page.messages);
             cursor = page.cursor;
@@ -184,12 +195,17 @@ impl Mcp {
         description = "Send a plain text message to a chat or channel as the user (real school account: only when the user asked for this exact message).",
         annotations(read_only_hint = false, destructive_hint = false, open_world_hint = true)
     )]
-    async fn send_message(&self, Parameters(p): Parameters<SendMessage>) -> ToolResult {
+    async fn send_message(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(p): Parameters<SendMessage>,
+    ) -> ToolResult {
+        let ms = self.ms(&parts)?;
         let text = p.text.trim();
         if text.is_empty() {
             return Err("Bad arguments: empty text".to_owned());
         }
-        self.app.ms.send(&p.chat_id, text).await.map_err(fail)?;
+        ms.send(&p.chat_id, text).await.map_err(fail)?;
         Ok("Sent.".to_owned())
     }
 
@@ -197,9 +213,10 @@ impl Mcp {
         description = "List the user's class teams with their channels (ids for read_messages and list_files).",
         annotations(read_only_hint = true)
     )]
-    async fn list_teams(&self) -> ToolResult {
+    async fn list_teams(&self, Extension(parts): Extension<Parts>) -> ToolResult {
+        let ms = self.ms(&parts)?;
         let mut out = String::new();
-        for t in self.app.ms.teams().await.map_err(fail)? {
+        for t in ms.teams().await.map_err(fail)? {
             let hidden = |h| if h { " (hidden)" } else { "" };
             let _ = writeln!(out, "- {}{} team_id={}", t.name, hidden(t.hidden), t.id);
             for c in t.channels() {
@@ -213,14 +230,15 @@ impl Mcp {
         description = "List a channel's files (team_id + channel_id) or a subfolder (drive_id + folder_id).",
         annotations(read_only_hint = true)
     )]
-    async fn list_files(&self, Parameters(p): Parameters<ListFiles>) -> ToolResult {
+    async fn list_files(&self, Extension(parts): Extension<Parts>, Parameters(p): Parameters<ListFiles>) -> ToolResult {
+        let ms = self.ms(&parts)?;
         let (items, drive, head) = if !p.drive_id.is_empty() && !p.folder_id.is_empty() {
             if !DRIVE_ID.is_match(&p.drive_id) || !DRIVE_ID.is_match(&p.folder_id) {
                 return Err("Bad arguments: bad id".to_owned());
             }
-            (self.app.ms.folder(&p.drive_id, &p.folder_id).await.map_err(fail)?.items, p.drive_id, String::new())
+            (ms.folder(&p.drive_id, &p.folder_id).await.map_err(fail)?.items, p.drive_id, String::new())
         } else if !p.team_id.is_empty() && !p.channel_id.is_empty() {
-            let d = self.app.ms.channel_folder(&p.team_id, &p.channel_id).await.map_err(fail)?;
+            let d = ms.channel_folder(&p.team_id, &p.channel_id).await.map_err(fail)?;
             let head = format!("Folder {} (drive_id={} folder_id={})\n", d.name, d.drive, d.id);
             (d.items, d.drive, head)
         } else {
@@ -244,14 +262,19 @@ impl Mcp {
         description = "List assignments by due date; by default only open ones (not turned in, not closed, due within the last 60 days or later).",
         annotations(read_only_hint = true)
     )]
-    async fn list_assignments(&self, Parameters(p): Parameters<ListAssignments>) -> ToolResult {
+    async fn list_assignments(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(p): Parameters<ListAssignments>,
+    ) -> ToolResult {
+        let ms = self.ms(&parts)?;
         let format = |t: jiff::Timestamp| t.strftime("%Y-%m-%dT%H:%M:%SZ").to_string();
         let now = jiff::Timestamp::now();
         let stale = format(now - jiff::SignedDuration::from_hours(60 * 24));
         let now = format(now);
 
         let mut out = vec![];
-        for a in self.app.ms.assignments().await.map_err(fail)? {
+        for a in ms.assignments().await.map_err(fail)? {
             let closed = a.closes.as_deref().is_some_and(|c| !c.is_empty() && c < now.as_str());
             let due = a.due.as_deref().filter(|d| !d.is_empty());
             // Open, like the app: not done, not closed, not abandoned more than 60 days ago.
@@ -280,8 +303,13 @@ impl Mcp {
         description = "Assignment details: instructions, material files (readable with read_file), own submission with resource ids of My work, feedback and points.",
         annotations(read_only_hint = true)
     )]
-    async fn get_assignment(&self, Parameters(p): Parameters<AssignmentRef>) -> ToolResult {
-        let a = self.app.ms.assignment(&p.class_id, &p.assignment_id).await.map_err(fail)?;
+    async fn get_assignment(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(p): Parameters<AssignmentRef>,
+    ) -> ToolResult {
+        let ms = self.ms(&parts)?;
+        let a = ms.assignment(&p.class_id, &p.assignment_id).await.map_err(fail)?;
         let show = |v: &Option<String>| v.clone().unwrap_or_else(|| "None".to_owned());
         let points = |v: &serde_json::Value| if v.is_null() { "None".to_owned() } else { super::show(v) };
         let x = &a.assignment;
@@ -344,8 +372,13 @@ impl Mcp {
         description = "Teams assignment: remove a file from My work (resource_id from get_assignment). Only when the user asked for it.",
         annotations(read_only_hint = false, destructive_hint = true, open_world_hint = true)
     )]
-    async fn remove_assignment_file(&self, Parameters(p): Parameters<AssignmentFile>) -> ToolResult {
-        self.app.ms.remove_file(&p.class_id, &p.assignment_id, &p.resource_id).await.map_err(fail)?;
+    async fn remove_assignment_file(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(p): Parameters<AssignmentFile>,
+    ) -> ToolResult {
+        let ms = self.ms(&parts)?;
+        ms.remove_file(&p.class_id, &p.assignment_id, &p.resource_id).await.map_err(fail)?;
         Ok("Removed.".to_owned())
     }
 
@@ -353,8 +386,13 @@ impl Mcp {
         description = "Teams assignment: turn in My work for real (the teacher sees it). Only when the user clearly said to turn it in.",
         annotations(read_only_hint = false, destructive_hint = true, open_world_hint = true)
     )]
-    async fn turn_in(&self, Parameters(p): Parameters<AssignmentRef>) -> ToolResult {
-        self.app.ms.turn_in(&p.class_id, &p.assignment_id, false).await.map_err(fail)?;
+    async fn turn_in(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(p): Parameters<AssignmentRef>,
+    ) -> ToolResult {
+        let ms = self.ms(&parts)?;
+        ms.turn_in(&p.class_id, &p.assignment_id, false).await.map_err(fail)?;
         Ok("Turned in.".to_owned())
     }
 
@@ -362,8 +400,13 @@ impl Mcp {
         description = "Teams assignment: undo the turn in (back to editing). Only when the user asked for it.",
         annotations(read_only_hint = false, destructive_hint = true, open_world_hint = true)
     )]
-    async fn undo_turn_in(&self, Parameters(p): Parameters<AssignmentRef>) -> ToolResult {
-        self.app.ms.turn_in(&p.class_id, &p.assignment_id, true).await.map_err(fail)?;
+    async fn undo_turn_in(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(p): Parameters<AssignmentRef>,
+    ) -> ToolResult {
+        let ms = self.ms(&parts)?;
+        ms.turn_in(&p.class_id, &p.assignment_id, true).await.map_err(fail)?;
         Ok("Turn in undone.".to_owned())
     }
 }

@@ -522,7 +522,7 @@ impl Microsoft {
 
     /// Own names for channel conversations; a hidden channel (or one of a hidden team) is muted: never unread.
     async fn channel_prefs(&self, chats: &mut [Chat]) -> Result<()> {
-        if !self.prefs.any_set() || !chats.iter().any(|c| c.kind == "channel") {
+        if !crate::prefs::Prefs::load(&self.db, self.user)?.any_set() || !chats.iter().any(|c| c.kind == "channel") {
             return Ok(());
         }
         let teams = match self.teams().await {

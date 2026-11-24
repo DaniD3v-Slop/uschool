@@ -5,7 +5,7 @@ All JSON unless noted. Errors: `{"error": code, "detail": text}`.
 | Status | Code | Meaning |
 |---|---|---|
 | 400 | `bad_id`, `bad_url`, `bad_text`, `bad_mail`, `bad_file`, `upstream` | bad input; `upstream` = Microsoft refused the request as malformed (detail is Microsoft's message) |
-| 401 | `login_required` | app password mode only |
+| 401 | `login_required` | no app session: open `/api/auth/login` |
 | 404 | `upstream`, `not_found` | Microsoft does not know the id |
 | 409 | `ms_not_connected` | sign in at `/connect` |
 | 502 | `upstream` | any other Microsoft error |
@@ -18,8 +18,9 @@ The website does not retry 400, 401, 404 and 409. Types: `web/src/lib/types.ts`.
 |---|---|---|
 | GET | `/healthz` | `{ok: true}` |
 | GET | `/api/auth/me` | `{authenticated}` (always true with `APP_AUTH=none`) |
-| POST | `/api/auth/login`, `/api/auth/logout` | app password mode only |
-| GET | `/api/app/handoff?state=` | Android login: hands the Pocket ID gate cookie to the app's own URL scheme |
+| GET | `/api/auth/login?redirect=` | 303 to the OIDC provider; after the login back to `redirect` (a path on this site, else `/`) |
+| GET | `/api/auth/callback` | the provider's redirect target: opens the session (`tm_session`, 90 days) |
+| POST | `/api/auth/logout` | ends this session |
 | GET | `/api/ms/status` | `{connected: true, me}` or `{connected: false, device}` |
 | POST | `/api/ms/device` | starts device login: `{state, userCode, url, expiresAt}` |
 | GET | `/api/ms/device` | device login state: `pending`, `done`, `failed`, `expired` |
@@ -151,7 +152,7 @@ Errors: 409 `books_not_connected`, 404 / 400 / 502 `books`.
 
 ## MCP
 
-`POST /api/mcp`: MCP over streamable HTTP (stateless JSON-RPC), bearer token from `DATA_DIR/mcp-token`. Not behind the Pocket ID gate (personal-infra `apps/school-hub/mcp-route.yaml`), tailnet only.
+`POST /api/mcp`: MCP over streamable HTTP (stateless JSON-RPC), bearer token of one user from `POST /api/mcp/token` (app login; a new token replaces the old one). Tools act for that user. Not behind the Pocket ID gate (personal-infra `apps/school-hub/mcp-route.yaml`), tailnet only.
 
 | Area | Tools |
 |---|---|

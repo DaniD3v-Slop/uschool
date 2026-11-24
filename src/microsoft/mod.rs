@@ -10,7 +10,6 @@ pub mod tools;
 
 use std::{
     collections::HashMap,
-    path::PathBuf,
     sync::{Arc, Mutex},
     time::Instant,
 };
@@ -22,17 +21,45 @@ use url::Url;
 
 use crate::{
     config::Upstreams,
+    db::{Db, UserId},
     error::{Error, Result},
-    prefs::Prefs,
 };
 
 pub use session::Device;
 
+/// Every user's Microsoft account. An account object lives as long as the process: two objects for one user would
+/// race on the rotating refresh token.
+pub struct Accounts {
+    http: reqwest::Client,
+    up: Upstreams,
+    db: Arc<Db>,
+    map: Mutex<HashMap<UserId, Arc<Microsoft>>>,
+}
+
+impl Accounts {
+    pub fn new(http: reqwest::Client, up: Upstreams, db: Arc<Db>) -> Self {
+        Self { http, up, db, map: Mutex::default() }
+    }
+
+    pub fn get(&self, user: UserId) -> Result<Arc<Microsoft>> {
+        let mut map = self.map.lock().expect("lock");
+        if let Some(account) = map.get(&user) {
+            return Ok(account.clone());
+        }
+
+        let refresh = self.db.login::<session::Stored>(user, session::SERVICE)?.map(|s| s.refresh_token);
+        let account = Arc::new(Microsoft::new(self.http.clone(), self.up.clone(), self.db.clone(), user, refresh));
+        map.insert(user, account.clone());
+        Ok(account)
+    }
+}
+
+/// One user's Microsoft account.
 pub struct Microsoft {
     http: reqwest::Client,
     up: Upstreams,
-    prefs: Arc<Prefs>,
-    token_file: PathBuf,
+    db: Arc<Db>,
+    user: UserId,
     refresh: Mutex<Option<String>>,
     /// Access tokens per scope with their expiry.
     access: Mutex<HashMap<&'static str, (String, Instant)>>,
@@ -88,14 +115,12 @@ async fn check(res: Response) -> Result<Response> {
 }
 
 impl Microsoft {
-    pub fn new(http: reqwest::Client, up: Upstreams, prefs: Arc<Prefs>, data_dir: &std::path::Path) -> Self {
-        let token_file = data_dir.join("tokens.json");
-        let refresh = crate::store::read_json::<Value>(&token_file)["refresh_token"].as_str().map(str::to_owned);
+    fn new(http: reqwest::Client, up: Upstreams, db: Arc<Db>, user: UserId, refresh: Option<String>) -> Self {
         Self {
             http,
             up,
-            prefs,
-            token_file,
+            db,
+            user,
             refresh: Mutex::new(refresh),
             access: Mutex::default(),
             refreshing: tokio::sync::Mutex::default(),

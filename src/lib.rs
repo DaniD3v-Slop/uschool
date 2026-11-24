@@ -2,6 +2,7 @@
 
 pub mod auth;
 pub mod config;
+pub mod db;
 pub mod error;
 pub mod extract;
 pub mod mcp;
@@ -24,7 +25,8 @@ use serde_json::json;
 use tower_http::{compression::CompressionLayer, trace::TraceLayer};
 
 use crate::{
-    config::{AppAuth, Config},
+    config::Config,
+    db::{Db, UserId},
     error::{Error, Result},
     extract::Json as Body,
 };
@@ -35,10 +37,9 @@ pub struct App(Arc<Inner>);
 
 pub struct Inner {
     pub config: Config,
+    pub db: Arc<Db>,
     pub auth: auth::Auth,
-    pub prefs: Arc<prefs::Prefs>,
-    pub ms: Arc<microsoft::Microsoft>,
-    pub mcp_token: String,
+    pub ms: microsoft::Accounts,
 }
 
 impl Deref for App {
@@ -50,29 +51,19 @@ impl Deref for App {
 }
 
 impl App {
-    pub fn new(config: Config) -> std::io::Result<Self> {
-        let data = &config.data_dir;
-        std::fs::create_dir_all(data)?;
-
-        let secret = store::secret(&data.join("session-secret"), || hex::encode(rand::random::<[u8; 32]>()))?;
-        let password = match (&config.app_password, config.app_auth) {
-            (Some(p), _) if !p.is_empty() => p.clone(),
-            (_, AppAuth::Password) => store::secret(&data.join("app-password"), || store::token(18))?,
-            (_, AppAuth::None) => String::new(),
-        };
+    pub fn new(config: Config) -> Result<Self, Box<dyn std::error::Error>> {
+        std::fs::create_dir_all(&config.data_dir)?;
+        let db = Arc::new(Db::open(&config.data_dir.join("school.db"))?);
 
         let http = reqwest::Client::builder()
             .connect_timeout(Duration::from_secs(10))
             .read_timeout(Duration::from_secs(60))
-            .build()
-            .map_err(std::io::Error::other)?;
-        let prefs = Arc::new(prefs::Prefs::load(data.join("prefs.json")));
+            .build()?;
 
         Ok(Self(Arc::new(Inner {
-            auth: auth::Auth::new(config.app_auth, secret, password, config.secure_cookies),
-            ms: Arc::new(microsoft::Microsoft::new(http, config.upstreams.clone(), prefs.clone(), data)),
-            mcp_token: store::secret(&data.join("mcp-token"), || store::token(36))?,
-            prefs,
+            auth: auth::Auth::new(&config, &db)?,
+            ms: microsoft::Accounts::new(http, config.upstreams.clone(), db.clone()),
+            db,
             config,
         })))
     }
@@ -82,6 +73,7 @@ pub fn router(app: App) -> Router {
     let guarded = Router::new()
         .route("/api/prefs/{item}", put(set_pref))
         .merge(microsoft::routes::routes())
+        .merge(mcp::token_routes())
         .route_layer(middleware::from_fn_with_state(app.clone(), auth::require));
 
     Router::new()
@@ -102,12 +94,13 @@ pub fn router(app: App) -> Router {
 
 async fn set_pref(
     State(app): State<App>,
+    user: UserId,
     axum::extract::Path(item): axum::extract::Path<String>,
     Body(change): Body<prefs::Change>,
 ) -> Result<impl IntoResponse> {
     if !prefs::ID.is_match(&item) {
         return Err(Error::bad_id());
     }
-    app.prefs.update(&item, change)?;
+    prefs::update(&app.db, user, &item, change)?;
     Ok(StatusCode::NO_CONTENT)
 }

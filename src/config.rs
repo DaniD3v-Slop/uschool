@@ -1,4 +1,4 @@
-//! Settings from the environment (AI-written). Secrets are generated into DATA_DIR on first start.
+//! Settings from the environment (AI-written). Everything the server stores lives in DATA_DIR/school.db.
 
 use std::{net::SocketAddr, path::PathBuf};
 
@@ -24,17 +24,24 @@ pub struct Config {
     #[arg(long, env = "CANONICAL_HOST")]
     pub canonical_host: Option<String>,
 
-    /// Origin for the signed links the MCP tools hand out; without it they use the request's Host.
+    /// The server's public origin: the OIDC redirect and the links the MCP tools hand out.
     #[arg(long, env = "PUBLIC_URL")]
     pub public_url: Option<Url>,
 
-    /// `none` when a gate in front does the login, `password` anywhere else.
-    #[arg(long, env = "APP_AUTH", value_enum, default_value = "password")]
+    /// `oidc`, or `none` for one implicit local user (development and tests only).
+    #[arg(long, env = "APP_AUTH", value_enum, default_value = "oidc")]
     pub app_auth: AppAuth,
 
-    /// Without it a password is generated into DATA_DIR/app-password.
-    #[arg(long, env = "APP_PASSWORD", hide_env_values = true)]
-    pub app_password: Option<String>,
+    /// Exactly as the IdP's discovery document spells it (a trailing slash counts).
+    #[arg(long, env = "OIDC_ISSUER")]
+    pub oidc_issuer: Option<String>,
+
+    #[arg(long, env = "OIDC_CLIENT_ID")]
+    pub oidc_client_id: Option<String>,
+
+    /// Absent for a public client (PKCE only).
+    #[arg(long, env = "OIDC_CLIENT_SECRET", hide_env_values = true)]
+    pub oidc_client_secret: Option<String>,
 
     #[arg(skip)]
     pub upstreams: Upstreams,
@@ -42,8 +49,8 @@ pub struct Config {
 
 #[derive(ValueEnum, Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AppAuth {
+    Oidc,
     None,
-    Password,
 }
 
 /// Base URLs of the services the server talks to; tests point them at mocks.
