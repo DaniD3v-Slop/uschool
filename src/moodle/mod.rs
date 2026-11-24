@@ -216,7 +216,8 @@ impl Moodle {
                 *state.cooldown.lock().expect("lock") = Some(Instant::now() + COOLDOWN);
                 return Err(fail("Wrong user or password"));
             }
-            Err(e) => return Err(fail(&truncate(e.to_string(), 300))),
+            Err(e @ moodle::Error::Moodle { .. }) => return Err(fail(&truncate(e.to_string(), 300))),
+            Err(e) => return Err(fail(&truncate(format!("Couldn't check the login at Moodle ({e})"), 300))),
         };
         self.db.set_login(user, SERVICE, &new)?;
         self.set_token_row(user, &key, Some(&token), None)?;

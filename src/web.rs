@@ -78,6 +78,13 @@ pub fn website(app: &App) -> Router<App> {
         .nest_service("/assets", cache("public, max-age=31536000, immutable").layer(assets))
         .fallback(move |req: Request| page(pages.clone(), req))
         .layer(SetResponseHeaderLayer::if_not_present(header::CACHE_CONTROL, HeaderValue::from_static("no-cache")))
+        // No other site may frame the hub, and nothing it serves is sniffed into another type.
+        .layer(SetResponseHeaderLayer::overriding(
+            header::CONTENT_SECURITY_POLICY,
+            HeaderValue::from_static("frame-ancestors 'none'"),
+        ))
+        .layer(SetResponseHeaderLayer::overriding(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff")))
+        .layer(SetResponseHeaderLayer::overriding(header::REFERRER_POLICY, HeaderValue::from_static("same-origin")))
 }
 
 async fn page(pages: ServeDir<ServeFile>, req: Request) -> Response {

@@ -3,7 +3,7 @@
 use axum::{
     Json, Router,
     body::Body,
-    extract::{Path, State},
+    extract::State,
     http::{HeaderMap, StatusCode, header},
     response::Response,
     routing::{get, post},
@@ -20,7 +20,7 @@ use crate::{
     App,
     db::UserId,
     error::Result,
-    extract::{Json as Payload, Query},
+    extract::{Json as Payload, Path, Query},
     file,
 };
 

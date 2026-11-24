@@ -229,3 +229,11 @@ async fn removing_a_book_drops_its_text() {
     let left: i64 = f.s.app.db.with(|c| c.query_row("SELECT count(*) FROM book_pages_fts", [], |r| r.get(0))).unwrap();
     assert_eq!(left, 0);
 }
+
+#[tokio::test]
+async fn a_bad_path_gets_the_json_error() {
+    let f = fake().await;
+    let res = f.s.get("/api/books/abc").await;
+    assert_eq!(res.status(), 400);
+    assert_eq!(body_json(res).await["error"], "bad_request");
+}

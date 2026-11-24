@@ -120,7 +120,7 @@ fn compressible(_: StatusCode, _: Version, headers: &HeaderMap, _: &Extensions) 
 async fn set_pref(
     State(app): State<App>,
     user: UserId,
-    axum::extract::Path(item): axum::extract::Path<String>,
+    extract::Path(item): extract::Path<String>,
     Body(change): Body<prefs::Change>,
 ) -> Result<impl IntoResponse> {
     if !prefs::ID.is_match(&item) {

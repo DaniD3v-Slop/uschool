@@ -2,7 +2,7 @@
 
 use axum::{
     Json,
-    extract::rejection::{JsonRejection, QueryRejection},
+    extract::rejection::{JsonRejection, PathRejection, QueryRejection},
     http::StatusCode,
     response::{IntoResponse, Response},
 };
@@ -57,6 +57,12 @@ impl From<reqwest::Error> for Error {
 
 impl From<JsonRejection> for Error {
     fn from(e: JsonRejection) -> Self {
+        Self::bad("bad_request", e.body_text())
+    }
+}
+
+impl From<PathRejection> for Error {
+    fn from(e: PathRejection) -> Self {
         Self::bad("bad_request", e.body_text())
     }
 }

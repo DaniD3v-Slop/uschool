@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use axum::{
     Json, Router,
-    extract::{Path, Request, State},
+    extract::{Request, State},
     http::{HeaderValue, header},
     response::{IntoResponse, Response},
     routing::{get, post},
@@ -19,7 +19,7 @@ use crate::{
     App,
     db::UserId,
     error::Result,
-    extract::{Json as Payload, Query},
+    extract::{Json as Payload, Path, Query},
 };
 
 /// Page SVGs come from digi4school: one opened directly must never run script on this origin.
@@ -104,7 +104,9 @@ async fn text(State(app): State<App>, user: UserId, Path((id, n)): Path<(i64, us
 
 async fn cover(State(app): State<App>, user: UserId, Path(id): Path<i64>, req: Request) -> Result<Response> {
     let mut res = serve(app.books.cover(user, id)?, req).await;
-    res.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("private, max-age=86400"));
+    let headers = res.headers_mut();
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("private, max-age=86400"));
+    headers.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
     Ok(res)
 }
 

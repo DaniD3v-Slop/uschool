@@ -2,7 +2,7 @@
 
 use axum::{
     Json, Router,
-    extract::{Path, State},
+    extract::State,
     http::header,
     response::IntoResponse,
     routing::{delete, get, post, put},
@@ -15,7 +15,7 @@ use crate::{
     App,
     db::UserId,
     error::{Error, Result, truncate},
-    extract::{Json as Payload, Query},
+    extract::{Json as Payload, Path, Query},
 };
 
 pub fn routes() -> Router<App> {

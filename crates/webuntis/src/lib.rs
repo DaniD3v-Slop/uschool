@@ -27,7 +27,18 @@ pub enum Error {
 }
 
 fn failed(what: &'static str, e: reqwest::Error) -> Error {
-    Error::Failed(format!("{what}: {}", e.without_url()))
+    Error::Failed(format!("{what}: {}", reason(&e.without_url())))
+}
+
+/// What went wrong on the way, in words a user can act on; reqwest's own text is "error sending request".
+fn reason(e: &reqwest::Error) -> String {
+    if e.is_timeout() {
+        "no answer in time".into()
+    } else if e.is_connect() {
+        "can't connect".into()
+    } else {
+        e.to_string()
+    }
 }
 
 /// A WebUntis date as the API spells it: 20261006.
@@ -118,8 +129,9 @@ impl<'a> Session<'a> {
             status => return Err(Error::Failed(format!("{method}: HTTP {status}"))),
         }
 
-        let mut body: Value =
-            res.json().await.map_err(|_| Error::Failed(format!("{method}: no JSON answer (session expired?)")))?;
+        // Inside a session, an HTML page instead of JSON means WebUntis ended it.
+        let hint = if method == "authenticate" { "" } else { " (session expired?)" };
+        let mut body: Value = res.json().await.map_err(|_| Error::Failed(format!("{method}: no JSON answer{hint}")))?;
         let error = &body["error"];
         if error.is_object() {
             if error["code"] == -8504 {

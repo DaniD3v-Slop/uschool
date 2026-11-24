@@ -250,6 +250,12 @@ impl Untis {
         if !new.server.is_empty() && new.school.is_empty() {
             new.school = self.find_school(&new.server).await.unwrap_or_default();
         }
+        if !new.server.is_empty() && new.school.is_empty() {
+            return Err(fail(&format!(
+                "No school found on {}: enter its WebUntis login name (school= in the login URL)",
+                new.server
+            )));
+        }
         if [&new.server, &new.school, &new.user, &new.password].iter().any(|f| f.is_empty()) {
             return Err(fail("Fill in all fields"));
         }
@@ -280,7 +286,9 @@ impl Untis {
                         "School not found on this server: use its WebUntis login name (school= in the login URL)",
                     ));
                 }
-                Err(e) => return Err(fail(&format!("WebUntis not reachable: {e}"))),
+                Err(e) => {
+                    return Err(fail(&format!("Couldn't check the login at WebUntis, is the server right? ({e})")));
+                }
             }
         }
 

@@ -256,7 +256,7 @@ impl Books {
                 *state.cooldown.lock().expect("lock") = Some(Instant::now() + COOLDOWN);
                 return Err(fail("Wrong email or password"));
             }
-            Err(e) => return Err(fail(&truncate(e.to_string(), 300))),
+            Err(e) => return Err(fail(&truncate(format!("Couldn't check the login at digi4school ({e})"), 300))),
         }
         self.db.set_login(user, SERVICE, &Login { user: email.to_owned(), session: client.session() })?;
         *state.client.lock().expect("lock") = Some(client);

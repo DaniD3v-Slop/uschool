@@ -58,7 +58,18 @@ pub enum Error {
 
 impl Error {
     fn transport(what: &str, e: reqwest::Error) -> Self {
-        Self::Http(format!("{what}: {}", e.without_url()))
+        Self::Http(format!("{what}: {}", reason(&e.without_url())))
+    }
+}
+
+/// What went wrong on the way, in words a user can act on; reqwest's own text is "error sending request".
+fn reason(e: &reqwest::Error) -> String {
+    if e.is_timeout() {
+        "no answer in time".into()
+    } else if e.is_connect() {
+        "can't connect".into()
+    } else {
+        e.to_string()
     }
 }
 

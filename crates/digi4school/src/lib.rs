@@ -55,7 +55,18 @@ pub enum Error {
 
 impl Error {
     fn transport(e: reqwest::Error) -> Self {
-        Self::Http(format!("digi4school: {}", e.without_url()))
+        Self::Http(format!("digi4school: {}", reason(&e.without_url())))
+    }
+}
+
+/// What went wrong on the way, in words a user can act on; reqwest's own text is "error sending request".
+fn reason(e: &reqwest::Error) -> String {
+    if e.is_timeout() {
+        "no answer in time".into()
+    } else if e.is_connect() {
+        "can't connect".into()
+    } else {
+        e.to_string()
     }
 }
 
@@ -75,9 +86,10 @@ impl Default for Sites {
     }
 }
 
+/// HTTPS only; plain HTTP only to an IP address, which digi4school never redirects to (tests).
 fn trusted(domains: &[String], url: &Url) -> bool {
     let Some(host) = url.host_str() else { return false };
-    matches!(url.scheme(), "https" | "http")
+    (url.scheme() == "https" || url.scheme() == "http" && host.parse::<std::net::IpAddr>().is_ok())
         && domains.iter().any(|d| host == d || host.strip_suffix(d.as_str()).is_some_and(|s| s.ends_with('.')))
 }
 
@@ -108,7 +120,8 @@ impl Client {
             // A domain cookie reaches the subdomains as well; IP addresses (tests) can only hold host cookies.
             let domain =
                 if host.parse::<std::net::IpAddr>().is_err() { format!("; Domain={host}") } else { String::new() };
-            jar.add_cookie_str(&format!("{SESSION}={value}{domain}; Path=/"), &sites.base);
+            let secure = if sites.base.scheme() == "https" { "; Secure" } else { "" };
+            jar.add_cookie_str(&format!("{SESSION}={value}{domain}; Path=/{secure}"), &sites.base);
         }
         let domains = sites.domains.clone();
         let policy = redirect::Policy::custom(move |a| {
