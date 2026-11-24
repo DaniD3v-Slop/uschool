@@ -25,6 +25,7 @@ static MIGRATIONS: LazyLock<Migrations> = LazyLock::new(|| {
         M::up(include_str!("../migrations/0003_moodle.sql")),
         M::up(include_str!("../migrations/0004_books.sql")),
         M::up(include_str!("../migrations/0005_stateless_logins.sql")),
+        M::up(include_str!("../migrations/0006_item_prefs.sql")),
     ])
 });
 
@@ -93,5 +94,37 @@ impl Db {
     pub fn delete_login(&self, user: UserId, service: &str) -> Result<()> {
         self.with(|c| c.execute("DELETE FROM logins WHERE user_id = ?1 AND service = ?2", (user, service)))?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn item_prefs_keep_the_team_and_channel_prefs() {
+        let mut c = Connection::open_in_memory().unwrap();
+        MIGRATIONS.to_version(&mut c, 5).unwrap();
+        c.execute_batch(
+            "INSERT INTO users VALUES (1, 'i', 's', 0);
+             INSERT INTO team_prefs VALUES (1, '0f3c-team', 'Mathe', 0), (1, '19:c@thread.tacv2', NULL, 1);",
+        )
+        .unwrap();
+
+        MIGRATIONS.to_latest(&mut c).unwrap();
+        let rows: Vec<(String, String, Option<String>, bool)> = c
+            .prepare("SELECT kind, item, name, hidden FROM item_prefs ORDER BY item")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        assert_eq!(
+            rows,
+            [
+                ("team".into(), "0f3c-team".into(), Some("Mathe".into()), false),
+                ("channel".into(), "19:c@thread.tacv2".into(), None, true),
+            ]
+        );
     }
 }

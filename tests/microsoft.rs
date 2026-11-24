@@ -125,12 +125,23 @@ async fn chats_are_named_sorted_and_marked_unread() {
     assert_eq!(
         chats,
         json!([
-            {"id": "19:new@unq.gbl.spaces", "kind": "chat", "title": "Other Person", "unread": true,
+            {"id": "19:new@unq.gbl.spaces", "kind": "chat", "title": "Other Person", "original": "Other Person",
+             "hidden": false, "unread": true,
              "last": {"text": "yo", "from": "Other", "time": "2026-02-01T00:00:00Z", "mine": false}},
-            {"id": "19:old@thread.v2", "kind": "chat", "title": "Old", "unread": false,
-             "last": {"text": "hi & bye", "from": "Other", "time": "2026-01-01T00:00:00Z", "mine": false}},
+            {"id": "19:old@thread.v2", "kind": "chat", "title": "Old", "original": "Old", "hidden": false,
+             "unread": false, "last": {"text": "hi & bye", "from": "Other", "time": "2026-01-01T00:00:00Z", "mine": false}},
         ])
     );
+
+    // An own name and order; hiding mutes.
+    let rename = json!({"name": "Mine", "hidden": true});
+    assert_eq!(s.send(json("PUT", "/api/prefs/chat/19:new@unq.gbl.spaces", rename)).await.status(), 204);
+    let order = json!({"order": ["19:old@thread.v2"]});
+    assert_eq!(s.send(json("PUT", "/api/prefs/chat", order)).await.status(), 204);
+    let chats = body_json(s.get("/api/chats").await).await;
+    let shown: Vec<_> = chats.as_array().unwrap().iter().map(|c| (c["title"].clone(), c["unread"].clone())).collect();
+    assert_eq!(shown, [(json!("Old"), json!(false)), (json!("Mine"), json!(false))]);
+    assert_eq!((chats[1]["original"].clone(), chats[1]["hidden"].clone()), (json!("Other Person"), json!(true)));
     let batch = bodies(&mock.received_requests().await.unwrap(), "/graph/$batch");
     assert_eq!(batch[0]["requests"][0]["url"], "/users/other?$select=id,displayName");
 }
@@ -241,7 +252,7 @@ async fn teams_apply_own_names_and_hidden_flags() {
     let s = connected(&mock, Some("rt")).await;
 
     assert_eq!(
-        s.send(json("PUT", "/api/prefs/19:c1@thread.tacv2", json!({"name": "Allgemein", "hidden": true})))
+        s.send(json("PUT", "/api/prefs/channel/19:c1@thread.tacv2", json!({"name": "Allgemein", "hidden": true})))
             .await
             .status(),
         204

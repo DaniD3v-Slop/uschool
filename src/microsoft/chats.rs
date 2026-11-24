@@ -11,7 +11,10 @@ use serde_json::{Value, json};
 use url::Url;
 
 use super::{Microsoft, check, join, show, text};
-use crate::error::{Error, Result};
+use crate::{
+    error::{Error, Result},
+    prefs::{Kind, Prefs},
+};
 
 #[derive(Clone, Serialize)]
 pub struct Me {
@@ -24,7 +27,10 @@ pub struct Me {
 pub struct Chat {
     pub id: String,
     pub kind: &'static str,
+    /// The own name, else the chat service's title.
     pub title: String,
+    pub original: String,
+    pub hidden: bool,
     pub last: Option<Last>,
     pub unread: bool,
 }
@@ -461,6 +467,8 @@ impl Microsoft {
                 id: show(&c["id"]),
                 kind,
                 title: text(&tp["topic"]).or_else(|| text(&tp["spaceThreadTopic"])).unwrap_or_default().to_owned(),
+                original: String::new(),
+                hidden: false,
                 last: last.as_object().filter(|o| !o.is_empty()).map(|_| Last {
                     text: preview(last),
                     from: last["imdisplayname"].as_str().unwrap_or_default().to_owned(),
@@ -472,11 +480,13 @@ impl Microsoft {
         }
 
         self.title_from_members(&mut out, &my).await?;
-        self.channel_prefs(&mut out).await?;
+        let prefs = Prefs::load(&self.db, self.user)?;
+        self.apply_prefs(&prefs, &mut out).await?;
         out.sort_by(|a, b| {
             let time = |c: &Chat| c.last.as_ref().and_then(|l| l.time.clone()).unwrap_or_default();
             time(b).cmp(&time(a))
         });
+        prefs.sort(Kind::Chat, &mut out, |c| c.id.clone());
         Ok(out)
     }
 
@@ -520,9 +530,19 @@ impl Microsoft {
         Ok(())
     }
 
-    /// Own names for channel conversations; a hidden channel (or one of a hidden team) is muted: never unread.
-    async fn channel_prefs(&self, chats: &mut [Chat]) -> Result<()> {
-        if !crate::prefs::Prefs::load(&self.db, self.user)?.any_set() || !chats.iter().any(|c| c.kind == "channel") {
+    /// Own names and hidden flags. Channel conversations take their channel's or team's; a hidden chat or channel
+    /// (or one of a hidden team) is muted: never unread.
+    async fn apply_prefs(&self, prefs: &Prefs, chats: &mut [Chat]) -> Result<()> {
+        for chat in chats.iter_mut() {
+            chat.original = chat.title.clone();
+            if chat.kind != "channel" {
+                chat.title = prefs.name(Kind::Chat, &chat.id, &chat.title);
+                chat.hidden = prefs.hidden(Kind::Chat, &chat.id);
+                chat.unread &= !chat.hidden;
+            }
+        }
+        // The teams lookup costs Graph calls on a cold cache: only when channel names or flags can change.
+        if !(prefs.has(Kind::Team) || prefs.has(Kind::Channel)) || !chats.iter().any(|c| c.kind == "channel") {
             return Ok(());
         }
         let teams = match self.teams().await {
@@ -539,9 +559,8 @@ impl Microsoft {
             } else if chat.title == t.original {
                 chat.title = t.name.clone();
             }
-            if t.hidden || c.hidden {
-                chat.unread = false;
-            }
+            chat.hidden = t.hidden || c.hidden;
+            chat.unread &= !chat.hidden;
         }
         Ok(())
     }

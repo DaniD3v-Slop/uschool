@@ -1,16 +1,14 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link, Outlet, useNavigate, useRouterState } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
-import { ChevronRight, Eye, EyeOff, Hash, Pencil, Search, Users } from 'lucide-react'
-import { toast } from 'sonner'
+import { ChevronRight, Hash, Search, Users } from 'lucide-react'
 import { Avatar } from '@/components/Avatar'
 import { ErrorView } from '@/components/ErrorView'
+import { HiddenGroup, move, NameInput, RowMenu, setPref } from '@/components/ItemMenu'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
-import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from '@/components/ui/context-menu'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
-import { api, errorText } from '@/lib/api'
-import { q, queryClient } from '@/lib/query'
+import { q } from '@/lib/query'
 import type { Channel, Team } from '@/lib/types'
 import { cn, mainChannel } from '@/lib/utils'
 
@@ -42,78 +40,10 @@ export function NoChannel() {
 /** Search finds a team or channel by its own name and by Microsoft's. */
 const match = (x: Channel, t: string) => x.name.toLowerCase().includes(t) || x.original.toLowerCase().includes(t)
 
-/** Own name and hidden flag live on the server, so they are the same on every device. */
-async function setPref(id: string, p: { name?: string | null; hidden?: boolean }) {
-  try {
-    await api.setPref(id, p)
-    await queryClient.invalidateQueries({ queryKey: ['teams'] })
-    for (const key of ['chats', 'assignments', 'assignment']) void queryClient.invalidateQueries({ queryKey: [key] })
-  } catch (e) {
-    toast.error(errorText(e))
-  }
-}
-
-/** Right click (long press on touch) on a team or channel row: Rename, Hide or Show. */
-function RowMenu({ hidden, onRename, onHide, children }: { hidden: boolean; onRename: () => void; onHide: () => void; children: React.ReactNode }) {
-  return (
-    <ContextMenu>
-      <ContextMenuTrigger asChild>{children}</ContextMenuTrigger>
-      {/* the rename field takes the focus: do not hand it back to the row */}
-      <ContextMenuContent onCloseAutoFocus={(e) => e.preventDefault()}>
-        <ContextMenuItem onSelect={onRename}>
-          <Pencil /> Rename
-        </ContextMenuItem>
-        <ContextMenuItem onSelect={onHide}>
-          {hidden ? <Eye /> : <EyeOff />} {hidden ? 'Show' : 'Hide'}
-        </ContextMenuItem>
-      </ContextMenuContent>
-    </ContextMenu>
-  )
-}
-
-/** Inline rename: Enter or leaving saves, Escape cancels, empty puts Microsoft's name back. */
-function NameInput({ item, onDone }: { item: Channel; onDone: () => void }) {
-  const ref = useRef<HTMLInputElement>(null)
-  const [value, setValue] = useState(item.name)
-  const state = useRef<'opening' | 'open' | 'done'>('opening')
-  useEffect(() => {
-    // after the menu has closed
-    const t = setTimeout(() => {
-      ref.current?.focus()
-      ref.current?.select()
-      state.current = 'open'
-    }, 80)
-    return () => clearTimeout(t)
-  }, [])
-  const finish = (save: boolean) => {
-    if (state.current === 'done') return
-    state.current = 'done'
-    const name = value.trim()
-    if (save && name !== item.name) void setPref(item.id, { name: name && name !== item.original ? name : null })
-    onDone()
-  }
-  return (
-    <input
-      ref={ref}
-      value={value}
-      placeholder={item.original}
-      maxLength={80}
-      onChange={(e) => setValue(e.target.value)}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter') finish(true)
-        if (e.key === 'Escape') finish(false)
-      }}
-      onBlur={() => state.current === 'open' && finish(true)}
-      className="min-w-0 flex-1 rounded-md border border-ring bg-transparent px-1.5 py-0.5 text-sm text-foreground outline-none"
-    />
-  )
-}
-
 function TeamList({ active, className }: { active: string | null; className?: string }) {
   const teams = useQuery(q.teams())
   const chats = useQuery(q.chats())
   const [open, setOpen] = useState<Set<string>>(new Set())
-  const [hiddenOpen, setHiddenOpen] = useState(false)
   const [editing, setEditing] = useState<string | null>(null)
   const [term, setTerm] = useState('')
   const navigate = useNavigate()
@@ -148,6 +78,15 @@ function TeamList({ active, className }: { active: string | null; className?: st
     return { shown, hidden }
   }, [teams.data, term])
 
+  const moveTeam = (id: string, by: -1 | 1) =>
+    move(
+      'team',
+      (teams.data ?? []).map((t) => t.id),
+      shown.map((t) => t.id),
+      id,
+      by,
+    )
+
   const channelRow = 'ml-6 flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm transition-colors hover:bg-white/5'
 
   return (
@@ -167,7 +106,9 @@ function TeamList({ active, className }: { active: string | null; className?: st
               <Skeleton className="h-3.5 flex-1" />
             </div>
           ))}
-        {shown.map((t) => {
+        {shown.map((t, ti) => {
+          const all = teams.data?.find((x) => x.id === t.id)?.channels.map((c) => c.id) ?? []
+          const shownIds = t.channels.map((c) => c.id)
           const isOpen = !!term.trim() || open.has(t.id)
           const hasUnread = t.channels.some((c) => unread.has(c.id))
           return (
@@ -189,10 +130,16 @@ function TeamList({ active, className }: { active: string | null; className?: st
               {editing === t.id ? (
                 <div className="flex items-center gap-3 px-2 py-2">
                   <Avatar name={t.name} className="size-8 rounded-lg text-xs" />
-                  <NameInput item={t} onDone={done} />
+                  <NameInput kind="team" item={t} onDone={done} />
                 </div>
               ) : (
-                <RowMenu hidden={false} onRename={() => setEditing(t.id)} onHide={() => void setPref(t.id, { hidden: true })}>
+                <RowMenu
+                  hidden={false}
+                  onRename={() => setEditing(t.id)}
+                  onHide={() => void setPref('team', t.id, { hidden: true })}
+                  onUp={ti > 0 ? () => moveTeam(t.id, -1) : undefined}
+                  onDown={ti < shown.length - 1 ? () => moveTeam(t.id, 1) : undefined}
+                >
                   <CollapsibleTrigger className="flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left transition-colors hover:bg-white/5">
                     <Avatar name={t.name} className="size-8 rounded-lg text-xs" />
                     <span className={cn('flex-1 truncate text-sm', hasUnread && !isOpen ? 'font-semibold' : 'font-medium')}>{t.name}</span>
@@ -202,14 +149,21 @@ function TeamList({ active, className }: { active: string | null; className?: st
                 </RowMenu>
               )}
               <CollapsibleContent>
-                {t.channels.map((c) =>
+                {t.channels.map((c, ci) =>
                   editing === c.id ? (
                     <div key={c.id} className="ml-6 flex items-center gap-2 px-3 py-1 text-muted-foreground">
                       <Hash className="size-4 shrink-0" />
-                      <NameInput item={c} onDone={done} />
+                      <NameInput kind="channel" item={c} onDone={done} />
                     </div>
                   ) : (
-                    <RowMenu key={c.id} hidden={false} onRename={() => setEditing(c.id)} onHide={() => void setPref(c.id, { hidden: true })}>
+                    <RowMenu
+                      key={c.id}
+                      hidden={false}
+                      onRename={() => setEditing(c.id)}
+                      onHide={() => void setPref('channel', c.id, { hidden: true })}
+                      onUp={ci > 0 ? () => move('channel', all, shownIds, c.id, -1) : undefined}
+                      onDown={ci < shownIds.length - 1 ? () => move('channel', all, shownIds, c.id, 1) : undefined}
+                    >
                       <Link
                         to="/teams/$id"
                         params={{ id: c.id }}
@@ -227,26 +181,17 @@ function TeamList({ active, className }: { active: string | null; className?: st
             </Collapsible>
           )
         })}
-        {hidden.length > 0 && (
-          <Collapsible open={hiddenOpen || !!term.trim()} onOpenChange={setHiddenOpen} className="mt-2">
-            <CollapsibleTrigger className="flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left text-muted-foreground transition-colors hover:bg-white/5">
-              <span className="flex size-8 shrink-0 items-center justify-center">
-                <EyeOff className="size-4" />
-              </span>
-              <span className="flex-1 text-sm font-medium">Hidden</span>
-              <span className="text-xs">{hidden.length}</span>
-              <ChevronRight className={cn('size-4 shrink-0 transition-transform', (hiddenOpen || !!term.trim()) && 'rotate-90')} />
-            </CollapsibleTrigger>
-            <CollapsibleContent>
+        <HiddenGroup count={hidden.length} forceOpen={!!term.trim()}>
               {hidden.map(({ team, channel }) => {
                 const item = channel ?? team
+                const kind = channel ? 'channel' : 'team'
                 const target = channel ?? mainChannel(team.channels)
                 const icon = channel ? <Hash className="size-4 shrink-0" /> : <Users className="size-4 shrink-0" />
                 if (editing === item.id)
                   return (
                     <div key={item.id} className="ml-6 flex items-center gap-2 px-3 py-1 text-muted-foreground">
                       {icon}
-                      <NameInput item={item} onDone={done} />
+                      <NameInput kind={kind} item={item} onDone={done} />
                     </div>
                   )
                 const label = (
@@ -260,7 +205,7 @@ function TeamList({ active, className }: { active: string | null; className?: st
                 )
                 const row = cn(channelRow, 'text-muted-foreground hover:text-foreground')
                 return (
-                  <RowMenu key={item.id} hidden onRename={() => setEditing(item.id)} onHide={() => void setPref(item.id, { hidden: false })}>
+                  <RowMenu key={item.id} hidden onRename={() => setEditing(item.id)} onHide={() => void setPref(kind, item.id, { hidden: false })}>
                     {target ? (
                       <Link to="/teams/$id" params={{ id: target.id }} className={row} activeProps={{ className: 'bg-white/10 !text-foreground' }}>
                         {label}
@@ -271,9 +216,7 @@ function TeamList({ active, className }: { active: string | null; className?: st
                   </RowMenu>
                 )
               })}
-            </CollapsibleContent>
-          </Collapsible>
-        )}
+        </HiddenGroup>
       </div>
     </aside>
   )

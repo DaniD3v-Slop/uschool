@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { ArrowLeft, BookOpen, ListTree, Minus, Plus, RotateCw, Search, X } from 'lucide-react'
 import { ErrorView } from '@/components/ErrorView'
+import { HiddenGroup, move, NameInput, RowMenu, setPref } from '@/components/ItemMenu'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -87,7 +88,35 @@ function ShelfList({ active, className }: { active: number | null; className?: s
     }
   }
   const searching = q.length >= 2
-  const titleHits = searching ? books.filter((b) => fold(b.title).includes(fold(q))) : books
+  const titleHits = searching ? books.filter((b) => fold(b.title).includes(fold(q)) || fold(b.original).includes(fold(q))) : books
+  const shown = titleHits.filter((b) => !b.hidden)
+  const hidden = titleHits.filter((b) => b.hidden)
+  const ids = books.map((b) => String(b.id))
+  const shownIds = shown.map((b) => String(b.id))
+  const [editing, setEditing] = useState<number | null>(null)
+
+  const row = (b: ShelfBook, i?: number) => {
+    const id = String(b.id)
+    if (editing === b.id)
+      return (
+        <div key={b.id} className="flex items-center gap-3 px-3 py-2">
+          <Cover book={b} className="h-12 w-9" />
+          <NameInput kind="book" item={{ id, name: b.title, original: b.original }} onDone={() => setEditing(null)} />
+        </div>
+      )
+    return (
+      <RowMenu
+        key={b.id}
+        hidden={b.hidden}
+        onRename={() => setEditing(b.id)}
+        onHide={() => void setPref('book', id, { hidden: !b.hidden })}
+        onUp={i ? () => move('book', ids, shownIds, id, -1) : undefined}
+        onDown={i != null && i < shown.length - 1 ? () => move('book', ids, shownIds, id, 1) : undefined}
+      >
+        <ShelfRow book={b} active={active === b.id} />
+      </RowMenu>
+    )
+  }
   const grouped = useMemo(() => {
     const out = new Map<number, BookHit[]>()
     for (const h of hits.data ?? []) out.set(h.book, [...(out.get(h.book) ?? []), h])
@@ -133,15 +162,16 @@ function ShelfList({ active, className }: { active: number | null; className?: s
         )}
         {shelf.isPending && Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="mx-2 mb-2 h-16 rounded-lg" />)}
 
-        {titleHits.map((b) => (
-          <ShelfRow key={b.id} book={b} active={active === b.id} />
-        ))}
+        {shown.map(row)}
+        <HiddenGroup count={hidden.length} forceOpen={searching}>
+          {hidden.map((b) => row(b))}
+        </HiddenGroup>
 
         {searching &&
           grouped.map(([id, list]) => (
             <div key={id}>
               <h2 className="truncate px-3 pt-3 pb-1 text-xs font-medium tracking-wide text-muted-foreground uppercase">
-                {list[0].title || books.find((b) => b.id === id)?.title}
+                {books.find((b) => b.id === id)?.title || list[0].title}
               </h2>
               {list.slice(0, 8).map((h) => (
                 <HitRow key={`${h.book}-${h.page}`} hit={h} q={q} />
@@ -185,10 +215,12 @@ function stateText(b: Pick<ShelfBook, 'state' | 'done' | 'pages' | 'error'>) {
   return null
 }
 
-function ShelfRow({ book, active }: { book: ShelfBook; active: boolean }) {
+/** Takes the context menu's props: they go to the link. */
+function ShelfRow({ book, active, ...props }: { book: ShelfBook; active: boolean } & React.ComponentProps<'a'>) {
   const st = stateText(book)
   return (
     <Link
+      {...props}
       to="/books/$bookId"
       params={{ bookId: String(book.id) }}
       className={cn('flex items-center gap-3 rounded-lg px-3 py-2 transition-colors hover:bg-white/5', active && 'bg-white/10')}
@@ -408,7 +440,7 @@ function Reader({ bookId }: { bookId: string }) {
   const book = useQuery(booksQ.book(id))
   const entry = shelf.data?.books.find((b) => b.id === id)
   const b = book.data
-  const title = b?.title || entry?.title || ''
+  const title = entry?.title || b?.title || ''
   const [current, setCurrent] = useState(1)
   const [panel, setPanel] = useState<'toc' | 'search' | null>(q ? 'search' : null)
   const [term, setTerm] = useState(q ?? '')

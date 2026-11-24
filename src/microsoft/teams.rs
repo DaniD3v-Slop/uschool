@@ -14,7 +14,7 @@ use serde_json::Value;
 use super::{Microsoft, check};
 use crate::{
     error::{Error, Result},
-    prefs::Prefs,
+    prefs::{Kind, Prefs},
 };
 
 /// Drive and item ids as Graph hands them out.
@@ -122,29 +122,33 @@ impl Team {
     }
 }
 
-fn shown(prefs: &Prefs, id: &str, name: &str, channels: Option<Vec<Team>>) -> Team {
+fn shown(prefs: &Prefs, kind: Kind, id: &str, name: &str, channels: Option<Vec<Team>>) -> Team {
     Team {
         id: id.to_owned(),
-        name: prefs.name(id, name),
+        name: prefs.name(kind, id, name),
         original: name.to_owned(),
-        hidden: prefs.hidden(id),
+        hidden: prefs.hidden(kind, id),
         channels,
     }
 }
 
 impl Microsoft {
-    /// Teams with channels, sorted by shown name. Microsoft's list is cached 10 minutes; prefs apply at once.
+    /// Teams with channels in the own order, else teams by shown name and channels in Microsoft's order. Microsoft's
+    /// list is cached 10 minutes; prefs apply at once.
     pub async fn teams(&self) -> Result<Vec<Team>> {
         let raw = self.teams_raw().await?;
         let prefs = Prefs::load(&self.db, self.user)?;
         let mut out: Vec<Team> = raw
             .iter()
             .map(|t| {
-                let channels = t.channels.iter().map(|(id, name)| shown(&prefs, id, name, None)).collect();
-                shown(&prefs, &t.id, &t.name, Some(channels))
+                let mut channels: Vec<Team> =
+                    t.channels.iter().map(|(id, name)| shown(&prefs, Kind::Channel, id, name, None)).collect();
+                prefs.sort(Kind::Channel, &mut channels, |c| c.id.clone());
+                shown(&prefs, Kind::Team, &t.id, &t.name, Some(channels))
             })
             .collect();
         out.sort_by_cached_key(|t| t.name.to_lowercase());
+        prefs.sort(Kind::Team, &mut out, |t| t.id.clone());
         Ok(out)
     }
 

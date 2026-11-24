@@ -4,8 +4,8 @@ mod common;
 
 use axum::{body::Body, http::Request};
 use common::{body, body_json, header, json, local_user, server};
-use school::prefs::Prefs;
-use serde_json::json;
+use school::prefs::{Kind, Prefs};
+use serde_json::{Value, json};
 
 #[tokio::test]
 async fn healthz() {
@@ -26,7 +26,7 @@ async fn the_database_is_private() {
 async fn cross_site_writes_are_refused() {
     let s = server(&[]);
     fn put(headers: &[(&'static str, &str)]) -> Request<Body> {
-        let mut req = json("PUT", "/api/prefs/0123456789", json!({"hidden": true}));
+        let mut req = json("PUT", "/api/prefs/team/0123456789", json!({"hidden": true}));
         for (k, v) in headers {
             req.headers_mut().insert(*k, v.parse().unwrap());
         }
@@ -47,33 +47,61 @@ async fn cross_site_writes_are_refused() {
 async fn prefs_rename_hide_and_reset() {
     let s = server(&[]);
     let id = "19:abc@thread.tacv2";
-    let put = |body| json("PUT", &format!("/api/prefs/{id}"), body);
+    let put = |body| json("PUT", &format!("/api/prefs/channel/{id}"), body);
     let prefs = || Prefs::load(&s.app.db, local_user(&s)).unwrap();
+    let rows =
+        || -> i64 { s.app.db.with(|c| c.query_row("SELECT count(*) FROM item_prefs", [], |r| r.get(0))).unwrap() };
 
     assert_eq!(s.send(put(json!({"name": "  Mathe  ", "hidden": true}))).await.status(), 204);
-    assert_eq!(prefs().name(id, "orig"), "Mathe");
-    assert!(prefs().hidden(id));
+    assert_eq!(prefs().name(Kind::Channel, id, "orig"), "Mathe");
+    assert!(prefs().hidden(Kind::Channel, id));
+    // The same id as another kind is another item.
+    assert_eq!(prefs().name(Kind::Chat, id, "orig"), "orig");
 
     assert_eq!(s.send(put(json!({"hidden": false}))).await.status(), 204);
-    assert_eq!(prefs().name(id, "orig"), "Mathe");
-    assert!(!prefs().hidden(id));
+    assert_eq!(prefs().name(Kind::Channel, id, "orig"), "Mathe");
+    assert!(!prefs().hidden(Kind::Channel, id));
 
     assert_eq!(s.send(put(json!({"name": null}))).await.status(), 204);
-    assert_eq!(prefs().name(id, "orig"), "orig");
-    assert!(!prefs().any_set());
+    assert_eq!(prefs().name(Kind::Channel, id, "orig"), "orig");
+    assert_eq!(rows(), 0);
 
-    let res = s.send(json("PUT", "/api/prefs/short", json!({}))).await;
+    let res = s.send(json("PUT", "/api/prefs/channel/a%20b", json!({}))).await;
     assert_eq!(body_json(res).await["error"], "bad_id");
+    let res = s.send(json("PUT", "/api/prefs/folder/x", json!({}))).await;
+    assert_eq!(body_json(res).await["error"], "bad_request");
+}
 
-    let rows: i64 = s.app.db.with(|c| c.query_row("SELECT count(*) FROM team_prefs", [], |r| r.get(0))).unwrap();
-    assert_eq!(rows, 0);
+#[tokio::test]
+async fn an_own_order_comes_first_and_the_rest_keeps_its_order() {
+    let s = server(&[]);
+    let order = |kind: &str, ids: Value| json("PUT", &format!("/api/prefs/{kind}"), json!({"order": ids}));
+    let sorted = |kind| {
+        let mut ids = vec!["1", "2", "3", "4"];
+        Prefs::load(&s.app.db, local_user(&s)).unwrap().sort(kind, &mut ids, |i| *i);
+        ids
+    };
+
+    assert_eq!(s.send(order("book", json!(["3", "1"]))).await.status(), 204);
+    assert_eq!(sorted(Kind::Book), ["3", "1", "2", "4"]);
+    assert_eq!(sorted(Kind::Course), ["1", "2", "3", "4"]);
+
+    // Channels are ordered per team: another team's order leaves these in place.
+    assert_eq!(s.send(order("channel", json!(["4", "2"]))).await.status(), 204);
+    assert_eq!(s.send(order("channel", json!(["9", "8"]))).await.status(), 204);
+    assert_eq!(sorted(Kind::Channel), ["4", "2", "1", "3"]);
+
+    let res = s.send(order("book", json!(["ok", "not ok"]))).await;
+    assert_eq!(body_json(res).await["error"], "bad_id");
 }
 
 #[tokio::test]
 async fn bad_json_is_a_bad_request() {
     let s = server(&[]);
-    let req =
-        Request::put("/api/prefs/0123456789").header("content-type", "application/json").body(Body::from("{")).unwrap();
+    let req = Request::put("/api/prefs/team/0123456789")
+        .header("content-type", "application/json")
+        .body(Body::from("{"))
+        .unwrap();
     let res = s.send(req).await;
     assert_eq!(res.status(), 400);
     assert_eq!(body_json(res).await["error"], "bad_request");

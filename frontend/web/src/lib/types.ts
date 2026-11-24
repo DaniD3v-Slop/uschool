@@ -14,7 +14,10 @@ export type ChatKind = 'chat' | 'meeting' | 'channel'
 export type Chat = {
   id: string
   kind: ChatKind
+  /** the own name when one is set */
   title: string
+  original: string
+  hidden: boolean
   last: { text: string; from: string; time: string; mine: boolean } | null
   unread: boolean
 }

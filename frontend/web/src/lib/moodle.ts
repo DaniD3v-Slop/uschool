@@ -16,7 +16,10 @@ export type MoodleDue = {
 }
 export type MoodleCourse = {
   id: number
+  /** the own name when one is set */
   name: string
+  original: string
+  hidden: boolean
   short: string
   progress: number | null
   lastAccess: string | null

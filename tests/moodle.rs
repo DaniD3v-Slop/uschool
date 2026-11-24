@@ -169,6 +169,15 @@ async fn home_lists_current_courses_and_due_work() {
         (due["cmid"].as_i64(), due["name"].as_str(), due["action"].as_str()),
         (Some(21), Some("HW"), Some("Add submission"))
     );
+
+    // An own name and order, also on the course's to-dos.
+    assert_eq!(s.send(json("PUT", "/api/prefs/course/3", json!({"name": "Mine"}))).await.status(), 204);
+    assert_eq!(s.send(json("PUT", "/api/prefs/course", json!({"order": ["3"]}))).await.status(), 204);
+    let home = body_json(s.get("/api/moodle").await).await;
+    let names: Vec<_> =
+        home["courses"].as_array().unwrap().iter().map(|c| (c["name"].clone(), c["original"].clone())).collect();
+    assert_eq!(names, [(json!("Mine"), json!("Math & more")), (json!("Physics"), json!("Physics"))]);
+    assert_eq!(home["due"][0]["course"], "Mine");
 }
 
 fn file(mock: &MockServer, name: &str) -> Value {

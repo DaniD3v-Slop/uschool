@@ -30,7 +30,7 @@ The website does not retry 400, 401, 404 and 409. Types: `frontend/web/src/lib/t
 
 | Method | Path | Returns |
 |---|---|---|
-| GET | `/api/chats` | `Chat[]` (chats, meeting chats, channels with activity), newest first. A channel carries the own display name; a hidden one is never `unread` |
+| GET | `/api/chats` | `Chat[]` (chats, meeting chats, channels with activity): own order first, the rest newest first. `title` is the own name, `original` the service's; a hidden chat, or a channel of a hidden team, is never `unread` |
 | GET | `/api/chats/{id}/messages?cursor=` | `{messages: Message[] oldest first, cursor}`; cursor = next older page. A finished meeting recording comes as a message with one file of `type: "recording"` (SharePoint link, title with length); interim recording chunks and transcript notices are left out |
 | POST | `/api/chats/{id}/messages` | `{text}` -> sends as HTML paragraphs |
 | POST | `/api/chats/{id}/read` | `{messageId}` -> sets the read horizon |
@@ -40,17 +40,28 @@ The website does not retry 400, 401, 404 and 409. Types: `frontend/web/src/lib/t
 
 | Method | Path | Returns |
 |---|---|---|
-| GET | `/api/teams` | `Team[]` with channels, sorted by name (Microsoft's list is cached 10 min, names and hidden flags apply at once). A channel id opens with the chat routes |
-| PUT | `/api/prefs/{id}` | own name and hidden flag of a team or channel, body `{name?, hidden?}`, 204 |
+| GET | `/api/teams` | `Team[]` with channels: own order first, the rest by name (Microsoft's list is cached 10 min, prefs apply at once). A channel id opens with the chat routes |
 | GET | `/api/teams/{teamId}/channels/{channelId}/files` | the channel's folder: `{drive, id, name, webUrl, items}` |
 | GET | `/api/drives/{drive}/items/{item}/children` | `{items}` of a subfolder, folders first |
 | GET | `/api/drives/{drive}/items/{item}/view?download=` | the file itself: PDF, images, text, video, audio inline; Office files converted to PDF; the rest as download |
 | GET | `/api/files/open?url=` | 302 to the SharePoint page of a Graph drive item (assignment material) |
 
-Team and channel: `{id, name, original, hidden}`.
-- `name` is the own display name when one is set, else Microsoft's. `original` is always Microsoft's (use it for logic such as finding the main channel `General` / `Allgemein`).
-- `PUT /api/prefs/{id}`: `id` is a team id or a channel id. `name` empty or null puts Microsoft's name back (max 80 characters). `hidden: true` folds it away in the website and mutes it. Only the keys you send change.
-- The own name also shows in `/api/chats` titles, `className` of assignments and the MCP tools. A hidden team hides and mutes all its channels.
+Team and channel: `{id, name, original, hidden}`. `original` is always Microsoft's name (use it for logic such as finding the main channel `General` / `Allgemein`).
+
+## Own names, hidden flags and order
+
+Teams, channels, chats, Moodle courses and books take an own name, a hidden flag and an own order. They live only in
+the hub; the school services never see them.
+
+| Method | Path | Returns |
+|---|---|---|
+| PUT | `/api/prefs/{kind}/{id}` | body `{name?, hidden?}`, 204. `name` empty or null puts the service's name back (max 80 characters); only the keys you send change |
+| PUT | `/api/prefs/{kind}` | body `{order: [id]}` (max 1000), 204. The given items come first in this order; items left out keep their place |
+
+- `kind`: `team`, `channel`, `chat`, `course` or `book`; anything else is `bad_request`. `id` is the item's id from its listing (a course or book id as a string); a bad one is `bad_id`.
+- Channels are ordered within their team: send one team's channels.
+- Listings carry the own name in `name` (`title` for chats and books), the service's in `original`, and `hidden`. Hidden items are still listed; the website folds them away. A hidden team, channel or chat is never `unread`; a hidden team hides and mutes all its channels.
+- The own name also shows in `className` of assignments, `course` of Moodle's open to-dos and the MCP tools (teams and channels).
 
 ## Assignments
 
@@ -114,7 +125,7 @@ Errors: 409 `moodle_not_connected` (no login, or Moodle rejects it), 400 / 404 /
 
 | Route | What |
 |---|---|
-| `GET /api/moodle` | `{due, courses}`: open to-dos of the timeline, due within 180 days or overdue for 30 (`cmid, name, course, courseId, type, due, overdue, url`) and the courses (`id, name, short, grade, progress, lastAccess`), last used first |
+| `GET /api/moodle` | `{due, courses}`: open to-dos of the timeline, due within 180 days or overdue for 30 (`cmid, name, course, courseId, type, due, overdue, url`) and the courses (`id, name, original, hidden, short, grade, progress, lastAccess`): own order first, the rest last used first |
 | `POST /api/moodle/refresh` | empties the cache, 204 |
 | `GET /api/moodle/courses/{id}` | `{id, name, total, grades, sections}`; a section has `modules[]` with `cmid, name, type, url, description (HTML), files[], link, done, restricted, dates[]`, assignments also `status` (none, draft, submitted, reopened) and `grade`. `total` = course total when graded, `grades` = graded items that are not an assignment row |
 | `GET /api/moodle/courses/{id}/grades` | every grade item, graded or not (the website uses `grades` of the course instead): `name, type, total, cmid, grade, range, percentage, weight, feedback, gradedAt` |
@@ -142,7 +153,7 @@ Errors: 409 `books_not_connected`, 404 / 400 / 502 `books`.
 
 | Route | What |
 |---|---|
-| `GET /api/books?refresh=` | `{configured, user, blocked, books[]}`: a book has `id, code, title, publisher, state (none, loading, text, partial, ready, error), pages, done, error, cover, text`. The shelf is cached 5 min; `refresh` reads it again |
+| `GET /api/books?refresh=` | `{configured, user, blocked, books[]}`: a book has `id, code, title, original, hidden, publisher, state (none, loading, text, partial, ready, error), pages, done, error, cover, text`. Own order first, then digi4school's. The shelf is cached 5 min; `refresh` reads it again |
 | `POST /api/books/{id}/open` | starts the download unless the book is there -> the book: `{id, title, publisher, pages[] {label, w, h}, toc[] {title, page}, state, done, error, text}` (`pages` empty until the text is in) |
 | `GET /api/books/{id}` | the same without starting anything; 404 when never opened |
 | `DELETE /api/books/{id}` | drops the downloaded files and text |

@@ -25,6 +25,7 @@ use crate::{
     config::Config,
     db::{Db, UserId},
     error::{Error, Result, truncate},
+    prefs::{Kind, Prefs},
 };
 
 const SERVICE: &str = "digi4school";
@@ -152,7 +153,10 @@ pub struct State {
 pub struct ShelfBook {
     id: i64,
     code: String,
+    /// The own name, else digi4school's title.
     title: String,
+    original: String,
+    hidden: bool,
     publisher: String,
     cover: bool,
     #[serde(flatten)]
@@ -384,6 +388,13 @@ impl Books {
             let (code, title, publisher) = (s.code.clone(), s.title.clone(), s.publisher.clone());
             books.push(self.shelf_book(user, id, code, title, publisher, Some(&s)));
         }
+        let prefs = Prefs::load(&self.db, user)?;
+        for b in &mut books {
+            let id = b.id.to_string();
+            b.hidden = prefs.hidden(Kind::Book, &id);
+            b.title = prefs.name(Kind::Book, &id, &b.original);
+        }
+        prefs.sort(Kind::Book, &mut books, |b| b.id.to_string());
         Ok(Shelf { status: self.status(user)?, books })
     }
 
@@ -401,7 +412,9 @@ impl Books {
             state: self.local_state(user, id, s),
             id,
             code,
+            original: title.clone(),
             title,
+            hidden: false,
             publisher,
         }
     }

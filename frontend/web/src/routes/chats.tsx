@@ -4,10 +4,12 @@ import { useQuery } from '@tanstack/react-query'
 import { MessageSquare, Search } from 'lucide-react'
 import { Avatar } from '@/components/Avatar'
 import { ErrorView } from '@/components/ErrorView'
+import { HiddenGroup, move, NameInput, RowMenu, setPref } from '@/components/ItemMenu'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { shortTime } from '@/lib/format'
 import { q } from '@/lib/query'
+import type { Chat } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
 const FILTERS = [
@@ -43,16 +45,40 @@ function ChatList({ className }: { className?: string }) {
   const chats = useQuery(q.chats())
   const [filter, setFilter] = useState<Filter>('all')
   const [term, setTerm] = useState('')
+  const [editing, setEditing] = useState<string | null>(null)
 
-  const shown = useMemo(() => {
+  // channels have their own tab
+  const all = useMemo(() => (chats.data ?? []).filter((c) => c.kind !== 'channel'), [chats.data])
+  const { shown, hidden } = useMemo(() => {
     const t = term.trim().toLowerCase()
-    return (chats.data ?? []).filter(
+    const found = all.filter(
       (c) =>
-        c.kind !== 'channel' &&
         (filter === 'all' || (filter === 'unread' ? c.unread : c.kind === filter)) &&
-        (!t || c.title.toLowerCase().includes(t)),
+        (!t || c.title.toLowerCase().includes(t) || c.original.toLowerCase().includes(t)),
     )
-  }, [chats.data, filter, term])
+    return { shown: found.filter((c) => !c.hidden), hidden: found.filter((c) => c.hidden) }
+  }, [all, filter, term])
+  const ids = all.map((c) => c.id)
+  const shownIds = shown.map((c) => c.id)
+
+  const row = (c: Chat, i?: number) =>
+    editing === c.id ? (
+      <div key={c.id} className="flex items-center gap-3 px-2 py-2">
+        <Avatar name={c.title} kind={c.kind} />
+        <NameInput kind="chat" item={{ id: c.id, name: c.title, original: c.original }} onDone={() => setEditing(null)} />
+      </div>
+    ) : (
+      <RowMenu
+        key={c.id}
+        hidden={c.hidden}
+        onRename={() => setEditing(c.id)}
+        onHide={() => void setPref('chat', c.id, { hidden: !c.hidden })}
+        onUp={i ? () => move('chat', ids, shownIds, c.id, -1) : undefined}
+        onDown={i != null && i < shown.length - 1 ? () => move('chat', ids, shownIds, c.id, 1) : undefined}
+      >
+        <ChatRow c={c} />
+      </RowMenu>
+    )
 
   return (
     <aside className={cn('flex min-h-0 flex-col', className)}>
@@ -88,31 +114,39 @@ function ChatList({ className }: { className?: string }) {
               </div>
             </div>
           ))}
-        {shown.map((c) => (
-          <Link
-            key={c.id}
-            to="/chats/$id"
-            params={{ id: c.id }}
-            className="flex items-center gap-3 rounded-lg px-2 py-2 transition-colors hover:bg-white/5"
-            activeProps={{ className: 'bg-white/10' }}
-          >
-            <Avatar name={c.title} kind={c.kind} />
-            <span className="min-w-0 flex-1">
-              <span className="flex items-baseline gap-2">
-                <span className={cn('flex-1 truncate text-sm', c.unread ? 'font-semibold' : 'font-medium')}>{c.title}</span>
-                <span className="shrink-0 text-xs text-muted-foreground">{shortTime(c.last?.time)}</span>
-              </span>
-              <span className="flex items-center gap-2">
-                <span className={cn('flex-1 truncate text-[13px]', c.unread ? 'text-foreground' : 'text-muted-foreground')}>
-                  {c.last && (c.last.mine ? 'You: ' : c.kind !== 'chat' || c.title.includes(',') ? `${c.last.from.split(' ')[0]}: ` : '')}
-                  {c.last?.text}
-                </span>
-                {c.unread && <span className="size-2 shrink-0 rounded-full bg-primary" />}
-              </span>
-            </span>
-          </Link>
-        ))}
+        {shown.map(row)}
+        <HiddenGroup count={hidden.length} forceOpen={!!term.trim()}>
+          {hidden.map((c) => row(c))}
+        </HiddenGroup>
       </div>
     </aside>
+  )
+}
+
+/** Takes the context menu's props: they go to the link. */
+function ChatRow({ c, ...props }: { c: Chat } & React.ComponentProps<'a'>) {
+  return (
+    <Link
+      {...props}
+      to="/chats/$id"
+      params={{ id: c.id }}
+      className="flex items-center gap-3 rounded-lg px-2 py-2 transition-colors hover:bg-white/5"
+      activeProps={{ className: 'bg-white/10' }}
+    >
+      <Avatar name={c.title} kind={c.kind} />
+      <span className="min-w-0 flex-1">
+        <span className="flex items-baseline gap-2">
+          <span className={cn('flex-1 truncate text-sm', c.unread ? 'font-semibold' : 'font-medium')}>{c.title}</span>
+          <span className="shrink-0 text-xs text-muted-foreground">{shortTime(c.last?.time)}</span>
+        </span>
+        <span className="flex items-center gap-2">
+          <span className={cn('flex-1 truncate text-[13px]', c.unread ? 'text-foreground' : 'text-muted-foreground')}>
+            {c.last && (c.last.mine ? 'You: ' : c.kind !== 'chat' || c.original.includes(',') ? `${c.last.from.split(' ')[0]}: ` : '')}
+            {c.last?.text}
+          </span>
+          {c.unread && <span className="size-2 shrink-0 rounded-full bg-primary" />}
+        </span>
+      </span>
+    </Link>
   )
 }

@@ -15,7 +15,10 @@ use openidconnect::{
     SubjectIdentifier,
     core::{CoreIdToken, CoreIdTokenClaims, CoreJwsSigningAlgorithm, CoreRsaPrivateSigningKey},
 };
-use school::{db::UserId, prefs::Prefs};
+use school::{
+    db::UserId,
+    prefs::{Kind, Prefs},
+};
 use serde_json::json;
 use url::Url;
 use wiremock::{
@@ -145,7 +148,7 @@ async fn login_opens_a_session_per_user() {
     let idp = idp().await;
     let s = app(&idp);
 
-    let res = s.send(json("PUT", "/api/prefs/0123456789", json!({"hidden": true}))).await;
+    let res = s.send(json("PUT", "/api/prefs/team/0123456789", json!({"hidden": true}))).await;
     assert_eq!(res.status(), 401);
     assert_eq!(body_json(res).await["error"], "login_required");
     assert!(!authenticated(&s, "__Host-tm_session=nope").await);
@@ -159,11 +162,11 @@ async fn login_opens_a_session_per_user() {
     let form = String::from_utf8(token_call.body).unwrap();
     assert!(form.contains("grant_type=authorization_code") && form.contains("code_verifier="), "{form}");
 
-    let mut put = json("PUT", "/api/prefs/0123456789", json!({"hidden": true}));
+    let mut put = json("PUT", "/api/prefs/team/0123456789", json!({"hidden": true}));
     put.headers_mut().insert("cookie", alice.parse().unwrap());
     assert_eq!(s.send(put).await.status(), 204);
-    assert!(Prefs::load(&s.app.db, user(&s, "alice")).unwrap().hidden("0123456789"));
-    assert!(!Prefs::load(&s.app.db, user(&s, "bob")).unwrap().any_set());
+    assert!(Prefs::load(&s.app.db, user(&s, "alice")).unwrap().hidden(Kind::Team, "0123456789"));
+    assert!(!Prefs::load(&s.app.db, user(&s, "bob")).unwrap().has(Kind::Team));
 
     let out = Request::post("/api/auth/logout").header("cookie", &alice).body(Body::empty()).unwrap();
     assert_eq!(s.send(out).await.status(), 204);

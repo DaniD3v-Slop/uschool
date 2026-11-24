@@ -10,6 +10,12 @@ export class ApiError extends Error {
   }
 }
 
+/** The lists that take an own name, a hidden flag and an own order. */
+export type PrefKind = 'team' | 'channel' | 'chat' | 'course' | 'book'
+
+const put = (path: string, body: unknown) =>
+  request<void>(path, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+
 type AuthHandler = (code: 'login_required' | 'ms_not_connected') => void
 let authHandler: AuthHandler = () => {}
 /** Installed at startup: redirects to /login or /connect. */
@@ -74,9 +80,10 @@ export const api = {
   mailPeople: (q: string) => request<MailAddress[]>(`/api/mail/people?q=${enc(q)}`),
   mailCompose: (m: { mode: MailMode; id?: string; to: string[]; cc: string[]; subject: string; html: string; files: MailFile[] }) =>
     post('/api/mail/compose', m),
-  /** Own name (null = Microsoft's again) and hidden flag of a team or channel. */
-  setPref: (id: string, p: { name?: string | null; hidden?: boolean }) =>
-    request<void>(`/api/prefs/${enc(id)}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(p) }),
+  /** Own name (null = the service's again) and hidden flag of a list item. */
+  setPref: (kind: PrefKind, id: string, p: { name?: string | null; hidden?: boolean }) => put(`/api/prefs/${kind}/${enc(id)}`, p),
+  /** These items first, in this order; the rest keep their place. */
+  setOrder: (kind: PrefKind, order: string[]) => put(`/api/prefs/${kind}`, { order }),
   channelFiles: (teamId: string, channelId: string) =>
     request<ChannelFolder>(`/api/teams/${enc(teamId)}/channels/${enc(channelId)}/files`),
   folder: (drive: string, item: string) => request<Folder>(`/api/drives/${enc(drive)}/items/${enc(item)}/children`),

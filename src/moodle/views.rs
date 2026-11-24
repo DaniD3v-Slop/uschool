@@ -17,6 +17,7 @@ use super::{
 use crate::{
     db::{UserId, now},
     error::{Error, Result},
+    prefs::{Kind, Prefs},
 };
 
 /// Turns a Moodle error into `default`, so one failed read doesn't break a whole page. A missing or rejected
@@ -81,7 +82,10 @@ fn links<'a>(files: impl IntoIterator<Item = &'a FileInfo>) -> Vec<FileLink> {
 #[serde(rename_all = "camelCase")]
 pub struct Course {
     id: i64,
+    /// The own name, else Moodle's.
     name: String,
+    original: String,
+    hidden: bool,
     short: String,
     progress: Option<i64>,
     last_access: Option<String>,
@@ -314,18 +318,22 @@ impl Moodle {
     /// month.
     pub async fn home(&self, user: UserId) -> Result<Home> {
         let grades_query = ws::CourseGrades {};
-        let (mut enrolled, grades, due) =
+        let (mut enrolled, grades, mut due) =
             tokio::try_join!(self.enrolled(user), self.get(user, &grades_query), self.deadlines(user, 180, 30))?;
 
         let grades: HashMap<i64, &str> = grades.grades.iter().map(|g| (g.courseid, g.grade.trim())).collect();
         let now = now();
         enrolled.sort_by_key(|c| Reverse(c.lastaccess));
-        let courses = enrolled
+        let prefs = Prefs::load(&self.db, user)?;
+        let mut courses: Vec<Course> = enrolled
             .iter()
             .filter(|c| !c.enddate.is_some_and(|e| e != 0 && e < now))
-            .map(|c| Course {
+            .map(|c| (c, c.id.to_string(), plain(&c.fullname)))
+            .map(|(c, id, original)| Course {
                 id: c.id,
-                name: plain(&c.fullname),
+                name: prefs.name(Kind::Course, &id, &original),
+                hidden: prefs.hidden(Kind::Course, &id),
+                original,
                 short: plain(&c.shortname),
                 progress: c.progress.map(|p| p.round() as i64),
                 last_access: iso(c.lastaccess),
@@ -334,6 +342,12 @@ impl Moodle {
                 grade: grades.get(&c.id).filter(|g| !matches!(**g, "" | "-")).map(|g| g.to_string()),
             })
             .collect();
+        prefs.sort(Kind::Course, &mut courses, |c| c.id.to_string());
+        for d in &mut due {
+            if let Some(id) = d.course_id {
+                d.course = prefs.name(Kind::Course, &id.to_string(), &d.course);
+            }
+        }
         Ok(Home { due, courses })
     }
 

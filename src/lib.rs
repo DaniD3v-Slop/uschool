@@ -19,11 +19,10 @@ use std::{ops::Deref, sync::Arc, time::Duration};
 
 use axum::{
     Json, Router,
-    extract::State,
     http::{Extensions, HeaderMap, Request, StatusCode, Version, header},
     middleware,
     response::IntoResponse,
-    routing::{get, put},
+    routing::get,
 };
 use serde_json::json;
 use tower_http::{
@@ -34,9 +33,8 @@ use tower_http::{
 
 use crate::{
     config::Config,
-    db::{Db, UserId},
+    db::Db,
     error::{Error, Result},
-    extract::Json as Body,
 };
 
 /// Shared server state.
@@ -86,7 +84,7 @@ impl App {
 
 pub fn router(app: App) -> Router {
     let guarded = Router::new()
-        .route("/api/prefs/{item}", put(set_pref))
+        .merge(prefs::routes())
         .merge(microsoft::routes::routes())
         .merge(untis::routes::routes())
         .merge(moodle::routes::routes())
@@ -116,17 +114,4 @@ fn compressible(_: StatusCode, _: Version, headers: &HeaderMap, _: &Extensions) 
     let mime = headers.get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).map(file::essence).unwrap_or_default();
     mime.starts_with("text/")
         || ["application/json", "application/javascript", "application/xml", "image/svg+xml"].contains(&mime.as_str())
-}
-
-async fn set_pref(
-    State(app): State<App>,
-    user: UserId,
-    extract::Path(item): extract::Path<String>,
-    Body(change): Body<prefs::Change>,
-) -> Result<impl IntoResponse> {
-    if !prefs::ID.is_match(&item) {
-        return Err(Error::bad_id());
-    }
-    prefs::update(&app.db, user, &item, change)?;
-    Ok(StatusCode::NO_CONTENT)
 }

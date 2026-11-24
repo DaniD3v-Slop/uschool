@@ -24,6 +24,7 @@ import {
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { ErrorView } from '@/components/ErrorView'
+import { HiddenGroup, move, NameInput, RowMenu, setPref } from '@/components/ItemMenu'
 import { Lightbox } from '@/components/Lightbox'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -74,7 +75,7 @@ export function NoCourse() {
   const navigate = useNavigate()
   const courses = home.data?.courses
   const last = Number(localStorage.getItem(LAST))
-  const first = courses?.some((c) => c.id === last) ? last : courses?.[0]?.id
+  const first = courses?.some((c) => c.id === last) ? last : courses?.find((c) => !c.hidden)?.id
   useEffect(() => {
     if (first != null && matchMedia('(min-width: 768px)').matches) {
       void navigate({ to: '/moodle/$courseId', params: { courseId: String(first) }, replace: true })
@@ -138,7 +139,45 @@ function CourseList({ active, className }: { active: number | null; className?: 
     // contents is a new array on every render: its data only changes when a query updates
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [t, courses, contents.map((c) => c.dataUpdatedAt).join()])
-  const courseHits = t ? courses.filter((c) => c.name.toLowerCase().includes(t)) : courses
+  const [editing, setEditing] = useState<number | null>(null)
+  const courseHits = t ? courses.filter((c) => c.name.toLowerCase().includes(t) || c.original.toLowerCase().includes(t)) : courses
+  const shown = courseHits.filter((c) => !c.hidden)
+  const hidden = courseHits.filter((c) => c.hidden)
+  const ids = courses.map((c) => String(c.id))
+  const shownIds = shown.map((c) => String(c.id))
+
+  const row = (c: MoodleCourse, i?: number) => {
+    const { code, title } = courseTitle(c)
+    const id = String(c.id)
+    const badge = <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-primary/15 text-[11px] font-semibold text-primary">{code}</span>
+    if (editing === c.id)
+      return (
+        <div key={c.id} className="flex items-center gap-3 px-3 py-2.5">
+          {badge}
+          <NameInput kind="course" item={{ id, name: c.name, original: c.original }} onDone={() => setEditing(null)} />
+        </div>
+      )
+    return (
+      <RowMenu
+        key={c.id}
+        hidden={c.hidden}
+        onRename={() => setEditing(c.id)}
+        onHide={() => void setPref('course', id, { hidden: !c.hidden })}
+        onUp={i ? () => move('course', ids, shownIds, id, -1) : undefined}
+        onDown={i != null && i < shown.length - 1 ? () => move('course', ids, shownIds, id, 1) : undefined}
+      >
+        <Link
+          to="/moodle/$courseId"
+          params={{ courseId: id }}
+          className={cn('flex items-center gap-3 rounded-lg px-3 py-2.5 transition-colors hover:bg-white/5', active === c.id && 'bg-white/10')}
+        >
+          {badge}
+          <span className="min-w-0 flex-1 truncate text-sm font-medium">{title}</span>
+          {c.grade && <span className="shrink-0 text-xs text-muted-foreground">{c.grade}</span>}
+        </Link>
+      </RowMenu>
+    )
+  }
 
   return (
     <aside className={cn('flex min-h-0 flex-col', className)}>
@@ -174,21 +213,10 @@ function CourseList({ active, className }: { active: number | null; className?: 
           </>
         )}
 
-        {courseHits.map((c) => {
-          const { code, title } = courseTitle(c)
-          return (
-            <Link
-              key={c.id}
-              to="/moodle/$courseId"
-              params={{ courseId: String(c.id) }}
-              className={cn('flex items-center gap-3 rounded-lg px-3 py-2.5 transition-colors hover:bg-white/5', active === c.id && 'bg-white/10')}
-            >
-              <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-primary/15 text-[11px] font-semibold text-primary">{code}</span>
-              <span className="min-w-0 flex-1 truncate text-sm font-medium">{title}</span>
-              {c.grade && <span className="shrink-0 text-xs text-muted-foreground">{c.grade}</span>}
-            </Link>
-          )
-        })}
+        {shown.map(row)}
+        <HiddenGroup count={hidden.length} forceOpen={!!t}>
+          {hidden.map((c) => row(c))}
+        </HiddenGroup>
 
         {t && hits.length > 0 && <Heading>Files and activities</Heading>}
         {hits.map((h) => (
@@ -292,7 +320,7 @@ export function CoursePage() {
   const home = useQuery(moodleQ.home())
   const course = useQuery(moodleQ.course(id))
   const meta = home.data?.courses.find((c) => c.id === id)
-  const { code, title } = courseTitle({ name: course.data?.name || meta?.name || '', short: meta?.short })
+  const { code, title } = courseTitle({ name: meta?.name || course.data?.name || '', short: meta?.short })
   const go = (search: { a?: number; tab?: 'grades' }, replace = true) =>
     void navigate({ to: '/moodle/$courseId', params: { courseId }, search, replace })
   // Opening an assignment is its own history step, so Back (and the phone's back gesture) returns to the course.

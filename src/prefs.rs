@@ -1,29 +1,68 @@
-//! Own display names and hidden flags for teams and channels (table `team_prefs`, AI-written). Microsoft never sees
-//! them. Keys are team ids (GUID) and channel ids (19:...@thread.tacv2); the two never collide.
+//! Own names, hidden flags and own order for the website's lists (table `item_prefs`, AI-written). The school
+//! services never see them.
 
-use std::{
-    collections::{HashMap, HashSet},
-    sync::LazyLock,
-};
+use std::{collections::HashMap, sync::LazyLock};
 
+use axum::{Router, extract::State, http::StatusCode, routing::put};
 use regex::Regex;
+use rusqlite::{
+    Connection, ToSql,
+    types::{FromSql, FromSqlError, FromSqlResult, ToSqlOutput, ValueRef},
+};
 use serde::Deserialize;
 
 use crate::{
+    App,
     db::{Db, UserId},
-    error::{Result, truncate},
+    error::{Error, Result, truncate},
+    extract::{Json, Path},
 };
 
-pub static ID: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[A-Za-z0-9:@._\-]{10,200}$").expect("static regex"));
+static ID: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[A-Za-z0-9:@._\-]{1,200}$").expect("static regex"));
+
+/// The lists that take prefs.
+#[derive(Deserialize, Clone, Copy, PartialEq, Eq, Hash)]
+#[serde(rename_all = "lowercase")]
+pub enum Kind {
+    Team,
+    Channel,
+    Chat,
+    Course,
+    Book,
+}
+
+const KINDS: [(Kind, &str); 5] = [
+    (Kind::Team, "team"),
+    (Kind::Channel, "channel"),
+    (Kind::Chat, "chat"),
+    (Kind::Course, "course"),
+    (Kind::Book, "book"),
+];
+
+impl ToSql for Kind {
+    fn to_sql(&self) -> rusqlite::Result<ToSqlOutput<'_>> {
+        Ok(KINDS.iter().find(|(k, _)| k == self).map(|(_, s)| *s).expect("every kind is listed").into())
+    }
+}
+
+impl FromSql for Kind {
+    fn column_result(value: ValueRef<'_>) -> FromSqlResult<Self> {
+        let s = value.as_str()?;
+        KINDS.iter().find(|(_, n)| *n == s).map(|(k, _)| *k).ok_or(FromSqlError::InvalidType)
+    }
+}
+
+struct Pref {
+    name: Option<String>,
+    hidden: bool,
+    position: Option<i64>,
+}
 
 /// One user's prefs, read once per listing.
 #[derive(Default)]
-pub struct Prefs {
-    names: HashMap<String, String>,
-    hidden: HashSet<String>,
-}
+pub struct Prefs(HashMap<Kind, HashMap<String, Pref>>);
 
-/// `name`: the own name, empty or null puts Microsoft's back. `hidden`: true or false. Absent fields stay.
+/// `name`: the own name, empty or null puts the service's back. `hidden`: true or false. Absent fields stay.
 #[derive(Deserialize)]
 pub struct Change {
     #[serde(default, deserialize_with = "present")]
@@ -35,50 +74,102 @@ fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(d: D) -> Resul
     T::deserialize(d).map(Some)
 }
 
+/// One list in its new order: a team's channels, or all items of the other kinds.
+#[derive(Deserialize)]
+pub struct Order {
+    order: Vec<String>,
+}
+
 impl Prefs {
     pub fn load(db: &Db, user: UserId) -> Result<Self> {
         db.with(|c| {
             let mut prefs = Self::default();
-            let mut rows = c.prepare_cached("SELECT item, name, hidden FROM team_prefs WHERE user_id = ?1")?;
-            for row in rows.query_map([user], |r| Ok((r.get::<_, String>(0)?, r.get(1)?, r.get(2)?)))? {
-                let (item, name, hidden): (String, Option<String>, bool) = row?;
-                if let Some(name) = name {
-                    prefs.names.insert(item.clone(), name);
-                }
-                if hidden {
-                    prefs.hidden.insert(item);
-                }
+            let mut rows =
+                c.prepare_cached("SELECT kind, item, name, hidden, position FROM item_prefs WHERE user_id = ?1")?;
+            for row in rows.query_map([user], |r| {
+                Ok((r.get(0)?, r.get(1)?, Pref { name: r.get(2)?, hidden: r.get(3)?, position: r.get(4)? }))
+            })? {
+                let (kind, item, pref): (Kind, String, Pref) = row?;
+                prefs.0.entry(kind).or_default().insert(item, pref);
             }
             Ok(prefs)
         })
     }
 
-    pub fn any_set(&self) -> bool {
-        !self.names.is_empty() || !self.hidden.is_empty()
+    pub fn has(&self, kind: Kind) -> bool {
+        self.0.contains_key(&kind)
     }
 
-    pub fn name(&self, item: &str, default: &str) -> String {
-        self.names.get(item).map_or(default, String::as_str).to_owned()
+    fn get(&self, kind: Kind, item: &str) -> Option<&Pref> {
+        self.0.get(&kind)?.get(item)
     }
 
-    pub fn hidden(&self, item: &str) -> bool {
-        self.hidden.contains(item)
+    pub fn name(&self, kind: Kind, item: &str, default: &str) -> String {
+        self.get(kind, item).and_then(|p| p.name.as_deref()).unwrap_or(default).to_owned()
+    }
+
+    pub fn hidden(&self, kind: Kind, item: &str) -> bool {
+        self.get(kind, item).is_some_and(|p| p.hidden)
+    }
+
+    /// Ordered items first in their order; the rest keep theirs (the sort is stable).
+    pub fn sort<T, K: AsRef<str>>(&self, kind: Kind, items: &mut [T], id: impl Fn(&T) -> K) {
+        items
+            .sort_by_cached_key(|t| self.get(kind, id(t).as_ref()).and_then(|p| p.position).map_or((1, 0), |p| (0, p)));
     }
 }
 
-pub fn update(db: &Db, user: UserId, item: &str, change: Change) -> Result<()> {
+pub fn routes() -> Router<App> {
+    Router::new().route("/api/prefs/{kind}", put(set_order)).route("/api/prefs/{kind}/{item}", put(set_pref))
+}
+
+async fn set_pref(
+    State(app): State<App>,
+    user: UserId,
+    Path((kind, item)): Path<(Kind, String)>,
+    Json(change): Json<Change>,
+) -> Result<StatusCode> {
+    if !ID.is_match(&item) {
+        return Err(Error::bad_id());
+    }
     let rename = change.name.is_some();
     let name = change.name.flatten().map(|n| truncate(n.trim().to_owned(), 80)).filter(|n| !n.is_empty());
-    db.with(|c| {
+    app.db.with(|c| {
         c.execute(
-            "INSERT INTO team_prefs (user_id, item, name, hidden) VALUES (?1, ?2, ?3, coalesce(?4, 0))
-             ON CONFLICT DO UPDATE SET name = iif(?5, excluded.name, name), hidden = coalesce(?4, hidden)",
-            (user, item, name, change.hidden, rename),
+            "INSERT INTO item_prefs (user_id, kind, item, name, hidden) VALUES (?1, ?2, ?3, ?4, coalesce(?5, 0))
+             ON CONFLICT DO UPDATE SET name = iif(?6, excluded.name, name), hidden = coalesce(?5, hidden)",
+            (user, kind, &item, name, change.hidden, rename),
         )?;
-        c.execute(
-            "DELETE FROM team_prefs WHERE user_id = ?1 AND item = ?2 AND name IS NULL AND hidden = 0",
-            (user, item),
-        )
+        forget_empty(c, user)
     })?;
-    Ok(())
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// The given items get positions in the given order; items left out keep theirs.
+async fn set_order(
+    State(app): State<App>,
+    user: UserId,
+    Path(kind): Path<Kind>,
+    Json(Order { order }): Json<Order>,
+) -> Result<StatusCode> {
+    if order.len() > 1000 || !order.iter().all(|i| ID.is_match(i)) {
+        return Err(Error::bad_id());
+    }
+    app.db.with(|c| {
+        let tx = c.unchecked_transaction()?;
+        let mut set = tx.prepare(
+            "INSERT INTO item_prefs (user_id, kind, item, position) VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT DO UPDATE SET position = excluded.position",
+        )?;
+        for (i, item) in order.iter().enumerate() {
+            set.execute((user, kind, item, i as i64))?;
+        }
+        drop(set);
+        tx.commit()
+    })?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+fn forget_empty(c: &Connection, user: UserId) -> rusqlite::Result<usize> {
+    c.execute("DELETE FROM item_prefs WHERE user_id = ?1 AND name IS NULL AND hidden = 0 AND position IS NULL", [user])
 }

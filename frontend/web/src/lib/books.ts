@@ -6,7 +6,10 @@ export type BookState = 'none' | 'loading' | 'text' | 'partial' | 'ready' | 'err
 export type ShelfBook = {
   id: number
   code: string
+  /** the own name when one is set */
   title: string
+  original: string
+  hidden: boolean
   publisher: string
   state: BookState
   pages: number
