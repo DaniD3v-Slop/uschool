@@ -74,6 +74,8 @@ pub struct Microsoft {
     /// User object id to display name, filled through Graph batches.
     names: Mutex<HashMap<String, String>>,
     teams: Mutex<Option<(Instant, Arc<Vec<teams::RawTeam>>)>>,
+    /// Serializes team fetches, so concurrent requests wait for one fetch instead of each sending their own.
+    teams_fetch: tokio::sync::Mutex<()>,
     /// Ids of the mail folders a conversation view leaves out.
     mail_skip: Mutex<Vec<String>>,
     signed: mail::SignedCache,
@@ -138,6 +140,7 @@ impl Microsoft {
             me: Mutex::default(),
             names: Mutex::default(),
             teams: Mutex::default(),
+            teams_fetch: tokio::sync::Mutex::default(),
             mail_skip: Mutex::default(),
             signed: accounts.signed.clone(),
         }

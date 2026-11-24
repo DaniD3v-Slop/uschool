@@ -128,6 +128,21 @@ async fn a_rejected_login_is_never_sent_again() {
 }
 
 #[tokio::test]
+async fn concurrent_requests_fetch_the_shelf_once() {
+    let f = fake().await;
+    accepts(&f).await;
+    assert_eq!(connect(&f, "pw").await, 200);
+    let slow = ResponseTemplate::new(200).set_body_json(json!({"books": []})).set_delay(Duration::from_millis(200));
+    let shelf = Mock::given(method("GET")).and(path("/br/xhr/v2/synch")).respond_with(slow);
+    shelf.with_priority(1).mount(&f.site).await;
+
+    let answers = futures_util::future::join_all((0..8).map(|_| f.s.get("/api/books"))).await;
+    assert!(answers.iter().all(|r| r.status() == 200));
+    let seen = f.site.received_requests().await.unwrap();
+    assert_eq!(seen.iter().filter(|r| r.url.path() == "/br/xhr/v2/synch").count(), 1);
+}
+
+#[tokio::test]
 async fn the_session_is_kept_instead_of_the_password() {
     let f = fake().await;
     assert_eq!(f.s.get("/api/books").await.status(), 200);

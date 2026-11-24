@@ -245,6 +245,22 @@ async fn teams_mocks(mock: &MockServer) {
 }
 
 #[tokio::test]
+async fn concurrent_requests_fetch_the_teams_once() {
+    let mock = MockServer::start().await;
+    tokens(&mock).await;
+    let teams = json!({"value": [{"id": "t1", "displayName": "A class"}]});
+    let slow = ResponseTemplate::new(200).set_body_json(teams).set_delay(std::time::Duration::from_millis(200));
+    Mock::given(method("GET")).and(path("/graph/me/joinedTeams")).respond_with(slow).mount(&mock).await;
+    graph(&mock, "/graph/teams/t1/channels", json!({"value": []})).await;
+    let s = connected(&mock, Some("rt")).await;
+
+    let answers = futures_util::future::join_all((0..8).map(|_| s.get("/api/teams"))).await;
+    assert!(answers.iter().all(|r| r.status() == 200));
+    let seen = mock.received_requests().await.unwrap();
+    assert_eq!(seen.iter().filter(|r| r.url.path() == "/graph/me/joinedTeams").count(), 1);
+}
+
+#[tokio::test]
 async fn teams_apply_own_names_and_hidden_flags() {
     let mock = MockServer::start().await;
     tokens(&mock).await;

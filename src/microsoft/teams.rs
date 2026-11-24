@@ -153,10 +153,17 @@ impl Microsoft {
     }
 
     async fn teams_raw(&self) -> Result<Arc<Vec<RawTeam>>> {
-        if let Some((at, teams)) = &*self.teams.lock().expect("lock")
-            && at.elapsed() < Duration::from_secs(600)
-        {
-            return Ok(teams.clone());
+        let cached = || {
+            let teams = self.teams.lock().expect("lock");
+            teams.as_ref().filter(|(at, _)| at.elapsed() < Duration::from_secs(600)).map(|(_, t)| t.clone())
+        };
+        if let Some(teams) = cached() {
+            return Ok(teams);
+        }
+
+        let _guard = self.teams_fetch.lock().await;
+        if let Some(teams) = cached() {
+            return Ok(teams);
         }
 
         let url = self.graph_url(&["me", "joinedTeams"], Some("$select=id,displayName,description"));

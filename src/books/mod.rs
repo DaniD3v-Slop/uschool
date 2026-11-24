@@ -319,13 +319,19 @@ impl Books {
 
     async fn remote_shelf(&self, user: UserId, refresh: bool) -> Result<Arc<Vec<digi4school::Book>>> {
         let state = self.state(user);
-        if let Some((at, books)) = &*state.shelf.lock().expect("lock")
-            && !refresh
-            && at.elapsed() < SHELF_TTL
-        {
-            return Ok(books.clone());
+        let asked = Instant::now();
+        // A request that waited for the lock takes the shelf fetched meanwhile instead of fetching it again.
+        let cached = || match &*state.shelf.lock().expect("lock") {
+            Some((at, books)) if (!refresh && at.elapsed() < SHELF_TTL) || *at > asked => Some(books.clone()),
+            _ => None,
+        };
+        if let Some(books) = cached() {
+            return Ok(books);
         }
         let _busy = state.busy.lock().await;
+        if let Some(books) = cached() {
+            return Ok(books);
+        }
         let client = self.client(user, &state)?;
         let out = client.shelf().await;
         self.settle(user, &state, &client, &out)?;
