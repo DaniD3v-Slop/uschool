@@ -68,6 +68,7 @@ pub struct Upstreams {
     pub untis: Option<Url>,
     /// WebUntis' public school search.
     pub untis_schools: Url,
+    pub books: digi4school::Sites,
 }
 
 impl Default for Upstreams {
@@ -80,6 +81,7 @@ impl Default for Upstreams {
             assignments: url("https://assignments.onenote.com/api/v1.0/edu/"),
             untis: None,
             untis_schools: url("https://mobile.webuntis.com/ms/schoolquery2"),
+            books: digi4school::Sites::default(),
         }
     }
 }

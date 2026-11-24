@@ -1,6 +1,7 @@
 //! School hub server (AI-written Rust port of the Python server). Contract: docs/API.md.
 
 pub mod auth;
+pub mod books;
 pub mod config;
 pub mod db;
 pub mod error;
@@ -44,6 +45,7 @@ pub struct Inner {
     pub ms: microsoft::Accounts,
     pub untis: untis::Untis,
     pub moodle: moodle::Moodle,
+    pub books: books::Books,
 }
 
 impl Deref for App {
@@ -69,6 +71,7 @@ impl App {
             ms: microsoft::Accounts::new(http, config.upstreams.clone(), db.clone()),
             untis: untis::Untis::new(config.upstreams.clone(), db.clone())?,
             moodle: moodle::Moodle::new(&config, db.clone())?,
+            books: books::Books::new(&config, db.clone()),
             db,
             config,
         })))
@@ -81,6 +84,7 @@ pub fn router(app: App) -> Router {
         .merge(microsoft::routes::routes())
         .merge(untis::routes::routes())
         .merge(moodle::routes::routes())
+        .merge(books::routes::routes())
         .merge(mcp::token_routes())
         .route_layer(middleware::from_fn_with_state(app.clone(), auth::require));
 

@@ -171,7 +171,7 @@ function MoodleCard() {
           <span className="block font-medium">Moodle</span>
           {configured && (
             <span className={`block truncate text-sm ${blocked ? 'text-destructive' : 'text-muted-foreground'}`}>
-              {blocked ? 'Login rejected' : user}
+              {blocked ? 'Signed out, log in again' : user}
             </span>
           )}
         </span>
@@ -193,7 +193,7 @@ function MoodleCard() {
           <Input
             type="password"
             aria-label="Password"
-            placeholder={configured && !blocked ? 'Password (unchanged)' : 'Password'}
+            placeholder="Password"
             autoComplete="new-password"
             value={form.password}
             onChange={(e) => setForm({ ...form, password: e.target.value })}
@@ -243,7 +243,7 @@ function BooksCard() {
           <span className="block font-medium">digi4school</span>
           {configured && (
             <span className={`block truncate text-sm ${blocked ? 'text-destructive' : 'text-muted-foreground'}`}>
-              {blocked ? 'Login rejected' : user}
+              {blocked ? 'Signed out, log in again' : user}
             </span>
           )}
         </span>
@@ -265,7 +265,7 @@ function BooksCard() {
           <Input
             type="password"
             aria-label="Password"
-            placeholder={configured && !blocked ? 'Password (unchanged)' : 'Password'}
+            placeholder="Password"
             autoComplete="new-password"
             value={form.password}
             onChange={(e) => setForm({ ...form, password: e.target.value })}

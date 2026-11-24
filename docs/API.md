@@ -135,9 +135,9 @@ Errors: 409 `moodle_not_connected` (no login, or Moodle rejects it), 400 / 404 /
 
 ## Books (digi4school)
 
-The school books from digi4school.at (docs/BOOKS.md). Own login (`/data/digi4school.json`), checked once before it is
-stored; a rejected login blocks every call until it is changed. A book is downloaded into `/data/books/<id>` the first time
-it is opened. Page numbers `n` are viewer pages (1-based, all volumes in a row); `label` is the printed page.
+The school books from digi4school.at (docs/BOOKS.md), per user. A login is sent to digi4school once and only its session is
+stored, never the password; `blocked` means digi4school ended that session and the user has to log in again. A book is
+downloaded the first time it is opened; opening one that still has to download needs a session (409 otherwise). Page numbers `n` are viewer pages (1-based, all volumes in a row); `label` is the printed page.
 Errors: 409 `books_not_connected`, 404 / 400 / 502 `books`.
 
 | Route | What |
@@ -150,7 +150,7 @@ Errors: 409 `books_not_connected`, 404 / 400 / 502 `books`.
 | `GET /api/books/{id}/text/{n}` | the page's text runs `[[x, top, width, height, text]]` in the SVG's coordinates; `404` for a book not downloaded or a page it does not have (same for `pages/{n}.svg`) |
 | `GET /api/books/{id}/cover.jpg` | first page thumbnail |
 | `GET /api/books/search?q=&book=` | full text search (word prefixes, all words, accents ignored, ß = ss): `[{book, page, label, snippet, title}]`, `\x02...\x03` marks the words; with `book` that book in page order, else the best over all books (200 max) |
-| `GET/POST /api/books/login` | `{configured, user, blocked}` / `{user (email), password}`; empty password keeps it |
+| `GET/POST /api/books/login` | `{configured, user, blocked}` / `{user (email), password}`, both needed |
 
 ## MCP
 

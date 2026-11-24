@@ -19,6 +19,7 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
+digi4school = { path = "crates/digi4school" }
 moodle = { path = "crates/moodle" }
 webuntis = { path = "crates/webuntis" }
 ammonia = "4.2.5"

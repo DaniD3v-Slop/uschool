@@ -1,0 +1,18 @@
+[package]
+name = "digi4school"
+description = "digi4school.at client: login, shelf, opening a book and the viewer's files (AI-written)"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+bytes = "1.12.2"
+html-escape = "0.3.1"
+regex.workspace = true
+reqwest = { workspace = true, features = ["cookies", "form"] }
+scraper = "0.29.0"
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["sync"] }
+url.workspace = true
