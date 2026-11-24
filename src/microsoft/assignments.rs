@@ -205,40 +205,39 @@ impl Microsoft {
             let range = format!("bytes {start}-{}/{size}", start + data.len() as u64 - 1);
             self.http.put(upload_url.clone()).header("Content-Range", range).body(data).send()
         };
-        let mut sent = 0u64;
-        let mut buf = BytesMut::with_capacity(CHUNK);
-        let mut last = None;
-        let mut failed = None;
-        while let Some(part) = body.next().await {
-            let part = match part {
-                Ok(p) => p,
-                Err(e) => {
-                    failed = Some(Error::bad("bad_file", format!("upload aborted: {e}")));
-                    break;
+        let sending = async {
+            let mut sent = 0u64;
+            let mut buf = BytesMut::with_capacity(CHUNK);
+            let mut last = None;
+            while let Some(part) = body.next().await {
+                let part = part.map_err(|e| Error::bad("bad_file", format!("upload aborted: {e}")))?;
+                if sent + (buf.len() + part.len()) as u64 > size {
+                    return Err(Error::upstream(400, "size mismatch"));
                 }
-            };
-            if sent + (buf.len() + part.len()) as u64 > size {
-                failed = Some(Error::upstream(400, "size mismatch"));
-                break;
+                buf.extend_from_slice(&part);
+                while buf.len() >= CHUNK {
+                    let chunk = buf.split_to(CHUNK).freeze();
+                    let len = chunk.len() as u64;
+                    last = Some(check(put(chunk, sent).await?).await?);
+                    sent += len;
+                }
             }
-            buf.extend_from_slice(&part);
-            while buf.len() >= CHUNK {
-                let chunk = buf.split_to(CHUNK).freeze();
-                let len = chunk.len() as u64;
-                last = Some(check(put(chunk, sent).await?).await?);
-                sent += len;
+            if sent + buf.len() as u64 != size {
+                return Err(Error::upstream(400, "size mismatch"));
             }
-        }
-        if failed.is_none() && sent + buf.len() as u64 != size {
-            failed = Some(Error::upstream(400, "size mismatch"));
-        }
-        if let Some(e) = failed {
-            let _ = self.http.delete(upload_url.clone()).send().await;
-            return Err(e);
-        }
-        if !buf.is_empty() {
-            last = Some(check(put(buf.freeze(), sent).await?).await?);
-        }
+            if !buf.is_empty() {
+                last = Some(check(put(buf.freeze(), sent).await?).await?);
+            }
+            Ok(last)
+        };
+        // Any failure drops the upload session, or its parts stay in OneDrive until the session expires.
+        let last = match sending.await {
+            Ok(last) => last,
+            Err(e) => {
+                let _ = self.http.delete(upload_url.clone()).send().await;
+                return Err(e);
+            }
+        };
 
         let item: Value = last.ok_or_else(|| Error::bad("bad_file", "Empty file"))?.json().await?;
         let (Some(drive), Some(item_id)) = (item["parentReference"]["driveId"].as_str(), item["id"].as_str()) else {

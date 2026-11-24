@@ -420,7 +420,15 @@ async fn upload_goes_in_chunks_to_the_upload_session() {
     let res = s.send(upload("a%20b.txt", 10, vec![1, 2, 3])).await;
     assert_eq!(res.status(), 400);
     let seen = mock.received_requests().await.unwrap();
-    assert!(seen.iter().any(|r| r.method.as_str() == "DELETE" && r.url.path() == "/upload/1"));
+    let deletes = |seen: &[wiremock::Request]| {
+        seen.iter().filter(|r| r.method.as_str() == "DELETE" && r.url.path() == "/upload/1").count()
+    };
+    assert_eq!(deletes(&seen), 1);
+
+    // So does a part Graph refuses: no mock takes "bytes 0-2/3".
+    let res = s.send(upload("a%20b.txt", 3, vec![1, 2, 3])).await;
+    assert!(res.status().is_client_error() || res.status().is_server_error());
+    assert_eq!(deletes(&mock.received_requests().await.unwrap()), 2);
 }
 
 #[tokio::test]
