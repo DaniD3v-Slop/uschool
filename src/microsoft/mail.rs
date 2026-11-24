@@ -8,6 +8,7 @@ use std::{
 
 use base64::{Engine, prelude::BASE64_STANDARD};
 use bytes::Bytes;
+use futures_util::StreamExt;
 use mail_parser::{MessageParser, PartKind};
 use percent_encoding::utf8_percent_encode;
 use regex::Regex;
@@ -25,6 +26,9 @@ use crate::{
 /// All attachments of one mail together; Outlook's limit for school accounts is about this.
 pub const MAX_FILES: usize = 25 << 20;
 /// Larger attachments go through an upload session.
+/// The largest signed mail read into memory; its parts are cached up to 64 MB.
+const MAX_SIGNED: usize = 48 << 20;
+
 const SMALL: usize = 3 << 20;
 /// Upload session chunks have to be multiples of 320 KiB.
 const CHUNK: usize = 12 * 320 * 1024;
@@ -317,7 +321,7 @@ impl Microsoft {
         }
 
         let res = self.outlook(Method::GET, &["me", "messages", mid, "attachments", aid, "$value"], None, None).await?;
-        let data = res.bytes().await?;
+        let data = capped(res, MAX_SIGNED).await?;
         let parts = tokio::task::spawn_blocking(move || signed_leaves(&data))
             .await
             .map_err(|e| Error::Internal(std::io::Error::other(e)))?
@@ -555,6 +559,25 @@ impl Microsoft {
             })
             .collect())
     }
+}
+
+/// The whole body, refused past `max` bytes whatever the upstream announced.
+async fn capped(res: Response, max: usize) -> Result<Vec<u8>> {
+    let too_large = || Error::upstream(502, format!("Signed mail larger than {} MB", max >> 20));
+    if res.content_length().is_some_and(|n| n > max as u64) {
+        return Err(too_large());
+    }
+
+    let mut data = Vec::new();
+    let mut body = res.bytes_stream();
+    while let Some(chunk) = body.next().await {
+        let chunk = chunk?;
+        if data.len() + chunk.len() > max {
+            return Err(too_large());
+        }
+        data.extend_from_slice(&chunk);
+    }
+    Ok(data)
 }
 
 #[cfg(test)]

@@ -277,3 +277,15 @@ async fn an_attachment_that_could_run_script_only_downloads() {
         assert!(res_header(&res, "content-security-policy").contains("sandbox"), "{aid}");
     }
 }
+
+#[tokio::test]
+async fn a_huge_signed_mail_is_refused_instead_of_read() {
+    let (mock, s) = mailbox().await;
+    Mock::given(path("/graph/me/messages/signed00002/attachments/p7m0000002/$value"))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(vec![b'a'; 49 << 20], "multipart/signed"))
+        .mount(&mock)
+        .await;
+    let res = s.get("/api/mail/signed00002/attachments/p7m0000002/parts/0").await;
+    assert_eq!(res.status(), 502);
+    assert!(body_json(res).await["detail"].as_str().unwrap().contains("larger"));
+}
