@@ -13,12 +13,21 @@ AI-written (fullslop mode).
 - WebUntis settings: search for the school instead of typing server and school name (2026-11-24).
 - Renaming and hiding many more website items than Teams teams and channels; designed with the user (2026-11-24).
 - One task list across Teams assignments and Moodle assignments; designed with the user (2026-11-24).
+- Cleaner architecture and upstream API calls; another audit that the code is safe (2026-11-24).
+- A consistent website: teams, channels, chats, Moodle courses and books can all be renamed, hidden and reordered
+  (2026-11-24).
+- Better app login and multi-user support (2026-11-24).
+- A clean compose file that other users can mostly copy (2026-11-24).
+- Drafts of the MCP and the RAG (unified search) design for the user to review; then research, plan and start the RAG
+  (2026-11-24).
 
 ## Decisions (from the user)
 
 - The MCP server (tool set, shapes, signed links) is designed in planslop once the HTTP API is ported
   (2026-11-24). Until then only the Microsoft tools from slice 1 exist; later slices port no MCP tools.
-- App login via OIDC, and multi-user as far as possible (2026-11-24).
+- App login via OIDC, and multi-user as far as possible (2026-11-24). Where an IdP is needed, use Pocket ID or
+  ZITADEL (2026-11-24).
+- The release profile stays as it is (thin LTO, one codegen unit); no build-speed tuning of it (2026-11-24).
 - One shared SQLite database with versioned migrations; it also holds the service logins (2026-11-24).
 - Service logins use the integrated sign-in wherever the service offers one; report what each service supports
   (2026-11-24).
@@ -40,6 +49,11 @@ AI-written (fullslop mode).
 
 ## Proposals (fullslop, not confirmed by the user)
 
+- Item prefs: table `item_prefs (user, kind, item, name, hidden, position)` for kinds team, channel, chat, course
+  and book. `PUT /api/prefs/{kind}/{id}` takes `{name?, hidden?}`, `PUT /api/prefs/{kind}` takes `{order: [id]}` for
+  one list (channels per team). Listings return `name`, `original` and `hidden` and come in the own order: ordered
+  items first, the rest in the service's order. Hidden means muted where there is unread state. The website moves rows
+  through Move up and Move down in the same context menu as Rename and Hide.
 - Embeddings for unified search: the user suggested trying the PPLX v2 Context 0.6B model, later (2026-11-24).
 - One crate at the repo root: axum, tokio, reqwest (rustls), rusqlite (bundled, FTS5), rmcp for MCP, typst for the letter PDF,
   pdf_oxide for PDF text, scraper for Moodle HTML, wiremock for upstream mocks in tests.
@@ -91,9 +105,11 @@ AI-written (fullslop mode).
    the frontend and `/healthz`.
 8. Review rounds (security, correctness, performance); findings fixed or listed.
 9. Unified search: settle the open points with the user, then build it in slices.
-10. Team rearranging in the website: design it with the user first.
+10. Rename, hide and reorder for teams, channels, chats, Moodle courses and books (the user's choice of scope
+    replaces separate designs for team rearranging and for renaming more items).
 11. Pins in the Mail tab: design them with the user first.
 12. WebUntis school search in Settings. Proposal: the public school search Untis Mobile uses
     (`mobile.webuntis.com/ms/schoolquery2`, `searchSchool`), which returns the server and login name.
-13. Renaming and hiding more website items: design it with the user first.
+13. Cleaner upstream calls, auth and multi-user improvements, the copyable compose file, a security audit.
 14. One task list for Teams and Moodle assignments: design it with the user first.
+15. Drafts for the MCP and the RAG design; then RAG research and plan before building.
