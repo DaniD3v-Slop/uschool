@@ -106,24 +106,22 @@ pub struct TocEntry {
     page: usize,
 }
 
-/// A `books` row.
-struct Stored {
+/// A `books` row without the page sizes and contents, which the shelf does not need.
+struct Summary {
     code: String,
     title: String,
     publisher: String,
     state: String,
     error: Option<String>,
     place: i64,
-    pages: Vec<Page>,
-    toc: Vec<TocEntry>,
+    pages: u32,
     has_text: bool,
 }
 
-impl Stored {
-    const COLUMNS: &str = "code, title, publisher, state, error, place, pages, toc, has_text";
+impl Summary {
+    const COLUMNS: &str = "code, title, publisher, state, error, place, json_array_length(pages), has_text";
 
     fn from_row(r: &Row, at: usize) -> rusqlite::Result<Self> {
-        let json = |i: usize| -> rusqlite::Result<String> { r.get(at + i) };
         Ok(Self {
             code: r.get(at)?,
             title: r.get(at + 1)?,
@@ -131,9 +129,26 @@ impl Stored {
             state: r.get(at + 3)?,
             error: r.get(at + 4)?,
             place: r.get(at + 5)?,
-            pages: serde_json::from_str(&json(6)?).unwrap_or_default(),
-            toc: serde_json::from_str(&json(7)?).unwrap_or_default(),
-            has_text: r.get(at + 8)?,
+            pages: r.get(at + 6)?,
+            has_text: r.get(at + 7)?,
+        })
+    }
+}
+
+/// A whole `books` row.
+struct Stored {
+    summary: Summary,
+    pages: Vec<Page>,
+    toc: Vec<TocEntry>,
+}
+
+impl Stored {
+    fn from_row(r: &Row) -> rusqlite::Result<Self> {
+        let json = |i: usize| -> rusqlite::Result<String> { r.get(i) };
+        Ok(Self {
+            summary: Summary::from_row(r, 0)?,
+            pages: serde_json::from_str(&json(8)?).unwrap_or_default(),
+            toc: serde_json::from_str(&json(9)?).unwrap_or_default(),
         })
     }
 }
@@ -320,8 +335,8 @@ impl Books {
     }
 
     fn stored(&self, user: UserId, id: i64) -> Result<Option<Stored>> {
-        let sql = format!("SELECT {} FROM books WHERE user_id = ?1 AND id = ?2", Stored::COLUMNS);
-        self.db.with(|c| c.query_row(&sql, (user, id), |r| Stored::from_row(r, 0)).optional())
+        let sql = format!("SELECT {}, pages, toc FROM books WHERE user_id = ?1 AND id = ?2", Summary::COLUMNS);
+        self.db.with(|c| c.query_row(&sql, (user, id), Stored::from_row).optional())
     }
 
     fn book_dir(&self, user: UserId, id: i64) -> PathBuf {
@@ -336,8 +351,8 @@ impl Books {
         self.book_dir(user, id).join("cover.jpg")
     }
 
-    fn local_state(&self, user: UserId, id: i64, stored: Option<&Stored>) -> State {
-        let pages = stored.map_or(0, |s| s.pages.len());
+    fn local_state(&self, user: UserId, id: i64, stored: Option<&Summary>) -> State {
+        let pages = stored.map_or(0, |s| s.pages as usize);
         let mut out = State {
             state: match stored.map(|s| s.state.as_str()) {
                 Some("loading") => "loading",
@@ -374,10 +389,10 @@ impl Books {
             Err(Error::Api { code: "books_not_connected", .. }) => vec![],
             Err(e) => return Err(e),
         };
-        let sql = format!("SELECT id, {} FROM books WHERE user_id = ?1 ORDER BY id", Stored::COLUMNS);
-        let mut local: Vec<(i64, Stored)> = self
+        let sql = format!("SELECT id, {} FROM books WHERE user_id = ?1 ORDER BY id", Summary::COLUMNS);
+        let mut local: Vec<(i64, Summary)> = self
             .db
-            .with(|c| c.prepare(&sql)?.query_map([user], |r| Ok((r.get(0)?, Stored::from_row(r, 1)?)))?.collect())?;
+            .with(|c| c.prepare(&sql)?.query_map([user], |r| Ok((r.get(0)?, Summary::from_row(r, 1)?)))?.collect())?;
 
         let mut books: Vec<ShelfBook> = vec![];
         for b in remote {
@@ -405,7 +420,7 @@ impl Books {
         code: String,
         title: String,
         publisher: String,
-        s: Option<&Stored>,
+        s: Option<&Summary>,
     ) -> ShelfBook {
         ShelfBook {
             cover: self.cover_file(user, id).is_file(),
@@ -420,8 +435,9 @@ impl Books {
     }
 
     fn shape(&self, user: UserId, id: i64, s: Stored) -> Book {
-        let State { state, done, error, text, .. } = self.local_state(user, id, Some(&s));
-        Book { id, title: s.title, publisher: s.publisher, pages: s.pages, toc: s.toc, state, done, error, text }
+        let State { state, done, error, text, .. } = self.local_state(user, id, Some(&s.summary));
+        let Summary { title, publisher, .. } = s.summary;
+        Book { id, title, publisher, pages: s.pages, toc: s.toc, state, done, error, text }
     }
 
     /// The downloaded book; 404 when it never was.
@@ -434,7 +450,7 @@ impl Books {
     /// download needs the account's shelf, so without a session it is 409.
     pub async fn open(&self, user: UserId, id: i64) -> Result<Book> {
         let stored = self.stored(user, id)?;
-        let current = stored.as_ref().is_some_and(|s| s.state == "ready" && s.place == download::PLACE);
+        let current = stored.as_ref().is_some_and(|s| s.summary.state == "ready" && s.summary.place == download::PLACE);
         if !current {
             let shelf = self.remote_shelf(user, false).await?;
             let book = shelf.iter().find(|b| b.id == id).ok_or_else(|| not_found("No such book on the shelf"))?;
