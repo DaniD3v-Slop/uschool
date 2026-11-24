@@ -49,6 +49,8 @@ AI-written (fullslop mode).
     when the service says their content changed, through its change feed or content hash (2026-11-25).
   - Indexing must not turn into stale serving: what the user opens is always fetched fresh.
   - File text extraction runs in a container or a light sandbox.
+  - Extraction: the Kreuzberg crate with only its `pdf` and `office` features (no OCR, no LibreOffice), compiled into
+    the school binary and run as `school extract` in its own container from the same image (2026-11-25).
   - Identical documents (books, class files) are stored and embedded once by content hash and shared; a user reaches
     one only through a link row their own sync created (2026-11-25).
   - The file size limit is configurable (`RAG_FILE_LIMIT`) (2026-11-25).
@@ -145,13 +147,17 @@ AI-written (fullslop mode).
     chunk with its document in view; ONNX or Transformers only) and Qwen3-Embedding (TEI on CPU). The eval needs
     questions with known target documents; they stay out of the repository.
   - The embedder runs as its own local container in a compose profile `rag`; without it, search is full text only.
+  - The extraction container has no network and a memory limit. Xberg's pure-Rust PDF reader is compared with
+    Kreuzberg's pdfium on the user's files.
+  - Late chunking in overlapping windows (the user's idea of about 1k tokens of context on each side): windows of
+    about 4k tokens advancing by 2k, each keeping only the chunks in its middle; a short header (title, course,
+    folder) leads each window without being pooled. No document size limit, and a change re-embeds only the windows
+    it touches. Window and stride are tuned in the eval.
   - Reconciler: one cursor per (user, source); one sync per user at a time, two at most overall, `Retry-After`
     honored, users who haven't signed in for a while are skipped. A drive item already stored under the same
     `quickXorHash` is not downloaded again.
   - Ranking: FTS5 or Postgres full text fused with the vector hits by reciprocal rank fusion, filtered by kind, parent
     and date; every hit carries a ref and a snippet.
-  - Extraction: Kreuzberg 4.x (MIT; its successor Xberg ships an HTTP server image) in its own container without
-    network access.
   - Chunking along structure (book paragraphs with their page, a few consecutive chat messages, mail bodies without
     quotes, file sections by heading), without overlap.
   - Books: every book's text is indexed from `assets/content.xml` without downloading its pages.
