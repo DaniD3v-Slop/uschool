@@ -185,6 +185,16 @@ async fn people_search_with_own_names_and_open_a_chat() {
         ])
     );
 
+    // Graph's search takes one quoted phrase: a hyphen or quote in a name is no syntax.
+    s.get("/api/v1/microsoft/people?q=Ann-Marie%20%22x%5C").await;
+    let seen = mock.received_requests().await.unwrap();
+    let search: Vec<_> = seen
+        .iter()
+        .filter(|r| r.url.path() == "/graph/me/people")
+        .flat_map(|r| r.url.query_pairs().filter(|(k, _)| k == "$search").map(|(_, v)| v.into_owned()))
+        .collect();
+    assert_eq!(search, ["\"an\"", "\"Ann-Marie x\""]);
+
     let open = |members: Value| json("POST", "/api/v1/microsoft/chats", json!({"members": members}));
     assert_eq!(body_json(s.send(open(json!([ann]))).await).await, json!({"id": "19:a_b@unq.gbl.spaces"}));
     let sent = bodies(&mock.received_requests().await.unwrap(), "/graph/chats");
