@@ -241,7 +241,7 @@ OAuth 2.1 for public clients (MCP authorization 2025-11-25): PKCE S256, `resourc
 
 A `client_id` is either an id from `/oauth/register` or the https URL of a client metadata document (public addresses only, no redirects, at most 16 KB, cached 10 minutes); `site` is its host. Loopback redirect URIs match on any port. Codes and consent requests last 10 minutes and work once. Access tokens last an hour; refresh tokens 30 days from their last use and rotate on every use, and a reused one ends the grant. Token errors are `{error, error_description}` (RFC 6749). A user keeps at most 50 grants; the least recently used goes first.
 
-Scopes: one read scope per kind (`tasks`, `courses`, `chats`, `messages`, `files`, `mail`, `people`, `absences`, `choices`, `books`) and one write scope per write tool, named like it. The consent page ticks the reads and whatever the client asked for; the challenge's `scope` names the reads.
+Scopes: one read scope per kind (`tasks`, `courses`, `chats`, `messages`, `files`, `mail`, `people`, `absences`, `choices`, `books`) and one write scope per write tool, named like it. The consent page ticks what the client asked for, or every read scope when it asked for none; the challenge's `scope` names the reads.
 
 Tools (written by an AI) answer compact text, one line per item. Items are named by refs `{kind}:{API v1 id}`, which `list` and `read` show as `ref=`:
 

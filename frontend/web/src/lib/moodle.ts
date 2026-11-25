@@ -58,7 +58,7 @@ async function keep<T>(key: string, load: () => Promise<T>): Promise<T> {
   return data
 }
 
-/** Forgets what the browser kept (the Moodle login changed). */
+/** Forgets what the browser kept: the Moodle login changed, or the user signed out. */
 export function forgetMoodle() {
   for (const k of Object.keys(localStorage)) if (k.startsWith('moodle:')) localStorage.removeItem(k)
 }

@@ -483,7 +483,7 @@ struct Choice {
     scope: Scope,
     /// Acts on the school account.
     write: bool,
-    /// Ticked at first: the read scopes and what the client asked for.
+    /// Ticked at first: what the client asked for, or every read scope when it asked for none.
     ticked: bool,
 }
 
@@ -524,7 +524,10 @@ async fn request(State(app): State<App>, user: UserId, Path(id): Path<String>) -
         redirect_host: host(&p.redirect_uri).unwrap_or_default(),
         scopes: Scope::ALL
             .into_iter()
-            .map(|scope| Choice { scope, write: scope.writes(), ticked: !scope.writes() || p.asked.contains(&scope) })
+            .map(|scope| {
+                let ticked = if p.asked.is_empty() { !scope.writes() } else { p.asked.contains(&scope) };
+                Choice { scope, write: scope.writes(), ticked }
+            })
             .collect(),
     }))
 }

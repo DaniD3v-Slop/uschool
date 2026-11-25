@@ -179,6 +179,23 @@ AI-written (fullslop mode).
   - Books: every book's text is indexed from `assets/content.xml` without downloading its pages.
   - Change feeds: Graph delta for mail, chat messages and drive items; Moodle `core_course_check_updates`.
   - A shared `school-api` crate of request and response types for the server and a terminal frontend.
+  - Store findings (2026-11-25): sqlite-vec's ANN indexes (DiskANN, rescore) exist only in 0.1.10 alphas (last
+    2026-05-18; deletes on DiskANN are expensive), stable 0.1.9 is brute force. pgvector 0.8.7 has stable HNSW.
+    Proposal: measure pgvector HNSW against sqlite-vec 0.1.9 brute force on the whole data; take sqlite-vec only if
+    brute force stays under 50 ms per query, else pgvector in its own container.
+  - Xberg 1.5.2 (MIT): `pdf` is lopdf-based pure Rust, `office` and `excel` pull no C libraries; it releases several
+    times a week, so it is pinned exactly and updated on purpose.
+  - Schema proposal (`0012_search.sql`): `docs (id, hash UNIQUE, state, error)` is text by content, shared;
+    `chunks (doc_id, n, at, text)` with an FTS5 table like `book_pages_fts`; `items (user_id, ref, kind, parent,
+    title, modified, version, doc_id)` is what one user's sync found, keyed by the MCP ref, `version` being the
+    upstream eTag or hash; `cursors (user_id, source, cursor, synced_at)`. Every search joins `items` on the user,
+    so shared docs are reachable only through an own item; a doc without items is deleted.
+  - Extraction proposal: a second compose service from the same image, `school extract --listen`, on an internal
+    network without internet, read-only, 256 MB; the server posts a file and gets `[{at, text}]` back. No container
+    socket for the server.
+  - Slices: (1) schema, reconciler for Teams class files and Moodle course files, books linked from `book_pages`,
+    FTS5 search behind `GET /api/v1/search` and the MCP `search`; (2) the extractor service; (3) the embedder in
+    profile `rag`, the store measurement and the eval; (4) mail and chats, each off by default.
 
 ## Next steps
 

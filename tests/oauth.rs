@@ -105,7 +105,7 @@ async fn the_tool_list_stays_small() {
 }
 
 #[tokio::test]
-async fn the_consent_page_ticks_reads_and_what_the_client_asked_for() {
+async fn the_consent_page_ticks_what_the_client_asked_for_else_the_reads() {
     let s = app();
     let reg =
         json("POST", "/oauth/register", json!({"client_name": "Agent\u{7}", "redirect_uris": ["http://127.0.0.1/cb"]}));
@@ -122,10 +122,12 @@ async fn the_consent_page_ticks_reads_and_what_the_client_asked_for() {
     assert_eq!(req["redirectHost"], "127.0.0.1");
     let ticked: Vec<_> =
         req["scopes"].as_array().unwrap().iter().filter(|c| c["ticked"] == true).map(|c| c["scope"].clone()).collect();
-    assert_eq!(
-        ticked,
-        ["tasks", "courses", "chats", "messages", "files", "mail", "people", "absences", "choices", "books", "send"]
-    );
+    assert_eq!(ticked, ["chats", "send"]);
+
+    let id = authorize(&s, client["client_id"].as_str().unwrap(), "http://127.0.0.1:5555/cb", "").await;
+    let req = body_json(s.get(&format!("/api/v1/oauth/requests/{id}")).await).await;
+    let ticked = req["scopes"].as_array().unwrap().iter().filter(|c| c["ticked"] == true).count();
+    assert_eq!(ticked, 10);
 
     let answer = body_json(s.send(json("DELETE", &format!("/api/v1/oauth/requests/{id}"), json!({}))).await).await;
     assert_eq!(

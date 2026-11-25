@@ -230,6 +230,7 @@ function Account() {
     try {
       const { to } = await api.logout()
       queryClient.clear()
+      forgetMoodle()
       window.location.assign(to)
     } catch (e) {
       toast.error(errorText(e))
@@ -304,6 +305,7 @@ function DeleteAccount() {
     try {
       await api.deleteAccount()
       queryClient.clear()
+      forgetMoodle()
       window.location.assign('/')
     } catch (e) {
       toast.error(errorText(e))
