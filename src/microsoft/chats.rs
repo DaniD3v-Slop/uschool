@@ -716,10 +716,30 @@ impl Microsoft {
         Ok(())
     }
 
-    /// An image from Teams' media hosts (check `media_allowed` first), as a streaming response.
+    /// An image from Teams' media hosts (check `media_allowed` first), as a streaming response. Redirects are
+    /// followed by hand: only to https host names, and the token only to the media hosts.
     pub async fn media(&self, url: &str) -> Result<(reqwest::Response, String)> {
         let (token, _) = self.skype().await?;
-        let res = self.http.get(url).header("Authorization", format!("skype_token {token}")).send().await?;
+        let mut url = Url::parse(url).map_err(|_| Error::bad("Not a media URL"))?;
+        let mut hops = 0;
+        let res = loop {
+            let mut req = self.chat_http.get(url.clone());
+            if media_allowed(url.as_str()) {
+                req = req.header("Authorization", format!("skype_token {token}"));
+            }
+            let res = req.send().await?;
+            let next = res.headers().get("location").and_then(|l| l.to_str().ok()).and_then(|l| url.join(l).ok());
+            match next {
+                Some(next) if res.status().is_redirection() && hops < 3 => {
+                    if next.scheme() != "https" || !matches!(next.host(), Some(url::Host::Domain(_))) {
+                        return Err(Error::upstream(Service::Microsoft, 502, "the image moved somewhere unsafe"));
+                    }
+                    url = next;
+                    hops += 1;
+                }
+                _ => break res,
+            }
+        };
         let res = check(res).await?;
         let ctype =
             res.headers().get("content-type").and_then(|v| v.to_str().ok()).unwrap_or("application/octet-stream");

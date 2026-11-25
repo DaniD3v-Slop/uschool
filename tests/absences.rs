@@ -189,6 +189,19 @@ async fn the_login_looks_up_the_schools_login_name() {
 }
 
 #[tokio::test]
+async fn the_stored_password_stays_with_its_school() {
+    let (mock, s) = untis().await;
+    accepts(&mock).await;
+    assert!(s.send(login("secret")).await.status().is_success());
+
+    let other = json!({"server": "x.webuntis.com", "school": "y", "user": "me", "password": "", "place": "Wien"});
+    let res = s.send(json("PUT", "/api/v1/connections/untis", other)).await;
+    assert_eq!(body_json(res).await["detail"], "Fill in all fields");
+    assert!(s.send(login("")).await.status().is_success());
+    assert_eq!(logins(&mock).await, 1);
+}
+
+#[tokio::test]
 async fn a_rejected_login_is_never_retried() {
     let (mock, s) = untis().await;
     rejects(&mock).await;
@@ -215,6 +228,28 @@ async fn a_stored_login_that_starts_failing_blocks_the_sync() {
     assert_eq!((&status["blocked"], &status["lastError"]), (&json!(true), &json!("WebUntis rejects the stored login")));
     s.send(json("POST", "/api/v1/untis/absences/sync?force=true", json!({}))).await;
     assert_eq!(logins(&mock).await, 1);
+}
+
+#[tokio::test]
+async fn a_locked_account_blocks_the_sync_until_saved_again() {
+    let (mock, s) = untis().await;
+    accepts(&mock).await;
+    assert_eq!(s.send(login("pw")).await.status(), StatusCode::NO_CONTENT);
+
+    mock.reset().await;
+    Mock::given(path(RPC))
+        .and(body_partial_json(json!({"method": "authenticate"})))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"error": {"code": -8998, "message": "locked"}})))
+        .mount(&mock)
+        .await;
+    let status = body_json(s.send(json("POST", "/api/v1/untis/absences/sync?force=true", json!({}))).await).await;
+    assert_eq!(status["lastError"], "WebUntis refuses the stored login: locked");
+    s.send(json("POST", "/api/v1/untis/absences/sync?force=true", json!({}))).await;
+    assert_eq!(logins(&mock).await, 1);
+
+    let res = s.send(login("pw")).await;
+    assert_eq!(body_json(res).await["detail"], "WebUntis refuses the login: locked");
+    assert_eq!(logins(&mock).await, 2);
 }
 
 #[tokio::test]

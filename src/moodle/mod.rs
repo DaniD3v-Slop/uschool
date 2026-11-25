@@ -77,8 +77,6 @@ struct UserState {
     /// Bumping it makes every cached answer of the user stale.
     generation: AtomicU64,
     web: tokio::sync::Mutex<Option<Arc<WebSession>>>,
-    /// The key of a login the website refused, so it isn't tried there again.
-    web_refused: Mutex<Option<String>>,
 }
 
 /// User, generation, token and call. With the token in the key, a retry after a renewal never joins a request
@@ -230,7 +228,7 @@ impl Moodle {
         self.db.set_login(user, SERVICE, &new)?;
         self.set_token_row(user, &key, Some(&token), None)?;
         *state.web.lock().await = None;
-        *state.web_refused.lock().expect("lock") = None;
+        self.set_web_refused(user, None)?;
         state.generation.fetch_add(1, Ordering::Relaxed);
         Ok(())
     }
@@ -352,18 +350,34 @@ impl Moodle {
         if self.token_row(user)?.2.as_deref() == Some(key.as_str()) {
             return Err(not_connected("Moodle rejects the stored login"));
         }
-        if state.web_refused.lock().expect("lock").as_deref() == Some(key.as_str()) {
+        let refused: Option<String> = self.db.read(|c| {
+            c.query_row("SELECT web_refused FROM moodle_state WHERE user_id = ?1", [user], |r| r.get(0))
+                .optional()
+                .map(Option::flatten)
+        })?;
+        if refused.as_deref() == Some(key.as_str()) {
             return Err(moodle::Error::WebLogin.into());
         }
         match WebSession::login(&self.client, http(), &login.user, &login.password).await {
             Ok(session) => Ok(web.insert(Arc::new(session)).clone()),
             Err(e) => {
                 if matches!(e, moodle::Error::WebLogin) {
-                    *state.web_refused.lock().expect("lock") = Some(key);
+                    self.set_web_refused(user, Some(&key))?;
                 }
                 Err(e.into())
             }
         }
+    }
+
+    fn set_web_refused(&self, user: UserId, key: Option<&str>) -> Result<()> {
+        self.db.write(|c| {
+            c.execute(
+                "INSERT INTO moodle_state (user_id, web_refused) VALUES (?1, ?2)
+                 ON CONFLICT (user_id) DO UPDATE SET web_refused = excluded.web_refused",
+                (user, key),
+            )
+        })?;
+        Ok(())
     }
 }
 

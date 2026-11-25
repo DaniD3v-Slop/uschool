@@ -185,7 +185,7 @@ AI-written (fullslop mode).
     brute force stays under 50 ms per query, else pgvector in its own container.
   - Xberg 1.5.2 (MIT): `pdf` is lopdf-based pure Rust, `office` and `excel` pull no C libraries; it releases several
     times a week, so it is pinned exactly and updated on purpose.
-  - Schema proposal (`0012_search.sql`): `docs (id, hash UNIQUE, state, error)` is text by content, shared;
+  - Schema proposal (`0013_search.sql`): `docs (id, hash UNIQUE, state, error)` is text by content, shared;
     `chunks (doc_id, n, at, text)` with an FTS5 table like `book_pages_fts`; `items (user_id, ref, kind, parent,
     title, modified, version, doc_id)` is what one user's sync found, keyed by the MCP ref, `version` being the
     upstream eTag or hash; `cursors (user_id, source, cursor, synced_at)`. Every search joins `items` on the user,

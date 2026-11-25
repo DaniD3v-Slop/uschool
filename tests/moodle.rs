@@ -407,6 +407,35 @@ async fn files_stream_from_the_site_only() {
     assert!(get.url.query().unwrap().contains("token=TK1"));
 }
 
+/// A login the website refuses stays refused across restarts, until the user saves it again.
+#[tokio::test]
+async fn a_website_refusal_is_remembered() {
+    let (mock, s) = moodle().await;
+    accepts(&mock).await;
+    assert_eq!(connect(&s).await, 204);
+    let form = r#"<form><input name="logintoken" value="LT"></form>"#;
+    Mock::given(method("GET"))
+        .and(path("/login/index.php"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(form))
+        .mount(&mock)
+        .await;
+    let back = ResponseTemplate::new(303).insert_header("location", "/login/index.php");
+    Mock::given(method("POST")).and(path("/login/index.php")).respond_with(back).mount(&mock).await;
+
+    assert!(!s.get(&FileId::href("moodle:pub:9:3")).await.status().is_success());
+    assert!(!s.get(&FileId::href("moodle:pub:9:3")).await.status().is_success());
+    let seen = mock.received_requests().await.unwrap();
+    assert_eq!(seen.iter().filter(|r| r.method.as_str() == "POST" && r.url.path() == "/login/index.php").count(), 1);
+    let stored: Option<String> =
+        s.app.db.read(|c| c.query_row("SELECT web_refused FROM moodle_state", [], |r| r.get(0))).unwrap();
+    assert!(stored.is_some());
+
+    assert_eq!(connect(&s).await, 204);
+    let stored: Option<String> =
+        s.app.db.read(|c| c.query_row("SELECT web_refused FROM moodle_state", [], |r| r.get(0))).unwrap();
+    assert!(stored.is_none());
+}
+
 /// The website session: its cookie rides along through on-site redirects, an off-site one is refused.
 #[tokio::test]
 async fn the_website_session_keeps_its_cookie_on_the_site() {

@@ -18,6 +18,10 @@ pub enum Error {
     #[error("{0}: user name or password rejected")]
     Rejected(&'static str),
 
+    /// Any other refusal of the login (a locked account, say): not retried automatically either.
+    #[error("{0}: login refused: {1}")]
+    Refused(&'static str, String),
+
     /// The server has no school of that login name (before any password check).
     #[error("{0}: school not found")]
     UnknownSchool(&'static str),
@@ -138,6 +142,11 @@ impl<'a> Session<'a> {
                 return Err(Error::Rejected(method));
             }
             let message = error["message"].as_str().unwrap_or("error");
+            // JSON-RPC's own codes (-32768 to -32000) are the server's trouble, not the login's.
+            let protocol = error["code"].as_i64().is_some_and(|c| (-32768..=-32000).contains(&c));
+            if method == "authenticate" && !protocol {
+                return Err(Error::Refused(method, message.to_owned()));
+            }
             return Err(Error::Failed(format!("{method}: {message}")));
         }
         Ok(body["result"].take())

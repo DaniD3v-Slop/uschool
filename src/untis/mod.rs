@@ -1,6 +1,6 @@
 //! WebUntis absences (AI-written): the stored login, the sync and the views the absence pages and the letter use.
-//! The last raw pull is stored per user, not the model, so model fixes apply without a new pull. A rejected login
-//! is never retried: its hash blocks the sync until the user changes the login.
+//! The last raw pull is stored per user, not the model, so model fixes apply without a new pull. A refused login
+//! is never retried on its own: its hash blocks the sync until the user saves the login again.
 
 pub mod letter;
 pub mod model;
@@ -318,17 +318,23 @@ impl Untis {
             return Err(fail("Use the school's WebUntis address (something.webuntis.com)"));
         }
         let user_name = input.user.trim().to_owned();
-        let kept = old.as_ref().filter(|o| o.server == server && o.user == user_name).map(|o| o.password.clone());
+        let mut school =
+            Some(input.school.trim().to_owned()).filter(|s| !s.is_empty()).or(url_school).unwrap_or_default();
+        if !server.is_empty() && school.is_empty() {
+            school = self.find_school(&server).await.unwrap_or_default();
+        }
+        // The stored password only goes back to the account it belongs to.
+        let kept = old
+            .as_ref()
+            .filter(|o| o.server == server && o.school == school && o.user == user_name)
+            .map(|o| o.password.clone());
         let mut new = Login {
-            school: Some(input.school.trim().to_owned()).filter(|s| !s.is_empty()).or(url_school).unwrap_or_default(),
+            school,
             password: Some(input.password).filter(|p| !p.is_empty()).or(kept).unwrap_or_default(),
             place: input.place.trim().to_owned(),
             user: user_name,
             server,
         };
-        if !new.server.is_empty() && new.school.is_empty() {
-            new.school = self.find_school(&new.server).await.unwrap_or_default();
-        }
         if !new.server.is_empty() && new.school.is_empty() {
             return Err(fail(&format!(
                 "No school found on {}: enter its WebUntis login name (school= in the login URL)",
@@ -339,7 +345,13 @@ impl Untis {
             return Err(fail("Fill in all fields"));
         }
 
-        let changed = !old.is_some_and(|o| o.same_account(&new));
+        // Saving a blocked login again is the user's one new try.
+        let blocked: Option<String> = self.db.read(|c| {
+            c.query_row("SELECT blocked_login FROM untis_sync WHERE user_id = ?1", [user], |r| r.get(0))
+                .optional()
+                .map(Option::flatten)
+        })?;
+        let changed = !old.is_some_and(|o| o.same_account(&new) && blocked != Some(o.hash()));
         if changed {
             if state.cooldown.lock().expect("lock").is_some_and(|until| Instant::now() < until) {
                 return Err(fail("WebUntis just rejected a login, try again in a minute"));
@@ -359,6 +371,10 @@ impl Untis {
                 Err(UntisError::Rejected(_)) => {
                     *state.cooldown.lock().expect("lock") = Some(Instant::now() + COOLDOWN);
                     return Err(fail("WebUntis rejects the user name or password"));
+                }
+                Err(UntisError::Refused(_, message)) => {
+                    *state.cooldown.lock().expect("lock") = Some(Instant::now() + COOLDOWN);
+                    return Err(fail(&format!("WebUntis refuses the login: {}", truncate(message, 200))));
                 }
                 Err(UntisError::UnknownSchool(_)) => {
                     return Err(fail(
@@ -463,6 +479,10 @@ impl Untis {
             Err(UntisError::Rejected(_)) => {
                 self.update(user, "blocked_login = ?2", login.hash())?;
                 self.update(user, "last_error = ?2", "WebUntis rejects the stored login")?;
+            }
+            Err(UntisError::Refused(_, message)) => {
+                self.update(user, "blocked_login = ?2", login.hash())?;
+                self.update(user, "last_error = ?2", format!("WebUntis refuses the stored login: {message}"))?;
             }
             Err(e) => self.update(user, "last_error = ?2", e.to_string())?,
         }
