@@ -629,18 +629,14 @@ impl Books {
         })
         .await
         .expect("search panicked")?;
-        let shelf = if book.is_none() { self.remote_shelf(user, false).await.ok() } else { None };
         Ok(rows
             .into_iter()
-            .map(|(b, n, label, snippet, stored_title)| Hit {
+            .map(|(b, n, label, snippet, title)| Hit {
                 book: b,
                 page: n,
                 label,
                 snippet: snippet.split_whitespace().collect::<Vec<_>>().join(" "),
-                title: match &shelf {
-                    Some(s) => s.iter().find(|x| x.id == b).map_or(stored_title, |x| x.title.clone()),
-                    None => stored_title,
-                },
+                title,
             })
             .collect())
     }
