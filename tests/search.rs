@@ -372,3 +372,31 @@ async fn failed_files_wait_before_the_next_try_and_refused_ones_until_they_chang
     let status = body_json(s.get("/api/v1/search/status").await).await;
     assert_eq!((&status["waiting"], &status["names"]), (&json!(1), &json!(1)));
 }
+
+#[tokio::test]
+async fn a_text_file_that_comes_as_pdf_is_read_as_pdf() {
+    let (mock, s) = with_extractor(Some("/extract")).await;
+    let items = json!([{"id": "root", "name": "root", "folder": {}, "root": {}}, file("f4", "Brief.rtf", "text/rtf", "h4")]);
+    Mock::given(path(format!("{DRIVE}/root/delta")))
+        .respond_with(ResponseTemplate::new(200).set_body_json(page(&mock, items, "t2")))
+        .mount(&mock)
+        .await;
+    graph(&mock, &format!("{DRIVE}/items/f4"), json!({"name": "Brief.rtf", "file": {"mimeType": "text/rtf"}})).await;
+    Mock::given(path(format!("{DRIVE}/items/f4/content")))
+        .and(query_param("format", "pdf"))
+        .respond_with(ResponseTemplate::new(200).set_body_string("%PDF-1.4 obj endobj"))
+        .mount(&mock)
+        .await;
+    // Pages count from 1: a 0 is no page.
+    let pages = json!([{"page": 0, "text": "Sehr geehrte Eltern"}]);
+    Mock::given(path("/extract"))
+        .and(header("content-type", "application/pdf"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(pages))
+        .expect(1)
+        .mount(&mock)
+        .await;
+
+    let found = search(&s, "q=eltern").await;
+    assert_eq!((&found["hits"][0]["id"], &found["hits"][0]["page"]), (&json!("drive:b!d:f4"), &Value::Null));
+    assert_eq!(ids(&search(&s, "q=endobj").await), Vec::<&str>::new());
+}

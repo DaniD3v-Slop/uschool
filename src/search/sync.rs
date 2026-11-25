@@ -360,7 +360,7 @@ async fn index(app: &App, user: UserId) -> Result<()> {
             .collect()
     })?;
     for (id, version, title, mime) in todo {
-        let Some(how) = how(app, &mime, &title) else { continue };
+        let Some(listed) = how(app, &mime, &title) else { continue };
         let link = "UPDATE items SET doc_id = (SELECT doc_id FROM items WHERE ref = ?2 AND version = ?3 AND doc_id IS NOT NULL LIMIT 1)
                     WHERE user_id = ?1 AND ref = ?2 AND version = ?3
                     AND EXISTS (SELECT 1 FROM items WHERE ref = ?2 AND version = ?3 AND doc_id IS NOT NULL)";
@@ -370,8 +370,9 @@ async fn index(app: &App, user: UserId) -> Result<()> {
         // At most about a week apart.
         let failed = "UPDATE items SET retry_at = ?4 + (?5 << min(tries, 10)), tries = tries + 1
                       WHERE user_id = ?1 AND ref = ?2 AND version = ?3";
+        let refused = "UPDATE items SET refused = 1 WHERE user_id = ?1 AND ref = ?2 AND version = ?3";
         let extractor = app.search.extractor.as_ref();
-        let _turn = match how {
+        let early = match listed {
             How::Extract(_) => Some(extractor.expect("checked by how()").turn().await),
             How::Text(_) => None,
         };
@@ -387,18 +388,30 @@ async fn index(app: &App, user: UserId) -> Result<()> {
             // Until the file changes, it's found by name only.
             Err(e) => {
                 tracing::debug!("search index of user {}: {e}", user.0);
-                let refused = "UPDATE items SET refused = 1 WHERE user_id = ?1 AND ref = ?2 AND version = ?3";
                 app.db.write(|c| c.execute(refused, (user, &id, &version)))?;
                 continue;
             }
         };
-        let doc = match how {
+        // Teams gives Office files as PDF, also those of a text type like RTF.
+        let downloaded = match how(app, &got.0, &got.1) {
+            Some(h) => h,
+            // Without the extractor, a PDF can't be read as text either.
+            None if extract::format(&got.0, &got.1).is_some() => {
+                app.db.write(|c| c.execute(refused, (user, &id, &version)))?;
+                continue;
+            }
+            None => listed,
+        };
+        let doc = match downloaded {
             How::Text(kind) => {
                 tokio::task::spawn_blocking(move || Doc::new(data, kind)).await.expect("chunking panicked")
             }
             How::Extract(f) => {
-                // Teams gives Office files as PDF.
-                let f = extract::format(&got.0, &got.1).unwrap_or(f);
+                let extractor = extractor.expect("checked by how()");
+                let _turn = match early {
+                    Some(_) => None,
+                    None => Some(extractor.turn().await),
+                };
                 let hash = Sha256::digest(&data).to_vec();
                 // The same content under another name. A doc gone since stays gone: the file waits for the next sync.
                 let known = "UPDATE items SET doc_id = (SELECT id FROM docs WHERE hash = ?4)
@@ -407,7 +420,7 @@ async fn index(app: &App, user: UserId) -> Result<()> {
                     continue;
                 }
                 // An unreadable file is stored without text, so it isn't sent again until it changes.
-                match extractor.expect("checked by how()").read(data, f).await? {
+                match extractor.read(data, f).await? {
                     Read::Parts(parts) => Doc::parts(hash, parts, f),
                     Read::Unreadable => Doc::parts(hash, vec![], f),
                     Read::Failed => {
@@ -473,11 +486,13 @@ impl Doc {
     fn parts(hash: Vec<u8>, parts: Vec<extract::Part>, f: &Format) -> Self {
         let mut out = vec![];
         for p in parts {
-            let at = match (f.part, p.page) {
+            // Pages count from 1.
+            let n = p.page.filter(|&n| n > 0);
+            let at = match (f.part, n) {
                 (Some(name), Some(n)) => format!("{name} {n}"),
                 _ => String::new(),
             };
-            let page = p.page.filter(|_| f.mime == "application/pdf");
+            let page = n.filter(|_| f.mime == "application/pdf");
             out.extend(chunks(&p.text).into_iter().map(|(_, text)| Chunk { at: at.clone(), page, text }));
         }
         Self { hash, chunks: out }
