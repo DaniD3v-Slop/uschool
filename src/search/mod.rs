@@ -104,6 +104,8 @@ impl Search {
         let depth = (q.offset + q.limit + 1).min(DEPTH);
         let files = q.kind != Some(Kind::Book) && q.book.is_none() && !query.is_empty();
         let in_books = q.kind != Some(Kind::File) && q.course.is_none();
+        // Read first: a sync that ends during the query must not look finished with hits from before it.
+        let syncing = self.syncing(user);
 
         let (text, titles) = if files { self.files(user, query, q.course, depth).await? } else { (vec![], vec![]) };
         let pages = if in_books { books.search(user, q.q, q.book, depth).await? } else { vec![] };
@@ -157,7 +159,7 @@ impl Search {
         hits.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.title.cmp(&b.1.title)));
         let more = hits.len() > q.offset + q.limit && q.offset + q.limit < DEPTH;
         let hits = hits.into_iter().skip(q.offset).take(q.limit).map(|(_, h)| h).collect();
-        Ok(Found { hits, next: more.then_some(q.offset + q.limit), syncing: self.syncing(user) })
+        Ok(Found { hits, next: more.then_some(q.offset + q.limit), syncing })
     }
 
     /// The files whose text matches, best chunk each, and those whose name matches.
