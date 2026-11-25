@@ -6,7 +6,7 @@ use axum::{
     extract::{DefaultBodyLimit, FromRequestParts},
     http::{HeaderMap, StatusCode, header, request::Parts},
     response::{IntoResponse, Response},
-    routing::{delete, get, post},
+    routing::{delete, get, post, put},
 };
 use base64::{Engine, prelude::BASE64_STANDARD};
 use serde::Deserialize;
@@ -51,6 +51,7 @@ pub fn routes() -> Router<App> {
         )
         .route("/api/v1/microsoft/people", get(people))
         .route("/api/v1/microsoft/chats/{conv}/messages", get(messages).post(send))
+        .route("/api/v1/microsoft/chats/{conv}/messages/{id}", put(edit).delete(delete_message))
         .route("/api/v1/microsoft/chats/{conv}/read", post(mark_read))
         .route("/api/v1/microsoft/media", get(media))
         .route("/api/v1/microsoft/teams", get(async |Ms(ms): Ms| Ok::<_, Error>(Json(ms.teams().await?))))
@@ -128,11 +129,17 @@ struct Text {
 }
 
 async fn send(Ms(ms): Ms, Path(conv): Path<String>, Payload(p): Payload<Text>) -> Result<Json<chats::Sent>> {
-    let text = p.text.trim();
-    if text.is_empty() || text.chars().count() > 28000 {
-        return Err(Error::bad("Empty or too long"));
-    }
-    Ok(Json(ms.send(&conv, text).await?))
+    Ok(Json(ms.send(&conv, &p.text).await?))
+}
+
+async fn edit(Ms(ms): Ms, Path((conv, id)): Path<(String, String)>, Payload(p): Payload<Text>) -> Result<StatusCode> {
+    ms.edit(&conv, &id, &p.text).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn delete_message(Ms(ms): Ms, Path((conv, id)): Path<(String, String)>) -> Result<StatusCode> {
+    ms.delete(&conv, &id).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[derive(Deserialize)]
@@ -143,11 +150,7 @@ struct Read {
 }
 
 async fn mark_read(Ms(ms): Ms, Path(conv): Path<String>, Payload(p): Payload<Read>) -> Result<StatusCode> {
-    let id = super::show(&p.message_id);
-    if id.is_empty() || !id.bytes().all(|b| b.is_ascii_digit()) {
-        return Err(Error::bad("Bad messageId"));
-    }
-    ms.mark_read(&conv, &id).await?;
+    ms.mark_read(&conv, &super::show(&p.message_id)).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

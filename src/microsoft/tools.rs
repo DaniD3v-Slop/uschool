@@ -60,6 +60,20 @@ pub struct SendMessage {
 }
 
 #[derive(Deserialize, JsonSchema)]
+pub struct EditMessage {
+    chat_id: String,
+    /// The message_id read_messages shows on the user's own messages.
+    message_id: String,
+    text: String,
+}
+
+#[derive(Deserialize, JsonSchema)]
+pub struct DeleteMessage {
+    chat_id: String,
+    message_id: String,
+}
+
+#[derive(Deserialize, JsonSchema)]
 pub struct ListFiles {
     #[serde(default)]
     team_id: String,
@@ -121,7 +135,7 @@ impl Mcp {
     }
 
     #[tool(
-        description = "Read the latest messages of a chat or channel (oldest first), including cards, attached files and assignment links.",
+        description = "Read the latest messages of a chat or channel (oldest first), including cards, attached files and assignment links. The user's own messages carry the message_id for edit_message and delete_message.",
         annotations(read_only_hint = true)
     )]
     async fn read_messages(
@@ -150,7 +164,8 @@ impl Mcp {
             }
             let body = if m.format == "html" { plain(&m.html) } else { m.html.clone() };
             let time = chars(m.time.as_deref().unwrap_or_default(), 16);
-            let mut parts = vec![format!("[{time}] {}:", if m.mine { "me" } else { &m.from })];
+            let who = if m.mine { format!("me (message_id={})", m.id) } else { m.from.clone() };
+            let mut parts = vec![format!("[{time}] {who}:")];
             if let Some(subject) = &m.subject {
                 parts.push(format!("**{subject}**"));
             }
@@ -186,13 +201,34 @@ impl Mcp {
         Extension(parts): Extension<Parts>,
         Parameters(p): Parameters<SendMessage>,
     ) -> ToolResult {
-        let ms = self.ms(&parts)?;
-        let text = p.text.trim();
-        if text.is_empty() {
-            return Err("Bad arguments: empty text".to_owned());
-        }
-        ms.send(&p.chat_id, text).await.map_err(fail)?;
+        self.ms(&parts)?.send(&p.chat_id, &p.text).await.map_err(fail)?;
         Ok("Sent.".to_owned())
+    }
+
+    #[tool(
+        description = "Replace the text of one of the user's own messages (real school account: only when the user asked for this exact change).",
+        annotations(read_only_hint = false, destructive_hint = true, idempotent_hint = true, open_world_hint = true)
+    )]
+    async fn edit_message(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(p): Parameters<EditMessage>,
+    ) -> ToolResult {
+        self.ms(&parts)?.edit(&p.chat_id, &p.message_id, &p.text).await.map_err(fail)?;
+        Ok("Edited.".to_owned())
+    }
+
+    #[tool(
+        description = "Delete one of the user's own messages for everyone (real school account: only when the user asked for it).",
+        annotations(read_only_hint = false, destructive_hint = true, idempotent_hint = true, open_world_hint = true)
+    )]
+    async fn delete_message(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(p): Parameters<DeleteMessage>,
+    ) -> ToolResult {
+        self.ms(&parts)?.delete(&p.chat_id, &p.message_id).await.map_err(fail)?;
+        Ok("Deleted.".to_owned())
     }
 
     #[tool(

@@ -60,8 +60,9 @@ impl Mcp {
     name = "school",
     instructions = "The user's school hub (HTL Spengergasse). Microsoft account: Teams chats, class teams, channel files \
         and assignments. Reading is free; send_message acts as the user on the real school account, so only send what \
-        the user asked for. Teams assignments: remove_assignment_file, turn_in, undo_turn_in. Every write (send, turn \
-        in, remove) changes the real school account: only on the user's word."
+        the user asked for. Own messages: edit_message, delete_message. Teams assignments: remove_assignment_file, \
+        turn_in, undo_turn_in. Every write (send, edit, delete, turn in, remove) changes the real school account: only \
+        on the user's word."
 )]
 impl ServerHandler for Mcp {}
 

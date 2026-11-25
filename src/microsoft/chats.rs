@@ -381,6 +381,31 @@ pub(super) fn escape(line: &str) -> String {
     out
 }
 
+/// The most characters a message takes.
+const MAX_TEXT: usize = 28000;
+
+/// A message's HTML from plain text, one paragraph per line.
+fn content(text: &str) -> Result<String> {
+    let text = text.trim();
+    if text.is_empty() || text.chars().count() > MAX_TEXT {
+        return Err(Error::bad("Empty or too long"));
+    }
+    Ok(text
+        .split('\n')
+        .map(|line| {
+            let line = escape(line);
+            format!("<p>{}</p>", if line.is_empty() { "&nbsp;" } else { &line })
+        })
+        .collect())
+}
+
+/// Chat service message ids are numbers (the arrival time).
+fn message_id_of(id: &str) -> Result<&str> {
+    (!id.is_empty() && id.len() <= 20 && id.bytes().all(|b| b.is_ascii_digit()))
+        .then_some(id)
+        .ok_or_else(|| Error::bad("Bad message id"))
+}
+
 fn conversation(base: &Url, conv: &str, tail: &[&str], query: Option<&str>) -> Url {
     let mut segments = vec!["v1", "users", "ME", "conversations", conv];
     segments.extend_from_slice(tail);
@@ -600,15 +625,10 @@ impl Microsoft {
         Ok(Page { messages, cursor: text(&d["_metadata"]["backwardLink"]).map(str::to_owned) })
     }
 
+    /// Sends `text` (plain, line breaks kept) as the user.
     pub async fn send(&self, conv: &str, text: &str) -> Result<Sent> {
+        let content = content(text)?;
         let me = self.me().await?;
-        let content: String = text
-            .split('\n')
-            .map(|line| {
-                let line = escape(line);
-                format!("<p>{}</p>", if line.is_empty() { "&nbsp;" } else { &line })
-            })
-            .collect();
         let client_id = rand::random_range(10u64.pow(18)..2 * 10u64.pow(18)).to_string();
         let payload = json!({
             "content": content,
@@ -623,7 +643,29 @@ impl Microsoft {
         Ok(Sent { id: show(&d["OriginalArrivalTime"]), client_id })
     }
 
+    /// Replaces the text of one of the user's own messages; the chat service refuses other people's.
+    pub async fn edit(&self, conv: &str, message_id: &str, text: &str) -> Result<()> {
+        let content = content(text)?;
+        let id = message_id_of(message_id)?;
+        let payload = json!({
+            "content": content,
+            "messagetype": "RichText/Html",
+            "contenttype": "text",
+            "skypeeditedid": id,
+        });
+        self.chat(Method::PUT, |b| Ok(conversation(b, conv, &["messages", id], None)), Some(payload)).await?;
+        Ok(())
+    }
+
+    /// Deletes one of the user's own messages; the chat service refuses other people's.
+    pub async fn delete(&self, conv: &str, message_id: &str) -> Result<()> {
+        let id = message_id_of(message_id)?;
+        self.chat(Method::DELETE, |b| Ok(conversation(b, conv, &["messages", id], None)), None).await?;
+        Ok(())
+    }
+
     pub async fn mark_read(&self, conv: &str, message_id: &str) -> Result<()> {
+        let message_id = message_id_of(message_id)?;
         let now =
             std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).expect("clock after 1970").as_millis();
         let body = json!({"consumptionhorizon": format!("{message_id};{now};{message_id}")});

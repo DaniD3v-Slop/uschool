@@ -96,7 +96,8 @@ AI-written (fullslop mode).
     - `read(ref, page?)`: the text of any id (task, file, mail, Moodle page or course, book page).
     - `search(query, kind?, in?, limit)`: the RAG across every source; hits carry refs for `read`.
   - Write: `send(to, text)` (chat, channel or people; opens a new one-to-one chat), `mail_send(to, subject, text,
-    reply_to?)`, `upload(target, name, text | from)` for tasks and Moodle publications (`from` copies a file the server
+    reply_to?)`, `edit(message, text)` and `delete(message)` for the user's own chat messages (2026-11-25),
+    `upload(target, name, text | from)` for tasks and Moodle publications (`from` copies a file the server
     already has; no binary from the agent), `remove_file(target, file)`, `toggle_turn_in(task)` (answers whether it
     turned in or undid), `excuse(day, reason)`, `vote(choice, options)`. Logins, sync, marking as read and the PDF
     letter stay out.

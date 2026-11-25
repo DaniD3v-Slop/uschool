@@ -40,6 +40,8 @@ The website does not retry 400, 401, 404 and 409. Types: `frontend/web/src/lib/t
 | GET | `/api/v1/microsoft/chats` | `Chat[]` (chats, meeting chats, channels with activity): own order first, the rest newest first. `name` is the own name, `original` the service's; a hidden chat, or a channel of a hidden team, is never `unread` |
 | GET | `/api/v1/microsoft/chats/{id}/messages?cursor=` | `{messages: Message[] oldest first, cursor}`; cursor = next older page. A finished meeting recording comes as a message with one file of `type: "recording"` (SharePoint link, title with length); interim recording chunks and transcript notices are left out |
 | POST | `/api/v1/microsoft/chats/{id}/messages` | `{text}` -> sends as HTML paragraphs |
+| PUT | `/api/v1/microsoft/chats/{id}/messages/{messageId}` | `{text}` -> replaces the text of an own message (204); Teams refuses other people's |
+| DELETE | `/api/v1/microsoft/chats/{id}/messages/{messageId}` | deletes an own message for everyone (204) |
 | POST | `/api/v1/microsoft/chats/{id}/read` | `{messageId}` -> sets the read horizon |
 | POST | `/api/v1/microsoft/chats` | `{members: [user id]}` (1 to 20 people from `/people` with `user`) -> `{id}`: the one-to-one chat with one person, the existing one when there is one; a new group chat with more. Opening creates no message |
 | GET | `/api/v1/microsoft/people?q=` | `Person[]` from 2 characters (shorter: `[]`), best first: the school directory and people you mailed or chatted with. `{id, name, original, hidden, address, user}`; `user` is a school account that chats open with, `address` its mail address or null |
@@ -214,7 +216,7 @@ Errors: 409 `not_connected`; `bad_request`, `not_found` and `upstream` with digi
 
 | Area | Tools |
 |---|---|
-| Chats | `list_chats`, `read_messages`, `send_message` |
+| Chats | `list_chats`, `read_messages`, `send_message`, `edit_message`, `delete_message` |
 | Teams and files | `list_teams`, `list_files`, `read_file` (PDF/Office text) |
 | Assignments | `list_assignments`, `get_assignment`, `add_assignment_file`, `remove_assignment_file`, `turn_in`, `undo_turn_in` |
 | Mail | `list_mail`, `read_mail`, `send_mail`, `reply_mail` |

@@ -299,6 +299,42 @@ async fn messages_page_send_and_read() {
 }
 
 #[tokio::test]
+async fn own_messages_are_edited_and_deleted() {
+    let mock = MockServer::start().await;
+    tokens(&mock).await;
+    let conv = "19:abc@thread.v2";
+    let message = |id: &str| format!("/chat/v1/users/ME/conversations/{conv}/messages/{id}");
+    for verb in ["PUT", "DELETE"] {
+        Mock::given(method(verb)).and(path(message("5"))).respond_with(ResponseTemplate::new(200)).mount(&mock).await;
+    }
+    // Someone else's message: the chat service refuses.
+    Mock::given(method("PUT")).and(path(message("6"))).respond_with(ResponseTemplate::new(403)).mount(&mock).await;
+    let s = connected(&mock, Some("rt")).await;
+    let url = |id: &str| {
+        let conv = percent_encoding::utf8_percent_encode(conv, percent_encoding::NON_ALPHANUMERIC);
+        format!("/api/v1/microsoft/chats/{conv}/messages/{id}")
+    };
+
+    assert_eq!(s.send(json("PUT", &url("5"), json!({"text": "a <b>\nb"}))).await.status(), 204);
+    let put = bodies(&mock.received_requests().await.unwrap(), &message("5"));
+    assert_eq!(put[0]["content"], "<p>a &lt;b&gt;</p><p>b</p>");
+    assert_eq!(put[0]["skypeeditedid"], "5");
+
+    let res = s.send(Request::delete(url("5")).body(Body::empty()).unwrap()).await;
+    assert_eq!(res.status(), 204);
+    assert!(!s.send(json("PUT", &url("6"), json!({"text": "x"}))).await.status().is_success());
+
+    let sent = mock.received_requests().await.unwrap().len();
+    for (id, text) in [("5", " "), ("1;2", "x"), ("abc", "x")] {
+        let res = s.send(json("PUT", &url(id), json!({"text": text}))).await;
+        assert_eq!(body_json(res).await["error"], "bad_request", "{id}");
+    }
+    let res = s.send(Request::delete(url("..")).body(Body::empty()).unwrap()).await;
+    assert_eq!(res.status(), 400);
+    assert_eq!(mock.received_requests().await.unwrap().len(), sent);
+}
+
+#[tokio::test]
 async fn media_proxy_only_fetches_teams_hosts() {
     let mock = MockServer::start().await;
     let s = connected(&mock, Some("rt")).await;
@@ -609,6 +645,7 @@ async fn mcp_needs_its_token_and_lists_chats() {
     let tool = |n: &str| tools.iter().find(|t| t["name"] == n).unwrap();
     assert_eq!(tool("list_chats")["annotations"]["readOnlyHint"], true);
     assert_eq!(tool("turn_in")["annotations"]["destructiveHint"], true);
+    assert_eq!(tool("delete_message")["annotations"]["destructiveHint"], true);
 
     let call =
         json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "list_teams", "arguments": {}}});
@@ -621,4 +658,11 @@ async fn mcp_needs_its_token_and_lists_chats() {
     let call = json!({"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "list_files", "arguments": {"folder_id": "drive:../x:y"}}});
     let res = body_json(s.send(rpc(&auth, call)).await).await;
     assert_eq!(res["result"]["isError"], true);
+
+    // The MCP checks message ids in the same place as the website: nothing goes out.
+    let call = json!({"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {"name": "edit_message", "arguments": {"chat_id": "19:a@thread.v2", "message_id": "../5", "text": "x"}}});
+    let sent = mock.received_requests().await.unwrap().len();
+    let res = body_json(s.send(rpc(&auth, call)).await).await;
+    assert_eq!(res["result"]["isError"], true);
+    assert_eq!(mock.received_requests().await.unwrap().len(), sent);
 }
