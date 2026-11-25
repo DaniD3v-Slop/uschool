@@ -29,7 +29,7 @@ export function SearchPage() {
   const syncing = pages.at(-1)?.syncing
 
   return (
-    <div className="mx-auto flex h-full max-w-3xl flex-col overflow-y-auto p-4 md:p-6">
+    <div className="tm-scroll mx-auto flex h-full max-w-3xl flex-col overflow-y-auto p-3 md:p-6">
       <div className="relative">
         <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
         <Input

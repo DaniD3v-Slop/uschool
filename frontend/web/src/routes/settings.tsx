@@ -1,22 +1,73 @@
 import { useState } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { ChevronRight } from 'lucide-react'
 import { toast } from 'sonner'
 import { Avatar } from '@/components/Avatar'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { ScopePicker } from '@/components/ScopePicker'
-import { api, errorText, SCOPE_TEXT, SCOPES, type Scope, type Service } from '@/lib/api'
+import { api, errorText, SCOPE_TEXT, SCOPES, WRITE_SCOPES, type Scope, type Service } from '@/lib/api'
 import { shortTime } from '@/lib/format'
 import { forgetMoodle } from '@/lib/moodle'
 import { q, queryClient } from '@/lib/query'
-import { useDebounced } from '@/lib/utils'
+import { cn, useDebounced } from '@/lib/utils'
 
 export function SettingsPage() {
+  const signedIn = useQuery({ ...q.me(), select: (m) => !!(m.account.name || m.account.email) }).data
+  const [perm, setPerm] = useState(typeof Notification === 'undefined' ? 'denied' : Notification.permission)
+
+  return (
+    <div className="tm-scroll mx-auto h-full max-w-xl overflow-y-auto p-3 md:p-6">
+      <h1 className="mb-4 px-1 text-xl font-semibold">Settings</h1>
+      {signedIn && (
+        <Group title="Account">
+          <Account />
+          <Devices />
+          <DeleteAccount />
+        </Group>
+      )}
+      <Group title="School accounts">
+        <Microsoft />
+        {LOGINS.map((l) => (
+          <LoginCard key={l.service} {...l} />
+        ))}
+      </Group>
+      <ConnectedApps />
+      <Group title="This browser">
+        <div className="flex items-center gap-3 p-4">
+          <span className="min-w-0 flex-1">
+            <span className="block font-medium">Notifications</span>
+            <span className="block text-sm text-muted-foreground">New chat messages</span>
+          </span>
+          {perm === 'granted' ? (
+            <span className="text-sm text-muted-foreground">On</span>
+          ) : (
+            <Button size="sm" disabled={perm === 'denied'} onClick={() => void Notification.requestPermission().then(setPerm)}>
+              {perm === 'denied' ? 'Blocked' : 'Turn on'}
+            </Button>
+          )}
+        </div>
+      </Group>
+    </div>
+  )
+}
+
+/** A titled card of rows. */
+function Group({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <section className="mb-6">
+      <h2 className="mb-2 px-1 text-sm font-medium text-muted-foreground">{title}</h2>
+      <div className="divide-y divide-border overflow-hidden rounded-xl bg-card">{children}</div>
+    </section>
+  )
+}
+
+/** The Microsoft account behind Teams, chats and mail; without it the website asks to connect first. */
+function Microsoft() {
   const connected = useQuery({ ...q.me(), select: (m) => m.connections.microsoft.connected }).data
   const profile = useQuery({ ...q.msMe(), enabled: !!connected }).data
   const navigate = useNavigate()
-  const [perm, setPerm] = useState(typeof Notification === 'undefined' ? 'denied' : Notification.permission)
+  if (!connected || !profile) return null
 
   const disconnect = async () => {
     try {
@@ -29,41 +80,14 @@ export function SettingsPage() {
   }
 
   return (
-    <div className="mx-auto max-w-xl p-3 md:p-6">
-      <h1 className="mb-4 px-1 text-xl font-semibold">Settings</h1>
-      <Account />
-      {connected && profile && (
-        <section className="mt-3 flex items-center gap-3 rounded-xl bg-card p-4">
-          <Avatar name={profile.name} />
-          <span className="min-w-0 flex-1">
-            <span className="block truncate font-medium">{profile.name}</span>
-            <span className="block truncate text-sm text-muted-foreground">{profile.mail}</span>
-          </span>
-          <Button variant="secondary" size="sm" onClick={disconnect}>
-            Disconnect
-          </Button>
-        </section>
-      )}
-      <section className="mt-3 flex items-center gap-3 rounded-xl bg-card p-4">
-        <span className="flex-1 font-medium">Notifications</span>
-        {perm === 'granted' ? (
-          <span className="text-sm text-muted-foreground">On</span>
-        ) : (
-          <Button
-            size="sm"
-            disabled={perm === 'denied'}
-            onClick={() => void Notification.requestPermission().then(setPerm)}
-          >
-            {perm === 'denied' ? 'Blocked' : 'Turn on'}
-          </Button>
-        )}
-      </section>
-      <ConnectedApps />
-      {LOGINS.map((l) => (
-        <LoginCard key={l.service} {...l} />
-      ))}
-      <Devices />
-      <DeleteAccount />
+    <div className="flex items-center gap-3 p-4">
+      <span className="min-w-0 flex-1">
+        <span className="block font-medium">Microsoft</span>
+        <span className="block truncate text-sm text-muted-foreground">{profile.mail}</span>
+      </span>
+      <Button variant="secondary" size="sm" onClick={() => void disconnect()}>
+        Disconnect
+      </Button>
     </div>
   )
 }
@@ -124,7 +148,7 @@ function LoginCard({ service, title, fields, keepsPassword, cached }: (typeof LO
   }
 
   return (
-    <section className="mt-3 rounded-xl bg-card p-4">
+    <div className="p-4">
       <div className="flex items-center gap-3">
         <span className="min-w-0 flex-1">
           <span className="block font-medium">{title}</span>
@@ -179,7 +203,7 @@ function LoginCard({ service, title, fields, keepsPassword, cached }: (typeof LO
           </div>
         </form>
       )}
-    </section>
+    </div>
   )
 }
 
@@ -239,7 +263,7 @@ function Account() {
   }
 
   return (
-    <section className="flex items-center gap-3 rounded-xl bg-card p-4">
+    <div className="flex items-center gap-3 p-4">
       <Avatar name={account.name || account.email} />
       <span className="min-w-0 flex-1">
         <span className="block truncate font-medium">{account.name || account.email}</span>
@@ -248,7 +272,7 @@ function Account() {
       <Button variant="secondary" size="sm" onClick={() => void signOut()}>
         Sign out
       </Button>
-    </section>
+    </div>
   )
 }
 
@@ -268,7 +292,7 @@ function Devices() {
   }
 
   return (
-    <section className="mt-3 rounded-xl bg-card p-4">
+    <div className="p-4">
       <div className="flex items-center gap-3">
         <span className="flex-1 font-medium">Signed-in devices</span>
         {sessions.length > 1 && (
@@ -292,7 +316,7 @@ function Devices() {
           )}
         </div>
       ))}
-    </section>
+    </div>
   )
 }
 
@@ -314,7 +338,7 @@ function DeleteAccount() {
   }
 
   return (
-    <section className="mt-3 rounded-xl bg-card p-4">
+    <div className="p-4">
       <div className="flex items-center gap-3">
         <span className="flex-1 font-medium">Delete account</span>
         {!asking && (
@@ -339,77 +363,114 @@ function DeleteAccount() {
           </div>
         </>
       )}
-    </section>
+    </div>
   )
 }
 
-/** Apps that use the MCP for this user, each until it is disconnected. */
+/** Scope names short enough for a chip; the full text shows on hover. */
+const SCOPE_SHORT: Record<Scope, string> = {
+  tasks: 'Assignments',
+  courses: 'Courses',
+  chats: 'Chat list',
+  messages: 'Messages',
+  files: 'Files',
+  mail: 'Mail',
+  people: 'People',
+  absences: 'Absences',
+  choices: 'Choices',
+  books: 'Books',
+  send: 'Send messages',
+  mail_send: 'Send mail',
+  edit: 'Edit messages',
+  delete: 'Delete messages',
+  upload: 'Upload files',
+  remove_file: 'Remove files',
+  toggle_turn_in: 'Turn in',
+  excuse: 'Excuse letter',
+  vote: 'Vote',
+}
+
+/** Apps that use the MCP for this user, each with its own scopes until it is disconnected. */
 function ConnectedApps() {
   const qc = useQueryClient()
   const grants = useQuery(q.grants()).data
-  // The grant whose access is being edited, with the scopes picked so far.
-  const [editing, setEditing] = useState<{ id: number; picked: Set<Scope> } | null>(null)
+  const [open, setOpen] = useState<number | null>(null)
   if (!grants) return null
+  const url = `${location.origin}/api/mcp`
 
-  const end = async (id: number) => {
+  const change = async (call: () => Promise<void>) => {
     try {
-      await api.endGrant(id)
+      await call()
       await qc.invalidateQueries({ queryKey: ['grants'] })
     } catch (e) {
       toast.error(errorText(e))
     }
   }
 
-  const save = async () => {
-    if (!editing) return
-    try {
-      await api.changeGrant(editing.id, [...editing.picked])
-      await qc.invalidateQueries({ queryKey: ['grants'] })
-      setEditing(null)
-    } catch (e) {
-      toast.error(errorText(e))
-    }
-  }
+  const toggle = (id: number, scopes: Scope[], scope: Scope) =>
+    change(() => api.changeGrant(id, scopes.includes(scope) ? scopes.filter((s) => s !== scope) : [...scopes, scope]))
 
   return (
-    <section className="mt-3 rounded-xl bg-card p-4">
-      <span className="block font-medium">Connected apps</span>
-      {grants.length === 0 && (
-        <span className="block text-sm text-muted-foreground">
-          None. MCP clients connect to <span className="font-mono">{location.origin}/api/mcp</span>
+    <Group title="Connected apps">
+      <div className="flex items-center gap-3 p-4">
+        <span className="min-w-0 flex-1">
+          <span className="block font-medium">MCP address</span>
+          <span className="block truncate font-mono text-sm text-muted-foreground">{url}</span>
         </span>
-      )}
+        <Button variant="secondary" size="sm" onClick={() => void navigator.clipboard.writeText(url).then(() => toast.success('Copied'))}>
+          Copy
+        </Button>
+      </div>
       {grants.map((g) => (
-        <div key={g.id} className="mt-3">
-          <div className="flex items-center gap-3">
+        <div key={g.id}>
+          <button
+            type="button"
+            aria-expanded={open === g.id}
+            onClick={() => setOpen(open === g.id ? null : g.id)}
+            className="flex w-full items-center gap-3 p-4 text-left transition-colors hover:bg-white/5"
+          >
             <span className="min-w-0 flex-1">
-              <span className="block truncate">{g.name}</span>
-              <span className="block text-sm text-muted-foreground">
-                Last used {shortTime(new Date(g.usedAt * 1000).toISOString())} · {g.scopes.map((s) => SCOPE_TEXT[s]).join(', ')}
-              </span>
+              <span className="block truncate font-medium">{g.name}</span>
+              <span className="block truncate text-sm text-muted-foreground">{g.scopes.map((s) => SCOPE_SHORT[s]).join(', ')}</span>
             </span>
-            <Button variant="secondary" size="sm" onClick={() => setEditing(editing?.id === g.id ? null : { id: g.id, picked: new Set(g.scopes) })}>
-              Access
-            </Button>
-            <Button variant="secondary" size="sm" onClick={() => void end(g.id)}>
-              Disconnect
-            </Button>
-          </div>
-          {editing?.id === g.id && (
-            <div className="mt-3 flex flex-col gap-4 rounded-lg border border-border p-3">
-              <ScopePicker scopes={SCOPES} picked={editing.picked} onChange={(picked) => setEditing({ id: g.id, picked })} />
-              <div className="flex gap-2">
-                <Button size="sm" disabled={editing.picked.size === 0} onClick={() => void save()}>
-                  Save
-                </Button>
-                <Button variant="ghost" size="sm" onClick={() => setEditing(null)}>
-                  Cancel
-                </Button>
-              </div>
+            <span className="shrink-0 text-xs text-muted-foreground">{shortTime(new Date(g.usedAt * 1000).toISOString())}</span>
+            <ChevronRight className={cn('size-4 shrink-0 text-muted-foreground transition-transform', open === g.id && 'rotate-90')} />
+          </button>
+          {open === g.id && (
+            <div className="space-y-3 px-4 pb-4">
+              {[false, true].map((write) => (
+                <div key={String(write)}>
+                  <span className="mb-1.5 block text-xs text-muted-foreground">{write ? 'Change' : 'Read'}</span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {SCOPES.filter((s) => WRITE_SCOPES.has(s) === write).map((s) => {
+                      const on = g.scopes.includes(s)
+                      return (
+                        <button
+                          key={s}
+                          type="button"
+                          title={SCOPE_TEXT[s]}
+                          aria-pressed={on}
+                          disabled={on && g.scopes.length === 1}
+                          onClick={() => void toggle(g.id, g.scopes, s)}
+                          className={cn(
+                            'rounded-full px-2.5 py-0.5 text-xs font-medium transition-colors disabled:cursor-not-allowed',
+                            on ? 'bg-primary text-primary-foreground' : 'bg-secondary text-muted-foreground hover:bg-accent',
+                          )}
+                        >
+                          {SCOPE_SHORT[s]}
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+              ))}
+              <Button variant="ghost" size="sm" className="-ml-3 text-destructive" onClick={() => void change(() => api.endGrant(g.id))}>
+                Disconnect
+              </Button>
             </div>
           )}
         </div>
       ))}
-    </section>
+    </Group>
   )
 }

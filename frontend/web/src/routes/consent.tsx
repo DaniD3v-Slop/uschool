@@ -2,9 +2,8 @@ import { useEffect, useState } from 'react'
 import { useSearch } from '@tanstack/react-router'
 import { Loader2 } from 'lucide-react'
 import { toast } from 'sonner'
-import { ScopePicker } from '@/components/ScopePicker'
 import { Button } from '@/components/ui/button'
-import { api, errorText, type Scope } from '@/lib/api'
+import { api, errorText, SCOPE_TEXT, type Scope } from '@/lib/api'
 import type { Schemas } from '@/lib/types'
 
 /** An app asks to use the MCP for this user: pick what it may do, then go back to the app. */
@@ -36,6 +35,14 @@ export function ConsentPage() {
     }
   }
 
+  const toggle = (scope: Scope, on: boolean) =>
+    setPicked((p) => {
+      const next = new Set(p)
+      if (on) next.add(scope)
+      else next.delete(scope)
+      return next
+    })
+
   if (failed)
     return (
       <Centered>
@@ -49,6 +56,25 @@ export function ConsentPage() {
       </Centered>
     )
 
+  const group = (write: boolean) => (
+    <fieldset className="flex flex-col gap-2">
+      <legend className="mb-1 text-xs font-medium text-muted-foreground">{write ? 'Change things' : 'Read'}</legend>
+      {req.scopes
+        .filter((c) => c.write === write)
+        .map((c) => (
+          <label key={c.scope} className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={picked.has(c.scope)}
+              onChange={(e) => toggle(c.scope, e.target.checked)}
+              className="size-4 accent-[var(--primary)]"
+            />
+            {SCOPE_TEXT[c.scope]}
+          </label>
+        ))}
+    </fieldset>
+  )
+
   return (
     <Centered>
       <div className="flex w-full flex-col gap-5 rounded-xl bg-card p-5">
@@ -59,7 +85,8 @@ export function ConsentPage() {
             <span className="font-medium text-foreground">{req.redirectHost}</span>.
           </p>
         </div>
-        <ScopePicker scopes={req.scopes.map((c) => c.scope)} picked={picked} onChange={setPicked} />
+        {group(false)}
+        {group(true)}
         <div className="flex gap-2">
           <Button variant="secondary" className="flex-1" disabled={busy} onClick={() => void answer(false)}>
             Deny
