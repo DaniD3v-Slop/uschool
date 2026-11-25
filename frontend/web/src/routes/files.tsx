@@ -19,7 +19,7 @@ const ICONS: [RegExp, typeof File][] = [
 
 const iconFor = (name: string) => ICONS.find(([re]) => re.test(name))?.[1] ?? File
 
-function size(n: number | null) {
+function size(n?: number | null) {
   if (n == null) return ''
   if (n < 1024) return `${n} B`
   if (n < 1024 ** 2) return `${Math.round(n / 1024)} KB`

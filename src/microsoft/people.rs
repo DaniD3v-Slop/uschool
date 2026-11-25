@@ -7,6 +7,7 @@ use regex::Regex;
 use reqwest::{Method, header};
 use serde::Serialize;
 use serde_json::{Value, json};
+use utoipa::ToSchema;
 
 use super::{Microsoft, join, show, text};
 use crate::{
@@ -22,7 +23,8 @@ static USER_ID: LazyLock<Regex> = LazyLock::new(|| {
 /// The most members a new chat takes besides oneself.
 const MAX_MEMBERS: usize = 20;
 
-#[derive(Serialize)]
+#[derive(Serialize, ToSchema)]
+#[schema(as = microsoft::Person)]
 pub struct Person {
     pub id: String,
     /// The own name, else the directory's.

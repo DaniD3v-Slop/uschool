@@ -12,6 +12,7 @@ use rmcp::{
 };
 use serde::Deserialize;
 
+use super::chats::{ChatKind, Format};
 use crate::file::FileId;
 use crate::mcp::{Mcp, ToolResult, fail};
 
@@ -32,18 +33,10 @@ fn chars(s: &str, n: usize) -> &str {
 }
 
 #[derive(Deserialize, JsonSchema)]
-#[serde(rename_all = "lowercase")]
-pub enum Kind {
-    Chat,
-    Meeting,
-    Channel,
-}
-
-#[derive(Deserialize, JsonSchema)]
 pub struct ListChats {
     #[serde(default)]
     unread_only: bool,
-    kind: Option<Kind>,
+    kind: Option<ChatKind>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -112,13 +105,7 @@ impl Mcp {
         let ms = self.ms(&parts)?;
         let mut out = String::new();
         for c in ms.chats().await.map_err(fail)? {
-            let kind_matches = match p.kind {
-                None => true,
-                Some(Kind::Chat) => c.kind == "chat",
-                Some(Kind::Meeting) => c.kind == "meeting",
-                Some(Kind::Channel) => c.kind == "channel",
-            };
-            if (p.unread_only && !c.unread) || !kind_matches {
+            if (p.unread_only && !c.unread) || p.kind.is_some_and(|k| k != c.kind) {
                 continue;
             }
             let (time, who, text) = c.last.as_ref().map_or(("", "", ""), |l| {
@@ -162,7 +149,7 @@ impl Mcp {
             if m.deleted {
                 continue;
             }
-            let body = if m.format == "html" { plain(&m.html) } else { m.html.clone() };
+            let body = if m.format == Format::Html { plain(&m.html) } else { m.html.clone() };
             let time = chars(m.time.as_deref().unwrap_or_default(), 16);
             let who = if m.mine { format!("me (message_id={})", m.id) } else { m.from.clone() };
             let mut parts = vec![format!("[{time}] {who}:")];
@@ -332,7 +319,7 @@ impl Mcp {
         let ms = self.ms(&parts)?;
         let a = ms.assignment(&p.class_id, &p.assignment_id).await.map_err(fail)?;
         let show = |v: &Option<String>| v.clone().unwrap_or_else(|| "None".to_owned());
-        let points = |v: &serde_json::Value| if v.is_null() { "None".to_owned() } else { super::show(v) };
+        let points = |p: &Option<f64>| p.map_or_else(|| "None".to_owned(), |p| p.to_string());
         let x = &a.assignment;
         let mut lines = vec![
             format!("# {}", x.title),

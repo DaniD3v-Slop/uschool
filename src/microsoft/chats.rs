@@ -6,9 +6,11 @@ use base64::Engine;
 use futures_util::{StreamExt, stream};
 use regex::Regex;
 use reqwest::Method;
-use serde::Serialize;
+use rmcp::schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use url::Url;
+use utoipa::ToSchema;
 
 use super::{Microsoft, check, join, show, text};
 use crate::{
@@ -16,17 +18,19 @@ use crate::{
     prefs::{Kind, Prefs},
 };
 
-#[derive(Clone, Serialize)]
+#[derive(Clone, Serialize, ToSchema)]
+#[schema(as = microsoft::Me)]
 pub struct Me {
     pub id: String,
     pub name: String,
     pub mail: Option<String>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ToSchema)]
+#[schema(as = microsoft::Chat)]
 pub struct Chat {
     pub id: String,
-    pub kind: &'static str,
+    pub kind: ChatKind,
     /// The own name, else the chat service's title.
     pub name: String,
     pub original: String,
@@ -35,7 +39,36 @@ pub struct Chat {
     pub unread: bool,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize, ToSchema, JsonSchema, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+#[schema(as = microsoft::ChatKind)]
+pub enum ChatKind {
+    Chat,
+    Meeting,
+    Channel,
+}
+
+impl std::fmt::Display for ChatKind {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Chat => "chat",
+            Self::Meeting => "meeting",
+            Self::Channel => "channel",
+        })
+    }
+}
+
+/// How a message's `html` is meant: sanitized HTML or plain text.
+#[derive(Serialize, ToSchema, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+#[schema(as = microsoft::Format)]
+pub enum Format {
+    Html,
+    Text,
+}
+
+#[derive(Serialize, ToSchema)]
+#[schema(as = microsoft::Last)]
 pub struct Last {
     pub text: String,
     pub from: String,
@@ -43,8 +76,9 @@ pub struct Last {
     pub mine: bool,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
+#[schema(as = microsoft::Message)]
 pub struct Message {
     pub id: String,
     pub from_id: String,
@@ -52,7 +86,7 @@ pub struct Message {
     pub mine: bool,
     pub time: Option<String>,
     pub html: String,
-    pub format: &'static str,
+    pub format: Format,
     pub cards: Vec<Card>,
     pub files: Vec<File>,
     pub edited: bool,
@@ -60,20 +94,23 @@ pub struct Message {
     pub subject: Option<String>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ToSchema)]
+#[schema(as = microsoft::Messages)]
 pub struct Page {
     pub messages: Vec<Message>,
     pub cursor: Option<String>,
 }
 
-#[derive(Serialize, Default)]
+#[derive(Serialize, Default, ToSchema)]
+#[schema(as = microsoft::Card)]
 pub struct Card {
     pub blocks: Vec<Block>,
     pub images: Vec<String>,
     pub actions: Vec<Action>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ToSchema)]
+#[schema(as = microsoft::Block)]
 pub struct Block {
     pub text: String,
     pub size: String,
@@ -81,31 +118,35 @@ pub struct Block {
     pub subtle: bool,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ToSchema)]
+#[schema(as = microsoft::Action)]
 pub struct Action {
     pub title: String,
     pub url: String,
     pub assignment: Option<AssignmentLink>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
+#[schema(as = microsoft::AssignmentLink)]
 pub struct AssignmentLink {
     pub class_id: String,
     pub id: String,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ToSchema)]
+#[schema(as = microsoft::ChatFile)]
 pub struct File {
     pub name: String,
     pub url: Option<String>,
     #[serde(rename = "type")]
     pub kind: String,
-    pub size: Value,
+    pub size: Option<u64>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
+#[schema(as = microsoft::Sent)]
 pub struct Sent {
     pub id: String,
     pub client_id: String,
@@ -290,7 +331,7 @@ fn files(props: &Value) -> Vec<File> {
             name: text(&f["fileName"]).or_else(|| text(&f["title"])).unwrap_or("File").to_owned(),
             url: text(&f["objectUrl"]).or_else(|| text(&f["fileInfo"]["fileUrl"])).map(str::to_owned),
             kind: f["fileType"].as_str().unwrap_or_default().to_lowercase(),
-            size: f["fileSize"].clone(),
+            size: f["fileSize"].as_u64().or_else(|| f["fileSize"].as_str()?.parse().ok()),
         })
         .collect()
 }
@@ -308,7 +349,7 @@ fn recording(content: &str) -> Option<File> {
             name += &format!(" ({m}:{s:02})");
         }
     }
-    Some(File { name, url: Some(unescape(&href[1])), kind: "recording".to_owned(), size: Value::Null })
+    Some(File { name, url: Some(unescape(&href[1])), kind: "recording".to_owned(), size: None })
 }
 
 fn preview(m: &Value) -> String {
@@ -357,7 +398,7 @@ fn message(m: &Value, my: &str) -> Option<Message> {
         mine: oid(from) == my,
         time: m["composetime"].as_str().map(str::to_owned),
         html: if deleted || is_card || is_recording { String::new() } else { content.to_owned() },
-        format: if kind.starts_with("RichText") { "html" } else { "text" },
+        format: if kind.starts_with("RichText") { Format::Html } else { Format::Text },
         cards: if is_card { cards(content) } else { vec![] },
         files,
         edited: !props["edittime"].is_null() && props["edittime"] != "",
@@ -470,9 +511,9 @@ impl Microsoft {
         for c in d["conversations"].as_array().into_iter().flatten() {
             let tp = &c["threadProperties"];
             let kind = match tp["threadType"].as_str() {
-                Some("chat") => "chat",
-                Some("meeting") => "meeting",
-                Some("topic") => "channel",
+                Some("chat") => ChatKind::Chat,
+                Some("meeting") => ChatKind::Meeting,
+                Some("topic") => ChatKind::Channel,
                 _ => continue,
             };
             if c["properties"]["isemptyconversation"] == "True" {
@@ -564,14 +605,15 @@ impl Microsoft {
     async fn apply_prefs(&self, prefs: &Prefs, chats: &mut [Chat]) -> Result<()> {
         for chat in chats.iter_mut() {
             chat.original = chat.name.clone();
-            if chat.kind != "channel" {
+            if chat.kind != ChatKind::Channel {
                 chat.name = prefs.name(Kind::Chat, &chat.id, &chat.name);
                 chat.hidden = prefs.hidden(Kind::Chat, &chat.id);
                 chat.unread &= !chat.hidden;
             }
         }
         // The teams lookup costs Graph calls on a cold cache: only when channel names or flags can change.
-        if !(prefs.has(Kind::Course) || prefs.has(Kind::Channel)) || !chats.iter().any(|c| c.kind == "channel") {
+        if !(prefs.has(Kind::Course) || prefs.has(Kind::Channel)) || !chats.iter().any(|c| c.kind == ChatKind::Channel)
+        {
             return Ok(());
         }
         let teams = match self.teams().await {
@@ -581,7 +623,7 @@ impl Microsoft {
 
         let by: HashMap<&str, (&super::teams::Team, &super::teams::Team)> =
             teams.iter().flat_map(|t| t.channels().iter().map(move |c| (c.id.as_str(), (t, c)))).collect();
-        for chat in chats.iter_mut().filter(|c| c.kind == "channel") {
+        for chat in chats.iter_mut().filter(|c| c.kind == ChatKind::Channel) {
             let Some((t, c)) = by.get(chat.id.as_str()) else { continue };
             if chat.name == c.original {
                 chat.name = c.name.clone();

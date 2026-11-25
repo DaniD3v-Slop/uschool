@@ -47,7 +47,7 @@ Connections, never with a password: `microsoft` `{connected, device}` (the last 
 | POST | `/api/v1/microsoft/chats/{id}/messages` | `{text}` -> sends as HTML paragraphs |
 | PUT | `/api/v1/microsoft/chats/{id}/messages/{messageId}` | `{text}` -> replaces the text of an own message (204); Teams refuses other people's |
 | DELETE | `/api/v1/microsoft/chats/{id}/messages/{messageId}` | deletes an own message for everyone (204) |
-| POST | `/api/v1/microsoft/chats/{id}/read` | `{messageId}` -> sets the read horizon |
+| POST | `/api/v1/microsoft/chats/{id}/read` | `{messageId}` (a string) -> sets the read horizon (204) |
 | POST | `/api/v1/microsoft/chats` | `{members: [user id]}` (1 to 20 people from `/people` with `user`) -> `{id}`: the one-to-one chat with one person, the existing one when there is one; a new group chat with more. Opening creates no message |
 | GET | `/api/v1/microsoft/people?q=` | `Person[]` from 2 characters (shorter: `[]`), best first: the school directory and people you mailed or chatted with. `{id, name, original, hidden, address, user}`; `user` is a school account that chats open with, `address` its mail address or null |
 | GET | `/api/v1/microsoft/media?url=` | a pasted image from a message (needs the skype token, so it goes through the server); Teams media hosts only |

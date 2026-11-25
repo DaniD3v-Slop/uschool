@@ -1,20 +1,30 @@
 //! HTTP routes of the Microsoft part (AI-written); shapes in docs/API.md.
 
 use axum::{
-    Json, Router,
+    Json,
     body::Body,
     extract::{DefaultBodyLimit, FromRequestParts},
     http::{HeaderMap, StatusCode, header, request::Parts},
     response::{IntoResponse, Response},
-    routing::{delete, get, post, put},
 };
 use base64::{Engine, prelude::BASE64_STANDARD};
-use serde::Deserialize;
-use serde_json::{Value, json};
+use serde::{Deserialize, Serialize};
+use utoipa::{IntoParams, ToSchema};
+use utoipa_axum::{
+    router::{OpenApiRouter, UtoipaMethodRouterExt},
+    routes,
+};
 
 use std::sync::Arc;
 
-use super::{Microsoft, chats, mail, people};
+use super::{
+    Microsoft,
+    assignments::{Detail, Resource},
+    chats::{self, Chat},
+    mail::{self, Mail, Thread},
+    people::{self, Person},
+    teams::{ChannelFolder, Team},
+};
 use crate::{
     App,
     db::UserId,
@@ -40,103 +50,182 @@ impl FromRequestParts<App> for Ms {
     }
 }
 
-pub fn routes() -> Router<App> {
-    Router::new()
-        .route("/api/v1/microsoft/me", get(async |Ms(ms): Ms| Ok::<_, Error>(Json(ms.me().await?))))
-        .route(
-            "/api/v1/microsoft/chats",
-            get(async |Ms(ms): Ms| Ok::<_, Error>(Json(ms.chats().await?))).post(open_chat),
-        )
-        .route("/api/v1/microsoft/people", get(people))
-        .route("/api/v1/microsoft/chats/{conv}/messages", get(messages).post(send))
-        .route("/api/v1/microsoft/chats/{conv}/messages/{id}", put(edit).delete(delete_message))
-        .route("/api/v1/microsoft/chats/{conv}/read", post(mark_read))
-        .route("/api/v1/microsoft/media", get(media))
-        .route("/api/v1/microsoft/teams", get(async |Ms(ms): Ms| Ok::<_, Error>(Json(ms.teams().await?))))
-        .route("/api/v1/microsoft/teams/{team}/channels/{channel}/files", get(channel_files))
-        .route("/api/v1/microsoft/assignments/{class}/{id}", get(assignment))
-        .route("/api/v1/microsoft/assignments/{class}/{id}/files", post(upload))
-        .route("/api/v1/microsoft/assignments/{class}/{id}/files/{resource}", delete(remove_file))
-        .route("/api/v1/microsoft/assignments/{class}/{id}/turn-in", post(turn_in))
-        .route("/api/v1/microsoft/assignments/{class}/{id}/undo-turn-in", post(undo_turn_in))
-        .route("/api/v1/microsoft/mail", get(mails))
-        .route(
-            "/api/v1/microsoft/mail/unread",
-            get(async |Ms(ms): Ms| Ok::<_, Error>(Json(json!({"count": ms.unread_mails().await?})))),
-        )
+pub fn routes() -> OpenApiRouter<App> {
+    OpenApiRouter::new()
+        .routes(routes!(me))
+        .routes(routes!(chats, open_chat))
+        .routes(routes!(people))
+        .routes(routes!(messages, send))
+        .routes(routes!(edit, delete_message))
+        .routes(routes!(mark_read))
+        .routes(routes!(media))
+        .routes(routes!(teams))
+        .routes(routes!(channel_files))
+        .routes(routes!(assignment))
+        .routes(routes!(upload))
+        .routes(routes!(remove_file))
+        .routes(routes!(turn_in))
+        .routes(routes!(undo_turn_in))
+        .routes(routes!(mails))
+        .routes(routes!(unread))
         // Attachments come base64-encoded in the JSON body.
-        .route(
-            "/api/v1/microsoft/mail/compose",
-            post(compose).layer(DefaultBodyLimit::max(mail::MAX_FILES / 3 * 4 + (1 << 20))),
-        )
-        .route(
-            "/api/v1/microsoft/mail/{mid}",
-            get(async |Ms(ms): Ms, Path(mid): Path<String>| {
-                mail_ids(&[&mid])?;
-                Ok::<_, Error>(Json(ms.mail(&mid).await?))
-            }),
-        )
-        .route(
-            "/api/v1/microsoft/mail/{mid}/thread",
-            get(async |Ms(ms): Ms, Path(mid): Path<String>| {
-                mail_ids(&[&mid])?;
-                Ok::<_, Error>(Json(ms.thread(&mid).await?))
-            }),
-        )
-        .route("/api/v1/microsoft/mail/{mid}/attachments/{aid}", get(mail_attachment))
-        .route("/api/v1/microsoft/mail/{mid}/attachments/{aid}/parts/{n}", get(signed_part))
+        .routes(routes!(compose).layer(DefaultBodyLimit::max(mail::MAX_FILES / 3 * 4 + (1 << 20))))
+        .routes(routes!(mail))
+        .routes(routes!(thread))
+        .routes(routes!(mail_attachment))
+        .routes(routes!(signed_part))
 }
 
 fn mail_ids(ids: &[&str]) -> Result<()> {
     if ids.iter().all(|i| mail::ID.is_match(i)) { Ok(()) } else { Err(Error::bad_id()) }
 }
 
-#[derive(Deserialize)]
+#[utoipa::path(get, path = "/api/v1/microsoft/me", responses((status = 200, body = chats::Me)))]
+async fn me(Ms(ms): Ms) -> Result<Json<chats::Me>> {
+    Ok(Json(ms.me().await?))
+}
+
+#[utoipa::path(get, path = "/api/v1/microsoft/chats", responses((status = 200, body = Vec<Chat>)))]
+async fn chats(Ms(ms): Ms) -> Result<Json<Vec<Chat>>> {
+    Ok(Json(ms.chats().await?))
+}
+
+#[utoipa::path(get, path = "/api/v1/microsoft/teams", responses((status = 200, body = Vec<Team>)))]
+async fn teams(Ms(ms): Ms) -> Result<Json<Vec<Team>>> {
+    Ok(Json(ms.teams().await?))
+}
+
+#[derive(Serialize, ToSchema)]
+#[schema(as = microsoft::Unread)]
+struct Unread {
+    count: u64,
+}
+
+/// Unread mails in the inbox.
+#[utoipa::path(get, path = "/api/v1/microsoft/mail/unread", responses((status = 200, body = Unread)))]
+async fn unread(Ms(ms): Ms) -> Result<Json<Unread>> {
+    Ok(Json(Unread { count: ms.unread_mails().await? }))
+}
+
+/// One mail with its files; opening it marks it read.
+#[utoipa::path(
+    get,
+    path = "/api/v1/microsoft/mail/{mid}",
+    params(("mid" = String, Path)),
+    responses((status = 200, body = Mail))
+)]
+async fn mail(Ms(ms): Ms, Path(mid): Path<String>) -> Result<Json<Mail>> {
+    mail_ids(&[&mid])?;
+    Ok(Json(ms.mail(&mid).await?))
+}
+
+/// The mail's conversation, oldest first.
+#[utoipa::path(
+    get,
+    path = "/api/v1/microsoft/mail/{mid}/thread",
+    params(("mid" = String, Path)),
+    responses((status = 200, body = Thread))
+)]
+async fn thread(Ms(ms): Ms, Path(mid): Path<String>) -> Result<Json<Thread>> {
+    mail_ids(&[&mid])?;
+    Ok(Json(ms.thread(&mid).await?))
+}
+
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
 struct Cursor {
+    /// The `cursor` of the previous page.
     cursor: Option<String>,
 }
 
+/// The newest messages, or older ones with the cursor.
+#[utoipa::path(
+    get,
+    path = "/api/v1/microsoft/chats/{conv}/messages",
+    params(("conv" = String, Path), Cursor),
+    responses((status = 200, body = chats::Page))
+)]
 async fn messages(Ms(ms): Ms, Path(conv): Path<String>, Query(q): Query<Cursor>) -> Result<Json<chats::Page>> {
     Ok(Json(ms.messages(&conv, q.cursor.as_deref()).await?))
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, ToSchema)]
+#[schema(as = microsoft::Text)]
 struct Text {
     #[serde(default)]
     text: String,
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/microsoft/chats/{conv}/messages",
+    params(("conv" = String, Path)),
+    request_body = Text,
+    responses((status = 200, body = chats::Sent))
+)]
 async fn send(Ms(ms): Ms, Path(conv): Path<String>, Payload(p): Payload<Text>) -> Result<Json<chats::Sent>> {
     Ok(Json(ms.send(&conv, &p.text).await?))
 }
 
+/// Edits an own message.
+#[utoipa::path(
+    put,
+    path = "/api/v1/microsoft/chats/{conv}/messages/{id}",
+    params(("conv" = String, Path), ("id" = String, Path)),
+    request_body = Text,
+    responses((status = 204, description = "Edited"))
+)]
 async fn edit(Ms(ms): Ms, Path((conv, id)): Path<(String, String)>, Payload(p): Payload<Text>) -> Result<StatusCode> {
     ms.edit(&conv, &id, &p.text).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// Deletes an own message.
+#[utoipa::path(
+    delete,
+    path = "/api/v1/microsoft/chats/{conv}/messages/{id}",
+    params(("conv" = String, Path), ("id" = String, Path)),
+    responses((status = 204, description = "Deleted"))
+)]
 async fn delete_message(Ms(ms): Ms, Path((conv, id)): Path<(String, String)>) -> Result<StatusCode> {
     ms.delete(&conv, &id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
+#[schema(as = microsoft::Read)]
 struct Read {
-    #[serde(default)]
-    message_id: Value,
+    /// The newest message seen.
+    message_id: String,
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/microsoft/chats/{conv}/read",
+    params(("conv" = String, Path)),
+    request_body = Read,
+    responses((status = 204, description = "Marked read"))
+)]
 async fn mark_read(Ms(ms): Ms, Path(conv): Path<String>, Payload(p): Payload<Read>) -> Result<StatusCode> {
-    ms.mark_read(&conv, &super::show(&p.message_id)).await?;
+    ms.mark_read(&conv, &p.message_id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
 struct UrlQuery {
+    /// An image URL of a Teams message.
     url: String,
 }
 
+/// An image of a Teams message, fetched with the user's login.
+#[utoipa::path(
+    get,
+    path = "/api/v1/microsoft/media",
+    params(UrlQuery),
+    responses((status = 200, description = "The image", content_type = "image/*"))
+)]
 async fn media(Ms(ms): Ms, Query(q): Query<UrlQuery>) -> Result<Response> {
     if !chats::media_allowed(&q.url) {
         return Err(Error::bad("Not a Teams media URL"));
@@ -151,35 +240,56 @@ async fn media(Ms(ms): Ms, Query(q): Query<UrlQuery>) -> Result<Response> {
     Ok((headers, Body::from_stream(res.bytes_stream())).into_response())
 }
 
-async fn channel_files(
-    Ms(ms): Ms,
-    Path((team, channel)): Path<(String, String)>,
-) -> Result<Json<super::teams::ChannelFolder>> {
+/// The channel's files folder.
+#[utoipa::path(
+    get,
+    path = "/api/v1/microsoft/teams/{team}/channels/{channel}/files",
+    params(("team" = String, Path), ("channel" = String, Path)),
+    responses((status = 200, body = ChannelFolder))
+)]
+async fn channel_files(Ms(ms): Ms, Path((team, channel)): Path<(String, String)>) -> Result<Json<ChannelFolder>> {
     Ok(Json(ms.channel_folder(&team, &channel).await?))
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
 struct Download {
+    /// As a download even when the browser could show it.
     #[serde(default)]
     download: bool,
 }
 
-async fn assignment(Ms(ms): Ms, Path((class, id)): Path<(String, String)>) -> Result<Json<super::assignments::Detail>> {
+#[utoipa::path(
+    get,
+    path = "/api/v1/microsoft/assignments/{class}/{id}",
+    params(("class" = String, Path), ("id" = String, Path)),
+    responses((status = 200, body = Detail))
+)]
+async fn assignment(Ms(ms): Ms, Path((class, id)): Path<(String, String)>) -> Result<Json<Detail>> {
     Ok(Json(ms.assignment(&class, &id).await?))
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
 struct Name {
     name: String,
 }
 
+/// Adds the raw body as a file to My work; it needs a Content-Length.
+#[utoipa::path(
+    post,
+    path = "/api/v1/microsoft/assignments/{class}/{id}/files",
+    params(("class" = String, Path), ("id" = String, Path), Name),
+    request_body(content = Vec<u8>, content_type = "application/octet-stream"),
+    responses((status = 200, body = Resource))
+)]
 async fn upload(
     Ms(ms): Ms,
     Path((class, id)): Path<(String, String)>,
     Query(q): Query<Name>,
     headers: HeaderMap,
     body: Body,
-) -> Result<Json<super::assignments::Resource>> {
+) -> Result<Json<Resource>> {
     let size = headers.get(header::CONTENT_LENGTH).and_then(|v| v.to_str().ok()?.parse::<u64>().ok()).unwrap_or(0);
     let name: String = q.name.trim().replace(['/', '\\'], "_").chars().take(200).collect();
     if name.is_empty() || !(1..=MAX_UPLOAD).contains(&size) {
@@ -188,56 +298,93 @@ async fn upload(
     Ok(Json(ms.upload(&class, &id, &name, size, body.into_data_stream()).await?))
 }
 
+/// Removes a file from My work.
+#[utoipa::path(
+    delete,
+    path = "/api/v1/microsoft/assignments/{class}/{id}/files/{resource}",
+    params(("class" = String, Path), ("id" = String, Path), ("resource" = String, Path)),
+    responses((status = 204, description = "Removed"))
+)]
 async fn remove_file(Ms(ms): Ms, Path((class, id, resource)): Path<(String, String, String)>) -> Result<StatusCode> {
     ms.remove_file(&class, &id, &resource).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/microsoft/assignments/{class}/{id}/turn-in",
+    params(("class" = String, Path), ("id" = String, Path)),
+    responses((status = 204, description = "Turned in"))
+)]
 async fn turn_in(Ms(ms): Ms, Path((class, id)): Path<(String, String)>) -> Result<StatusCode> {
     ms.turn_in(&class, &id, false).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/microsoft/assignments/{class}/{id}/undo-turn-in",
+    params(("class" = String, Path), ("id" = String, Path)),
+    responses((status = 204, description = "Taken back"))
+)]
 async fn undo_turn_in(Ms(ms): Ms, Path((class, id)): Path<(String, String)>) -> Result<StatusCode> {
     ms.turn_in(&class, &id, true).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Assignment files are Graph drive item URLs; the browser goes to their SharePoint page.
-#[derive(Deserialize)]
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
 struct MailQuery {
+    /// inbox (the default), sent, archive or deleted.
     #[serde(default)]
     folder: String,
     cursor: Option<String>,
     #[serde(default)]
     unread: bool,
+    /// A search over the folder.
     #[serde(default)]
     q: String,
 }
 
+#[utoipa::path(get, path = "/api/v1/microsoft/mail", params(MailQuery), responses((status = 200, body = mail::Page)))]
 async fn mails(Ms(ms): Ms, Query(q): Query<MailQuery>) -> Result<Json<mail::Page>> {
     Ok(Json(ms.mails(&q.folder, q.cursor.as_deref(), q.unread, q.q.trim()).await?))
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
 struct Search {
     q: String,
 }
 
+/// People matching `q`, best first; none for less than two characters.
+#[utoipa::path(get, path = "/api/v1/microsoft/people", params(Search), responses((status = 200, body = Vec<Person>)))]
 async fn people(Ms(ms): Ms, Query(q): Query<Search>) -> Result<Json<Vec<people::Person>>> {
     Ok(Json(ms.people(&q.q).await?))
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, ToSchema)]
+#[schema(as = microsoft::NewChat)]
 struct NewChat {
+    /// Person ids.
     members: Vec<String>,
 }
 
-async fn open_chat(Ms(ms): Ms, Payload(c): Payload<NewChat>) -> Result<Json<Value>> {
-    Ok(Json(json!({"id": ms.open_chat(&c.members).await?})))
+#[derive(Serialize, ToSchema)]
+#[schema(as = microsoft::Opened)]
+struct Opened {
+    id: String,
 }
 
-#[derive(Deserialize)]
+/// The one-to-one chat with one person, else a new group chat.
+#[utoipa::path(post, path = "/api/v1/microsoft/chats", request_body = NewChat, responses((status = 200, body = Opened)))]
+async fn open_chat(Ms(ms): Ms, Payload(c): Payload<NewChat>) -> Result<Json<Opened>> {
+    Ok(Json(Opened { id: ms.open_chat(&c.members).await? }))
+}
+
+/// `id` is the mail replied to or forwarded.
+#[derive(Deserialize, ToSchema)]
+#[schema(as = microsoft::Compose)]
 struct Compose {
     #[serde(default)]
     mode: mail::Mode,
@@ -254,14 +401,23 @@ struct Compose {
     files: Vec<Attachment>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, ToSchema)]
+#[schema(as = microsoft::Attachment)]
 struct Attachment {
     name: String,
     #[serde(rename = "type")]
     kind: Option<String>,
+    /// The file, base64.
     data: String,
 }
 
+/// Sends a new mail, reply or forward.
+#[utoipa::path(
+    post,
+    path = "/api/v1/microsoft/mail/compose",
+    request_body = Compose,
+    responses((status = 204, description = "Sent"))
+)]
 async fn compose(Ms(ms): Ms, Payload(p): Payload<Compose>) -> Result<StatusCode> {
     if let Some(id) = &p.id {
         mail_ids(&[id])?;
@@ -287,6 +443,12 @@ async fn compose(Ms(ms): Ms, Payload(p): Payload<Compose>) -> Result<StatusCode>
     Ok(StatusCode::NO_CONTENT)
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/microsoft/mail/{mid}/attachments/{aid}",
+    params(("mid" = String, Path), ("aid" = String, Path), Download),
+    responses((status = 200, description = "The file", content_type = "application/octet-stream"))
+)]
 async fn mail_attachment(
     Ms(ms): Ms,
     Path((mid, aid)): Path<(String, String)>,
@@ -299,6 +461,12 @@ async fn mail_attachment(
 }
 
 /// A file from inside an S/MIME signed mail.
+#[utoipa::path(
+    get,
+    path = "/api/v1/microsoft/mail/{mid}/attachments/{aid}/parts/{n}",
+    params(("mid" = String, Path), ("aid" = String, Path), ("n" = usize, Path), Download),
+    responses((status = 200, description = "The file", content_type = "application/octet-stream"))
+)]
 async fn signed_part(
     Ms(ms): Ms,
     Path((mid, aid, n)): Path<(String, String, usize)>,

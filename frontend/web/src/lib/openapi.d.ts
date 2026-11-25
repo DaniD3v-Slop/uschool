@@ -174,6 +174,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/files/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The file, shown in the browser when its type is safe there. */
+        get: operations["open"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/files/{id}/children": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A Graph folder's files, folders first. */
+        get: operations["children"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me": {
         parameters: {
             query?: never;
@@ -183,6 +217,356 @@ export interface paths {
         };
         /** Every connection's state from the app's own records: it never waits on a school service. */
         get: operations["me"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/microsoft/assignments/{class}/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["assignment"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/microsoft/assignments/{class}/{id}/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Adds the raw body as a file to My work; it needs a Content-Length. */
+        post: operations["upload"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/microsoft/assignments/{class}/{id}/files/{resource}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Removes a file from My work. */
+        delete: operations["remove_file"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/microsoft/assignments/{class}/{id}/turn-in": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["turn_in"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/microsoft/assignments/{class}/{id}/undo-turn-in": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["undo_turn_in"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/microsoft/chats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["chats"];
+        put?: never;
+        /** The one-to-one chat with one person, else a new group chat. */
+        post: operations["open_chat"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/microsoft/chats/{conv}/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The newest messages, or older ones with the cursor. */
+        get: operations["messages"];
+        put?: never;
+        post: operations["send"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/microsoft/chats/{conv}/messages/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Edits an own message. */
+        put: operations["edit"];
+        post?: never;
+        /** Deletes an own message. */
+        delete: operations["delete_message"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/microsoft/chats/{conv}/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["mark_read"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/microsoft/mail": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["mails"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/microsoft/mail/compose": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Sends a new mail, reply or forward. */
+        post: operations["compose"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/microsoft/mail/unread": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Unread mails in the inbox. */
+        get: operations["unread"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/microsoft/mail/{mid}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One mail with its files; opening it marks it read. */
+        get: operations["mail"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/microsoft/mail/{mid}/attachments/{aid}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["mail_attachment"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/microsoft/mail/{mid}/attachments/{aid}/parts/{n}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A file from inside an S/MIME signed mail. */
+        get: operations["signed_part"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/microsoft/mail/{mid}/thread": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The mail's conversation, oldest first. */
+        get: operations["thread"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/microsoft/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["me"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/microsoft/media": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** An image of a Teams message, fetched with the user's login. */
+        get: operations["media"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/microsoft/people": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** People matching `q`, best first; none for less than two characters. */
+        get: operations["people"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/microsoft/teams": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["teams"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/microsoft/teams/{team}/channels/{channel}/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The channel's files folder. */
+        get: operations["channel_files"];
         put?: never;
         post?: never;
         delete?: never;
@@ -565,7 +949,7 @@ export interface components {
         };
         Course: {
             /** @description Teams: the channels in the own order. */
-            channels?: components["schemas"]["Team"][] | null;
+            channels?: components["schemas"]["microsoft.Team"][] | null;
             /** @description Moodle: the course total once graded. */
             grade?: string | null;
             hidden: boolean;
@@ -621,7 +1005,7 @@ export interface components {
             failed?: components["schemas"]["ErrorBody"][];
             items: {
                 /** @description Teams: the channels in the own order. */
-                channels?: components["schemas"]["Team"][] | null;
+                channels?: components["schemas"]["microsoft.Team"][] | null;
                 /** @description Moodle: the course total once graded. */
                 grade?: string | null;
                 hidden: boolean;
@@ -672,15 +1056,6 @@ export interface components {
         };
         /** @enum {string} */
         TaskState: "open" | "submitted" | "returned" | "graded";
-        /** @description A team or channel as shown: `name` is the own display name (prefs), `original` Microsoft's. */
-        Team: {
-            /** @description A team's channels; a channel has none. */
-            channels?: components["schemas"]["Team"][] | null;
-            hidden: boolean;
-            id: string;
-            name: string;
-            original: string;
-        };
         "books.Book": {
             done: number;
             error?: string | null;
@@ -746,6 +1121,236 @@ export interface components {
         "books.TocEntry": {
             page: number;
             title: string;
+        };
+        "microsoft.Action": {
+            assignment?: components["schemas"]["microsoft.AssignmentLink"] | null;
+            title: string;
+            url: string;
+        };
+        "microsoft.Address": {
+            address: string;
+            name: string;
+        };
+        "microsoft.Assignment": {
+            assigned?: string | null;
+            classId: string;
+            className: string;
+            closes?: string | null;
+            done: boolean;
+            due?: string | null;
+            id: string;
+            /** Format: double */
+            points?: number | null;
+            status?: string | null;
+            title: string;
+            webUrl?: string | null;
+        };
+        "microsoft.AssignmentDetail": components["schemas"]["microsoft.Assignment"] & {
+            canEdit?: boolean | null;
+            canUndo?: boolean | null;
+            instructions: string;
+            lateAllowed?: boolean | null;
+            resources: components["schemas"]["microsoft.Resource"][];
+            submission?: components["schemas"]["microsoft.Submission"] | null;
+        };
+        "microsoft.AssignmentLink": {
+            classId: string;
+            id: string;
+        };
+        "microsoft.Attachment": {
+            /** @description The file, base64. */
+            data: string;
+            name: string;
+            type?: string | null;
+        };
+        "microsoft.Block": {
+            bold: boolean;
+            size: string;
+            subtle: boolean;
+            text: string;
+        };
+        "microsoft.Card": {
+            actions: components["schemas"]["microsoft.Action"][];
+            blocks: components["schemas"]["microsoft.Block"][];
+            images: string[];
+        };
+        "microsoft.ChannelFolder": {
+            id: string;
+            items: components["schemas"]["microsoft.Item"][];
+            name: string;
+            webUrl?: string | null;
+        };
+        "microsoft.Chat": {
+            hidden: boolean;
+            id: string;
+            kind: components["schemas"]["microsoft.ChatKind"];
+            last?: components["schemas"]["microsoft.Last"] | null;
+            /** @description The own name, else the chat service's title. */
+            name: string;
+            original: string;
+            unread: boolean;
+        };
+        "microsoft.ChatFile": {
+            name: string;
+            /** Format: int64 */
+            size?: number | null;
+            type: string;
+            url?: string | null;
+        };
+        /** @enum {string} */
+        "microsoft.ChatKind": "chat" | "meeting" | "channel";
+        /** @description `id` is the mail replied to or forwarded. */
+        "microsoft.Compose": {
+            cc?: string[];
+            files?: components["schemas"]["microsoft.Attachment"][];
+            html?: string;
+            id?: string | null;
+            mode?: components["schemas"]["microsoft.Mode"];
+            subject?: string;
+            to?: string[];
+        };
+        "microsoft.Folder": {
+            items: components["schemas"]["microsoft.Item"][];
+        };
+        /**
+         * @description How a message's `html` is meant: sanitized HTML or plain text.
+         * @enum {string}
+         */
+        "microsoft.Format": "html" | "text";
+        "microsoft.Item": {
+            /** Format: int64 */
+            count?: number | null;
+            folder: boolean;
+            /** @description The file id: `/api/v1/files/{id}` opens a file, `/api/v1/files/{id}/children` lists a folder. */
+            id: string;
+            modified?: string | null;
+            name: string;
+            /** Format: int64 */
+            size?: number | null;
+            webUrl?: string | null;
+        };
+        "microsoft.Last": {
+            from: string;
+            mine: boolean;
+            text: string;
+            time?: string | null;
+        };
+        "microsoft.Mail": components["schemas"]["microsoft.MailSummary"] & {
+            cc: components["schemas"]["microsoft.Address"][];
+            files: components["schemas"]["microsoft.MailFile"][];
+            html: string;
+        };
+        "microsoft.MailFile": {
+            id: string;
+            name: string;
+            /** Format: int64 */
+            size?: number | null;
+            type: string;
+            url: string;
+        };
+        "microsoft.MailSummary": {
+            attachments: boolean;
+            flagged: boolean;
+            from: components["schemas"]["microsoft.Address"];
+            id: string;
+            preview: string;
+            read: boolean;
+            subject: string;
+            time?: string | null;
+            to: components["schemas"]["microsoft.Address"][];
+        };
+        "microsoft.Mails": {
+            cursor?: string | null;
+            messages: components["schemas"]["microsoft.MailSummary"][];
+        };
+        "microsoft.Me": {
+            id: string;
+            mail?: string | null;
+            name: string;
+        };
+        "microsoft.Message": {
+            cards: components["schemas"]["microsoft.Card"][];
+            deleted: boolean;
+            edited: boolean;
+            files: components["schemas"]["microsoft.ChatFile"][];
+            format: components["schemas"]["microsoft.Format"];
+            from: string;
+            fromId: string;
+            html: string;
+            id: string;
+            mine: boolean;
+            subject?: string | null;
+            time?: string | null;
+        };
+        "microsoft.Messages": {
+            cursor?: string | null;
+            messages: components["schemas"]["microsoft.Message"][];
+        };
+        /** @enum {string} */
+        "microsoft.Mode": "new" | "reply" | "replyAll" | "forward";
+        "microsoft.NewChat": {
+            /** @description Person ids. */
+            members: string[];
+        };
+        "microsoft.Opened": {
+            id: string;
+        };
+        "microsoft.Person": {
+            address?: string | null;
+            hidden: boolean;
+            id: string;
+            /** @description The own name, else the directory's. */
+            name: string;
+            original: string;
+            /** @description A school account: chats can be opened with it. */
+            user: boolean;
+        };
+        "microsoft.Read": {
+            /** @description The newest message seen. */
+            messageId: string;
+        };
+        "microsoft.Resource": {
+            /** @description A Graph file, opened at `/api/v1/files/{file}`. */
+            file?: string | null;
+            id?: string | null;
+            kind: string;
+            name: string;
+            /** @description Any other link. */
+            url?: string | null;
+        };
+        "microsoft.Sent": {
+            clientId: string;
+            id: string;
+        };
+        "microsoft.Submission": {
+            feedback: string[];
+            id: string;
+            /** Format: double */
+            points?: number | null;
+            resources: components["schemas"]["microsoft.Resource"][];
+            returned?: string | null;
+            status?: string | null;
+            submitted?: string | null;
+        };
+        /** @description A team or channel as shown: `name` is the own display name (prefs), `original` Microsoft's. */
+        "microsoft.Team": {
+            /** @description A team's channels; a channel has none. */
+            channels?: components["schemas"]["microsoft.Team"][] | null;
+            hidden: boolean;
+            id: string;
+            name: string;
+            original: string;
+        };
+        "microsoft.Text": {
+            text?: string;
+        };
+        "microsoft.Thread": {
+            messages: components["schemas"]["microsoft.Mail"][];
+            subject: string;
+        };
+        "microsoft.Unread": {
+            /** Format: int64 */
+            count: number;
         };
         "moodle.Answer": {
             /** @description Option ids; one unless the choice allows several. */
@@ -1365,6 +1970,63 @@ export interface operations {
             default: components["responses"]["ErrorBody"];
         };
     };
+    open: {
+        parameters: {
+            query?: {
+                /** @description As a download even when the browser could show it. */
+                download?: boolean;
+                /** @description A redirect to the file's own web page (Office on the web); Graph files only. */
+                web?: boolean;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The file */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": unknown;
+                };
+            };
+            /** @description The file's web page, with `web` */
+            302: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["ErrorBody"];
+        };
+    };
+    children: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["microsoft.Folder"];
+                };
+            };
+            default: components["responses"]["ErrorBody"];
+        };
+    };
     me: {
         parameters: {
             query?: never;
@@ -1380,6 +2042,571 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Me"];
+                };
+            };
+            default: components["responses"]["ErrorBody"];
+        };
+    };
+    assignment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                class: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["microsoft.AssignmentDetail"];
+                };
+            };
+            default: components["responses"]["ErrorBody"];
+        };
+    };
+    upload: {
+        parameters: {
+            query: {
+                name: string;
+            };
+            header?: never;
+            path: {
+                class: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": number[];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["microsoft.Resource"];
+                };
+            };
+            default: components["responses"]["ErrorBody"];
+        };
+    };
+    remove_file: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                class: string;
+                id: string;
+                resource: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["ErrorBody"];
+        };
+    };
+    turn_in: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                class: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Turned in */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["ErrorBody"];
+        };
+    };
+    undo_turn_in: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                class: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Taken back */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["ErrorBody"];
+        };
+    };
+    chats: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["microsoft.Chat"][];
+                };
+            };
+            default: components["responses"]["ErrorBody"];
+        };
+    };
+    open_chat: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["microsoft.NewChat"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["microsoft.Opened"];
+                };
+            };
+            default: components["responses"]["ErrorBody"];
+        };
+    };
+    messages: {
+        parameters: {
+            query?: {
+                /** @description The `cursor` of the previous page. */
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                conv: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["microsoft.Messages"];
+                };
+            };
+            default: components["responses"]["ErrorBody"];
+        };
+    };
+    send: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conv: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["microsoft.Text"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["microsoft.Sent"];
+                };
+            };
+            default: components["responses"]["ErrorBody"];
+        };
+    };
+    edit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conv: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["microsoft.Text"];
+            };
+        };
+        responses: {
+            /** @description Edited */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["ErrorBody"];
+        };
+    };
+    delete_message: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conv: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["ErrorBody"];
+        };
+    };
+    mark_read: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conv: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["microsoft.Read"];
+            };
+        };
+        responses: {
+            /** @description Marked read */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["ErrorBody"];
+        };
+    };
+    mails: {
+        parameters: {
+            query?: {
+                /** @description inbox (the default), sent, archive or deleted. */
+                folder?: string;
+                cursor?: string;
+                unread?: boolean;
+                /** @description A search over the folder. */
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["microsoft.Mails"];
+                };
+            };
+            default: components["responses"]["ErrorBody"];
+        };
+    };
+    compose: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["microsoft.Compose"];
+            };
+        };
+        responses: {
+            /** @description Sent */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["ErrorBody"];
+        };
+    };
+    unread: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["microsoft.Unread"];
+                };
+            };
+            default: components["responses"]["ErrorBody"];
+        };
+    };
+    mail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                mid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["microsoft.Mail"];
+                };
+            };
+            default: components["responses"]["ErrorBody"];
+        };
+    };
+    mail_attachment: {
+        parameters: {
+            query?: {
+                /** @description As a download even when the browser could show it. */
+                download?: boolean;
+            };
+            header?: never;
+            path: {
+                mid: string;
+                aid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The file */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": unknown;
+                };
+            };
+            default: components["responses"]["ErrorBody"];
+        };
+    };
+    signed_part: {
+        parameters: {
+            query?: {
+                /** @description As a download even when the browser could show it. */
+                download?: boolean;
+            };
+            header?: never;
+            path: {
+                mid: string;
+                aid: string;
+                n: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The file */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": unknown;
+                };
+            };
+            default: components["responses"]["ErrorBody"];
+        };
+    };
+    thread: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                mid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["microsoft.Thread"];
+                };
+            };
+            default: components["responses"]["ErrorBody"];
+        };
+    };
+    me: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["microsoft.Me"];
+                };
+            };
+            default: components["responses"]["ErrorBody"];
+        };
+    };
+    media: {
+        parameters: {
+            query: {
+                /** @description An image URL of a Teams message. */
+                url: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The image */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/*": unknown;
+                };
+            };
+            default: components["responses"]["ErrorBody"];
+        };
+    };
+    people: {
+        parameters: {
+            query: {
+                q: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["microsoft.Person"][];
+                };
+            };
+            default: components["responses"]["ErrorBody"];
+        };
+    };
+    teams: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["microsoft.Team"][];
+                };
+            };
+            default: components["responses"]["ErrorBody"];
+        };
+    };
+    channel_files: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                team: string;
+                channel: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["microsoft.ChannelFolder"];
                 };
             };
             default: components["responses"]["ErrorBody"];

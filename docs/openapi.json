@@ -366,6 +366,84 @@
         }
       }
     },
+    "/api/v1/files/{id}": {
+      "get": {
+        "summary": "The file, shown in the browser when its type is safe there.",
+        "operationId": "open",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "download",
+            "in": "query",
+            "description": "As a download even when the browser could show it.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "web",
+            "in": "query",
+            "description": "A redirect to the file's own web page (Office on the web); Graph files only.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The file",
+            "content": {
+              "application/octet-stream": {}
+            }
+          },
+          "302": {
+            "description": "The file's web page, with `web`"
+          },
+          "default": {
+            "$ref": "#/components/responses/ErrorBody"
+          }
+        }
+      }
+    },
+    "/api/v1/files/{id}/children": {
+      "get": {
+        "summary": "A Graph folder's files, folders first.",
+        "operationId": "children",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/microsoft.Folder"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ErrorBody"
+          }
+        }
+      }
+    },
     "/api/v1/me": {
       "get": {
         "summary": "Every connection's state from the app's own records: it never waits on a school service.",
@@ -376,6 +454,832 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Me"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ErrorBody"
+          }
+        }
+      }
+    },
+    "/api/v1/microsoft/assignments/{class}/{id}": {
+      "get": {
+        "operationId": "assignment",
+        "parameters": [
+          {
+            "name": "class",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/microsoft.AssignmentDetail"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ErrorBody"
+          }
+        }
+      }
+    },
+    "/api/v1/microsoft/assignments/{class}/{id}/files": {
+      "post": {
+        "summary": "Adds the raw body as a file to My work; it needs a Content-Length.",
+        "operationId": "upload",
+        "parameters": [
+          {
+            "name": "class",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "name",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "format": "int32",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/microsoft.Resource"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ErrorBody"
+          }
+        }
+      }
+    },
+    "/api/v1/microsoft/assignments/{class}/{id}/files/{resource}": {
+      "delete": {
+        "summary": "Removes a file from My work.",
+        "operationId": "remove_file",
+        "parameters": [
+          {
+            "name": "class",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "resource",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed"
+          },
+          "default": {
+            "$ref": "#/components/responses/ErrorBody"
+          }
+        }
+      }
+    },
+    "/api/v1/microsoft/assignments/{class}/{id}/turn-in": {
+      "post": {
+        "operationId": "turn_in",
+        "parameters": [
+          {
+            "name": "class",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Turned in"
+          },
+          "default": {
+            "$ref": "#/components/responses/ErrorBody"
+          }
+        }
+      }
+    },
+    "/api/v1/microsoft/assignments/{class}/{id}/undo-turn-in": {
+      "post": {
+        "operationId": "undo_turn_in",
+        "parameters": [
+          {
+            "name": "class",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Taken back"
+          },
+          "default": {
+            "$ref": "#/components/responses/ErrorBody"
+          }
+        }
+      }
+    },
+    "/api/v1/microsoft/chats": {
+      "get": {
+        "operationId": "chats",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/microsoft.Chat"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ErrorBody"
+          }
+        }
+      },
+      "post": {
+        "summary": "The one-to-one chat with one person, else a new group chat.",
+        "operationId": "open_chat",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/microsoft.NewChat"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/microsoft.Opened"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ErrorBody"
+          }
+        }
+      }
+    },
+    "/api/v1/microsoft/chats/{conv}/messages": {
+      "get": {
+        "summary": "The newest messages, or older ones with the cursor.",
+        "operationId": "messages",
+        "parameters": [
+          {
+            "name": "conv",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "The `cursor` of the previous page.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/microsoft.Messages"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ErrorBody"
+          }
+        }
+      },
+      "post": {
+        "operationId": "send",
+        "parameters": [
+          {
+            "name": "conv",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/microsoft.Text"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/microsoft.Sent"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ErrorBody"
+          }
+        }
+      }
+    },
+    "/api/v1/microsoft/chats/{conv}/messages/{id}": {
+      "put": {
+        "summary": "Edits an own message.",
+        "operationId": "edit",
+        "parameters": [
+          {
+            "name": "conv",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/microsoft.Text"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Edited"
+          },
+          "default": {
+            "$ref": "#/components/responses/ErrorBody"
+          }
+        }
+      },
+      "delete": {
+        "summary": "Deletes an own message.",
+        "operationId": "delete_message",
+        "parameters": [
+          {
+            "name": "conv",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "default": {
+            "$ref": "#/components/responses/ErrorBody"
+          }
+        }
+      }
+    },
+    "/api/v1/microsoft/chats/{conv}/read": {
+      "post": {
+        "operationId": "mark_read",
+        "parameters": [
+          {
+            "name": "conv",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/microsoft.Read"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Marked read"
+          },
+          "default": {
+            "$ref": "#/components/responses/ErrorBody"
+          }
+        }
+      }
+    },
+    "/api/v1/microsoft/mail": {
+      "get": {
+        "operationId": "mails",
+        "parameters": [
+          {
+            "name": "folder",
+            "in": "query",
+            "description": "inbox (the default), sent, archive or deleted.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "unread",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "A search over the folder.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/microsoft.Mails"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ErrorBody"
+          }
+        }
+      }
+    },
+    "/api/v1/microsoft/mail/compose": {
+      "post": {
+        "summary": "Sends a new mail, reply or forward.",
+        "operationId": "compose",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/microsoft.Compose"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Sent"
+          },
+          "default": {
+            "$ref": "#/components/responses/ErrorBody"
+          }
+        }
+      }
+    },
+    "/api/v1/microsoft/mail/unread": {
+      "get": {
+        "summary": "Unread mails in the inbox.",
+        "operationId": "unread",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/microsoft.Unread"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ErrorBody"
+          }
+        }
+      }
+    },
+    "/api/v1/microsoft/mail/{mid}": {
+      "get": {
+        "summary": "One mail with its files; opening it marks it read.",
+        "operationId": "mail",
+        "parameters": [
+          {
+            "name": "mid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/microsoft.Mail"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ErrorBody"
+          }
+        }
+      }
+    },
+    "/api/v1/microsoft/mail/{mid}/attachments/{aid}": {
+      "get": {
+        "operationId": "mail_attachment",
+        "parameters": [
+          {
+            "name": "mid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "aid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "download",
+            "in": "query",
+            "description": "As a download even when the browser could show it.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The file",
+            "content": {
+              "application/octet-stream": {}
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ErrorBody"
+          }
+        }
+      }
+    },
+    "/api/v1/microsoft/mail/{mid}/attachments/{aid}/parts/{n}": {
+      "get": {
+        "summary": "A file from inside an S/MIME signed mail.",
+        "operationId": "signed_part",
+        "parameters": [
+          {
+            "name": "mid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "aid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "n",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "download",
+            "in": "query",
+            "description": "As a download even when the browser could show it.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The file",
+            "content": {
+              "application/octet-stream": {}
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ErrorBody"
+          }
+        }
+      }
+    },
+    "/api/v1/microsoft/mail/{mid}/thread": {
+      "get": {
+        "summary": "The mail's conversation, oldest first.",
+        "operationId": "thread",
+        "parameters": [
+          {
+            "name": "mid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/microsoft.Thread"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ErrorBody"
+          }
+        }
+      }
+    },
+    "/api/v1/microsoft/me": {
+      "get": {
+        "operationId": "me",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/microsoft.Me"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ErrorBody"
+          }
+        }
+      }
+    },
+    "/api/v1/microsoft/media": {
+      "get": {
+        "summary": "An image of a Teams message, fetched with the user's login.",
+        "operationId": "media",
+        "parameters": [
+          {
+            "name": "url",
+            "in": "query",
+            "description": "An image URL of a Teams message.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The image",
+            "content": {
+              "image/*": {}
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ErrorBody"
+          }
+        }
+      }
+    },
+    "/api/v1/microsoft/people": {
+      "get": {
+        "summary": "People matching `q`, best first; none for less than two characters.",
+        "operationId": "people",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/microsoft.Person"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ErrorBody"
+          }
+        }
+      }
+    },
+    "/api/v1/microsoft/teams": {
+      "get": {
+        "operationId": "teams",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/microsoft.Team"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ErrorBody"
+          }
+        }
+      }
+    },
+    "/api/v1/microsoft/teams/{team}/channels/{channel}/files": {
+      "get": {
+        "summary": "The channel's files folder.",
+        "operationId": "channel_files",
+        "parameters": [
+          {
+            "name": "team",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "channel",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/microsoft.ChannelFolder"
                 }
               }
             }
@@ -1251,7 +2155,7 @@
               "null"
             ],
             "items": {
-              "$ref": "#/components/schemas/Team"
+              "$ref": "#/components/schemas/microsoft.Team"
             },
             "description": "Teams: the channels in the own order."
           },
@@ -1459,7 +2363,7 @@
                     "null"
                   ],
                   "items": {
-                    "$ref": "#/components/schemas/Team"
+                    "$ref": "#/components/schemas/microsoft.Team"
                   },
                   "description": "Teams: the channels in the own order."
                 },
@@ -1631,40 +2535,6 @@
           "returned",
           "graded"
         ]
-      },
-      "Team": {
-        "type": "object",
-        "description": "A team or channel as shown: `name` is the own display name (prefs), `original` Microsoft's.",
-        "required": [
-          "id",
-          "name",
-          "original",
-          "hidden"
-        ],
-        "properties": {
-          "channels": {
-            "type": [
-              "array",
-              "null"
-            ],
-            "items": {
-              "$ref": "#/components/schemas/Team"
-            },
-            "description": "A team's channels; a channel has none."
-          },
-          "hidden": {
-            "type": "boolean"
-          },
-          "id": {
-            "type": "string"
-          },
-          "name": {
-            "type": "string"
-          },
-          "original": {
-            "type": "string"
-          }
-        }
       },
       "books.Book": {
         "type": "object",
@@ -1921,6 +2791,984 @@
           },
           "title": {
             "type": "string"
+          }
+        }
+      },
+      "microsoft.Action": {
+        "type": "object",
+        "required": [
+          "title",
+          "url"
+        ],
+        "properties": {
+          "assignment": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/microsoft.AssignmentLink"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        }
+      },
+      "microsoft.Address": {
+        "type": "object",
+        "required": [
+          "name",
+          "address"
+        ],
+        "properties": {
+          "address": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "microsoft.Assignment": {
+        "type": "object",
+        "required": [
+          "id",
+          "classId",
+          "className",
+          "title",
+          "done"
+        ],
+        "properties": {
+          "assigned": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "classId": {
+            "type": "string"
+          },
+          "className": {
+            "type": "string"
+          },
+          "closes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "done": {
+            "type": "boolean"
+          },
+          "due": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "points": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "status": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "webUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "microsoft.AssignmentDetail": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/microsoft.Assignment"
+          },
+          {
+            "type": "object",
+            "required": [
+              "instructions",
+              "resources"
+            ],
+            "properties": {
+              "canEdit": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "canUndo": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "instructions": {
+                "type": "string"
+              },
+              "lateAllowed": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "resources": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/microsoft.Resource"
+                }
+              },
+              "submission": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/microsoft.Submission"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "microsoft.AssignmentLink": {
+        "type": "object",
+        "required": [
+          "classId",
+          "id"
+        ],
+        "properties": {
+          "classId": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          }
+        }
+      },
+      "microsoft.Attachment": {
+        "type": "object",
+        "required": [
+          "name",
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "string",
+            "description": "The file, base64."
+          },
+          "name": {
+            "type": "string"
+          },
+          "type": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "microsoft.Block": {
+        "type": "object",
+        "required": [
+          "text",
+          "size",
+          "bold",
+          "subtle"
+        ],
+        "properties": {
+          "bold": {
+            "type": "boolean"
+          },
+          "size": {
+            "type": "string"
+          },
+          "subtle": {
+            "type": "boolean"
+          },
+          "text": {
+            "type": "string"
+          }
+        }
+      },
+      "microsoft.Card": {
+        "type": "object",
+        "required": [
+          "blocks",
+          "images",
+          "actions"
+        ],
+        "properties": {
+          "actions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/microsoft.Action"
+            }
+          },
+          "blocks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/microsoft.Block"
+            }
+          },
+          "images": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "microsoft.ChannelFolder": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "items"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/microsoft.Item"
+            }
+          },
+          "name": {
+            "type": "string"
+          },
+          "webUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "microsoft.Chat": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "name",
+          "original",
+          "hidden",
+          "unread"
+        ],
+        "properties": {
+          "hidden": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/microsoft.ChatKind"
+          },
+          "last": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/microsoft.Last"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "type": "string",
+            "description": "The own name, else the chat service's title."
+          },
+          "original": {
+            "type": "string"
+          },
+          "unread": {
+            "type": "boolean"
+          }
+        }
+      },
+      "microsoft.ChatFile": {
+        "type": "object",
+        "required": [
+          "name",
+          "type"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "size": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 0
+          },
+          "type": {
+            "type": "string"
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "microsoft.ChatKind": {
+        "type": "string",
+        "enum": [
+          "chat",
+          "meeting",
+          "channel"
+        ]
+      },
+      "microsoft.Compose": {
+        "type": "object",
+        "description": "`id` is the mail replied to or forwarded.",
+        "properties": {
+          "cc": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/microsoft.Attachment"
+            }
+          },
+          "html": {
+            "type": "string"
+          },
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "mode": {
+            "$ref": "#/components/schemas/microsoft.Mode"
+          },
+          "subject": {
+            "type": "string"
+          },
+          "to": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "microsoft.Folder": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/microsoft.Item"
+            }
+          }
+        }
+      },
+      "microsoft.Format": {
+        "type": "string",
+        "description": "How a message's `html` is meant: sanitized HTML or plain text.",
+        "enum": [
+          "html",
+          "text"
+        ]
+      },
+      "microsoft.Item": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "folder"
+        ],
+        "properties": {
+          "count": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 0
+          },
+          "folder": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string",
+            "description": "The file id: `/api/v1/files/{id}` opens a file, `/api/v1/files/{id}/children` lists a folder."
+          },
+          "modified": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "size": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 0
+          },
+          "webUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "microsoft.Last": {
+        "type": "object",
+        "required": [
+          "text",
+          "from",
+          "mine"
+        ],
+        "properties": {
+          "from": {
+            "type": "string"
+          },
+          "mine": {
+            "type": "boolean"
+          },
+          "text": {
+            "type": "string"
+          },
+          "time": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "microsoft.Mail": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/microsoft.MailSummary"
+          },
+          {
+            "type": "object",
+            "required": [
+              "cc",
+              "html",
+              "files"
+            ],
+            "properties": {
+              "cc": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/microsoft.Address"
+                }
+              },
+              "files": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/microsoft.MailFile"
+                }
+              },
+              "html": {
+                "type": "string"
+              }
+            }
+          }
+        ]
+      },
+      "microsoft.MailFile": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "type",
+          "url"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "size": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 0
+          },
+          "type": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        }
+      },
+      "microsoft.MailSummary": {
+        "type": "object",
+        "required": [
+          "id",
+          "subject",
+          "from",
+          "to",
+          "read",
+          "preview",
+          "attachments",
+          "flagged"
+        ],
+        "properties": {
+          "attachments": {
+            "type": "boolean"
+          },
+          "flagged": {
+            "type": "boolean"
+          },
+          "from": {
+            "$ref": "#/components/schemas/microsoft.Address"
+          },
+          "id": {
+            "type": "string"
+          },
+          "preview": {
+            "type": "string"
+          },
+          "read": {
+            "type": "boolean"
+          },
+          "subject": {
+            "type": "string"
+          },
+          "time": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "to": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/microsoft.Address"
+            }
+          }
+        }
+      },
+      "microsoft.Mails": {
+        "type": "object",
+        "required": [
+          "messages"
+        ],
+        "properties": {
+          "cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "messages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/microsoft.MailSummary"
+            }
+          }
+        }
+      },
+      "microsoft.Me": {
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "mail": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "microsoft.Message": {
+        "type": "object",
+        "required": [
+          "id",
+          "fromId",
+          "from",
+          "mine",
+          "html",
+          "format",
+          "cards",
+          "files",
+          "edited",
+          "deleted"
+        ],
+        "properties": {
+          "cards": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/microsoft.Card"
+            }
+          },
+          "deleted": {
+            "type": "boolean"
+          },
+          "edited": {
+            "type": "boolean"
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/microsoft.ChatFile"
+            }
+          },
+          "format": {
+            "$ref": "#/components/schemas/microsoft.Format"
+          },
+          "from": {
+            "type": "string"
+          },
+          "fromId": {
+            "type": "string"
+          },
+          "html": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "mine": {
+            "type": "boolean"
+          },
+          "subject": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "time": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "microsoft.Messages": {
+        "type": "object",
+        "required": [
+          "messages"
+        ],
+        "properties": {
+          "cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "messages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/microsoft.Message"
+            }
+          }
+        }
+      },
+      "microsoft.Mode": {
+        "type": "string",
+        "enum": [
+          "new",
+          "reply",
+          "replyAll",
+          "forward"
+        ]
+      },
+      "microsoft.NewChat": {
+        "type": "object",
+        "required": [
+          "members"
+        ],
+        "properties": {
+          "members": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Person ids."
+          }
+        }
+      },
+      "microsoft.Opened": {
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        }
+      },
+      "microsoft.Person": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "original",
+          "hidden",
+          "user"
+        ],
+        "properties": {
+          "address": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "hidden": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "description": "The own name, else the directory's."
+          },
+          "original": {
+            "type": "string"
+          },
+          "user": {
+            "type": "boolean",
+            "description": "A school account: chats can be opened with it."
+          }
+        }
+      },
+      "microsoft.Read": {
+        "type": "object",
+        "required": [
+          "messageId"
+        ],
+        "properties": {
+          "messageId": {
+            "type": "string",
+            "description": "The newest message seen."
+          }
+        }
+      },
+      "microsoft.Resource": {
+        "type": "object",
+        "required": [
+          "name",
+          "kind"
+        ],
+        "properties": {
+          "file": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A Graph file, opened at `/api/v1/files/{file}`."
+          },
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "kind": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Any other link."
+          }
+        }
+      },
+      "microsoft.Sent": {
+        "type": "object",
+        "required": [
+          "id",
+          "clientId"
+        ],
+        "properties": {
+          "clientId": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          }
+        }
+      },
+      "microsoft.Submission": {
+        "type": "object",
+        "required": [
+          "id",
+          "resources",
+          "feedback"
+        ],
+        "properties": {
+          "feedback": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "id": {
+            "type": "string"
+          },
+          "points": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "resources": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/microsoft.Resource"
+            }
+          },
+          "returned": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "submitted": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "microsoft.Team": {
+        "type": "object",
+        "description": "A team or channel as shown: `name` is the own display name (prefs), `original` Microsoft's.",
+        "required": [
+          "id",
+          "name",
+          "original",
+          "hidden"
+        ],
+        "properties": {
+          "channels": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/microsoft.Team"
+            },
+            "description": "A team's channels; a channel has none."
+          },
+          "hidden": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "original": {
+            "type": "string"
+          }
+        }
+      },
+      "microsoft.Text": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        }
+      },
+      "microsoft.Thread": {
+        "type": "object",
+        "required": [
+          "subject",
+          "messages"
+        ],
+        "properties": {
+          "messages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/microsoft.Mail"
+            }
+          },
+          "subject": {
+            "type": "string"
+          }
+        }
+      },
+      "microsoft.Unread": {
+        "type": "object",
+        "required": [
+          "count"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
           }
         }
       },

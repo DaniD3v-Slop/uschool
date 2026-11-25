@@ -34,6 +34,7 @@ pub struct RawTeam {
 
 /// A team or channel as shown: `name` is the own display name (prefs), `original` Microsoft's.
 #[derive(Serialize, ToSchema)]
+#[schema(as = microsoft::Team)]
 pub struct Team {
     pub id: String,
     pub name: String,
@@ -45,8 +46,9 @@ pub struct Team {
     pub channels: Option<Vec<Team>>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
+#[schema(as = microsoft::Item)]
 pub struct Item {
     /// The file id: `/api/v1/files/{id}` opens a file, `/api/v1/files/{id}/children` lists a folder.
     pub id: String,
@@ -58,8 +60,9 @@ pub struct Item {
     pub web_url: Option<String>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
+#[schema(as = microsoft::ChannelFolder)]
 pub struct ChannelFolder {
     pub id: String,
     pub name: String,
@@ -67,7 +70,8 @@ pub struct ChannelFolder {
     pub items: Vec<Item>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ToSchema)]
+#[schema(as = microsoft::Folder)]
 pub struct Folder {
     pub items: Vec<Item>,
 }

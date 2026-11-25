@@ -5,16 +5,17 @@
 use std::sync::LazyLock;
 
 use axum::{
-    Json, Router,
+    Json,
     body::Body,
     extract::State,
     http::{HeaderMap, HeaderValue, StatusCode, header},
     response::{IntoResponse, Response},
-    routing::get,
 };
 use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
 use regex::Regex;
 use serde::Deserialize;
+use utoipa::IntoParams;
+use utoipa_axum::{router::OpenApiRouter, routes};
 
 use crate::{
     App,
@@ -64,11 +65,12 @@ impl FileId {
     }
 }
 
-pub fn routes() -> Router<App> {
-    Router::new().route("/api/v1/files/{id}", get(open)).route("/api/v1/files/{id}/children", get(children))
+pub fn routes() -> OpenApiRouter<App> {
+    OpenApiRouter::new().routes(routes!(open)).routes(routes!(children))
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
 struct Open {
     /// As a download even when the browser could show it.
     #[serde(default)]
@@ -78,6 +80,16 @@ struct Open {
     web: bool,
 }
 
+/// The file, shown in the browser when its type is safe there.
+#[utoipa::path(
+    get,
+    path = "/api/v1/files/{id}",
+    params(("id" = String, Path), Open),
+    responses(
+        (status = 200, description = "The file", content_type = "application/octet-stream"),
+        (status = 302, description = "The file's web page, with `web`")
+    )
+)]
 async fn open(State(app): State<App>, user: UserId, Path(id): Path<FileId>, Query(q): Query<Open>) -> Result<Response> {
     match id {
         FileId::Drive(drive, item) => {
@@ -99,6 +111,12 @@ async fn open(State(app): State<App>, user: UserId, Path(id): Path<FileId>, Quer
 }
 
 /// A Graph folder's files, folders first.
+#[utoipa::path(
+    get,
+    path = "/api/v1/files/{id}/children",
+    params(("id" = String, Path)),
+    responses((status = 200, body = Folder))
+)]
 async fn children(State(app): State<App>, user: UserId, Path(id): Path<FileId>) -> Result<Json<Folder>> {
     let FileId::Drive(drive, item) = id else {
         return Err(Error::bad("Only Teams folders have children"));

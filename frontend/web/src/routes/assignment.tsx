@@ -93,7 +93,7 @@ export function AssignmentView({ classId, id, compact }: { classId: string; id: 
                     sub.status === 'working' ? 'bg-white/5 text-muted-foreground' : 'bg-primary/15 text-primary',
                   )}
                 >
-                  {STATUS[sub.status] ?? sub.status}
+                  {STATUS[sub.status ?? ''] ?? sub.status}
                 </span>
               )}
             </div>
@@ -216,11 +216,11 @@ function MyWork({ a }: { a: AssignmentDetail }) {
             ) : (
               <span className="flex-1 truncate">{r.name || 'File'}</span>
             )}
-            {a.canEdit && (
+            {a.canEdit && r.id && (
               <button
                 className="rounded p-1 text-muted-foreground hover:bg-white/10 hover:text-foreground disabled:opacity-50"
                 disabled={busy}
-                onClick={() => void run(() => api.removeWork(a.classId, a.id, r.id))}
+                onClick={() => void run(() => api.removeWork(a.classId, a.id, r.id!))}
                 aria-label="Remove"
               >
                 <X className="size-4" />

@@ -10,6 +10,7 @@ use reqwest::Method;
 use serde::Serialize;
 use serde_json::{Value, json};
 use url::Url;
+use utoipa::ToSchema;
 
 use super::{COMPONENT, Microsoft, check, show, teams::DRIVE_ID, text};
 use crate::{
@@ -25,8 +26,9 @@ const CHUNK: usize = 5 * 1024 * 1024;
 static DRIVE_ITEM: LazyLock<regex::Regex> =
     LazyLock::new(|| regex::Regex::new(r"^drives/([^/]+)/items/([^/]+)$").expect("static regex"));
 
-#[derive(Serialize)]
+#[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
+#[schema(as = microsoft::Assignment)]
 pub struct Assignment {
     pub id: String,
     pub class_id: String,
@@ -37,12 +39,13 @@ pub struct Assignment {
     pub assigned: Option<String>,
     pub done: bool,
     pub status: Option<String>,
-    pub points: Value,
+    pub points: Option<f64>,
     pub web_url: Option<String>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
+#[schema(as = microsoft::AssignmentDetail)]
 pub struct Detail {
     #[serde(flatten)]
     pub assignment: Assignment,
@@ -58,7 +61,8 @@ pub struct Detail {
     pub late_allowed: Option<bool>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ToSchema)]
+#[schema(as = microsoft::Submission)]
 pub struct Submission {
     pub id: String,
     pub status: Option<String>,
@@ -66,10 +70,11 @@ pub struct Submission {
     pub returned: Option<String>,
     pub resources: Vec<Resource>,
     pub feedback: Vec<String>,
-    pub points: Value,
+    pub points: Option<f64>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ToSchema)]
+#[schema(as = microsoft::Resource)]
 pub struct Resource {
     pub id: Option<String>,
     pub name: String,
@@ -172,10 +177,7 @@ impl Microsoft {
                 returned: string(&s["returnedDateTime"]),
                 resources: s["resources"].as_array().into_iter().flatten().map(|r| self.resource(r)).collect(),
                 feedback: outcomes.iter().filter_map(|o| string(&o["feedback"]["text"]["content"])).collect(),
-                points: outcomes
-                    .iter()
-                    .find(|o| o["points"].is_object())
-                    .map_or(Value::Null, |o| o["points"]["points"].clone()),
+                points: outcomes.iter().find(|o| o["points"].is_object()).and_then(|o| o["points"]["points"].as_f64()),
             }),
             can_edit: sub.map(|_| {
                 matches!(status, Some("working" | "returned" | "reassigned"))
@@ -343,7 +345,7 @@ fn assignment(a: &Value, classes: &HashMap<String, String>) -> Assignment {
         assigned: string(&a["assignedDateTime"]),
         done,
         status: string(&a["status"]),
-        points: a["grading"]["maxPoints"].clone(),
+        points: a["grading"]["maxPoints"].as_f64(),
         web_url: string(&a["webUrl"]),
     }
 }

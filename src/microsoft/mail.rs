@@ -16,6 +16,7 @@ use reqwest::{Method, Response, header};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use url::Url;
+use utoipa::ToSchema;
 
 use super::{COMPONENT, Microsoft, chats::escape, check, show, text};
 use crate::{
@@ -64,13 +65,15 @@ pub fn signed_cache() -> SignedCache {
     }
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ToSchema)]
+#[schema(as = microsoft::Address)]
 pub struct Address {
     pub name: String,
     pub address: String,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ToSchema)]
+#[schema(as = microsoft::MailSummary)]
 pub struct Summary {
     pub id: String,
     pub subject: String,
@@ -83,7 +86,8 @@ pub struct Summary {
     pub flagged: bool,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ToSchema)]
+#[schema(as = microsoft::Mail)]
 pub struct Mail {
     #[serde(flatten)]
     pub summary: Summary,
@@ -92,23 +96,26 @@ pub struct Mail {
     pub files: Vec<File>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ToSchema)]
+#[schema(as = microsoft::MailFile)]
 pub struct File {
     pub id: String,
     pub name: String,
-    pub size: Value,
+    pub size: Option<u64>,
     #[serde(rename = "type")]
     pub kind: String,
     pub url: String,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ToSchema)]
+#[schema(as = microsoft::Mails)]
 pub struct Page {
     pub messages: Vec<Summary>,
     pub cursor: Option<String>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ToSchema)]
+#[schema(as = microsoft::Thread)]
 pub struct Thread {
     pub subject: String,
     pub messages: Vec<Mail>,
@@ -140,8 +147,9 @@ pub struct Outgoing {
     pub data: Vec<u8>,
 }
 
-#[derive(Deserialize, Default, Clone, Copy, PartialEq, Eq)]
+#[derive(Deserialize, Default, Clone, Copy, PartialEq, Eq, ToSchema)]
 #[serde(rename_all = "camelCase")]
+#[schema(as = microsoft::Mode)]
 pub enum Mode {
     #[default]
     New,
@@ -379,7 +387,13 @@ impl Microsoft {
                     } else {
                         let name = if p.name.is_empty() { "file".to_owned() } else { p.name.clone() };
                         let id = format!("{aid}/parts/{n}");
-                        files.push(File { id, name, size: json!(p.data.len()), kind: p.kind.clone(), url: part_url });
+                        files.push(File {
+                            id,
+                            name,
+                            size: Some(p.data.len() as u64),
+                            kind: p.kind.clone(),
+                            url: part_url,
+                        });
                     }
                 }
                 continue;
@@ -387,7 +401,7 @@ impl Microsoft {
 
             if a["isInline"] != true {
                 let (name, kind) = (show(&a["name"]), show(&a["contentType"]));
-                files.push(File { id: aid, name, size: a["size"].clone(), kind, url });
+                files.push(File { id: aid, name, size: a["size"].as_u64(), kind, url });
             }
         }
 

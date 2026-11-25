@@ -574,7 +574,7 @@ async fn assignments_list_and_detail() {
     assert_eq!(a["instructions"], "<p>Do it</p>");
     assert_eq!((&a["canEdit"], &a["canUndo"], &a["lateAllowed"]), (&json!(true), &json!(false), &json!(true)));
     assert_eq!(a["submission"]["feedback"], json!(["<p>good</p>"]));
-    assert_eq!(a["submission"]["points"], 7);
+    assert_eq!(a["submission"]["points"], 7.0);
     let mine = &a["submission"]["resources"][0];
     assert_eq!((&mine["file"], &mine["url"]), (&json!("drive:b!sub:i1"), &Value::Null));
     assert_eq!(a["submission"]["resources"][0]["kind"], "educationFileResource");

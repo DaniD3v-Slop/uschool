@@ -182,7 +182,7 @@ const dayFull = new Intl.DateTimeFormat('de-AT', { weekday: 'long', day: '2-digi
 const dayShort = new Intl.DateTimeFormat('de-AT', { weekday: 'long', day: '2-digit', month: '2-digit' })
 
 /** Day divider in a conversation: "Montag, 08.11." (year when it is not this year). */
-export function dayLabel(iso: string | null): string {
+export function dayLabel(iso?: string | null): string {
   if (!iso) return ''
   const d = new Date(iso)
   return (d.getFullYear() === new Date().getFullYear() ? dayShort : dayFull).format(d)

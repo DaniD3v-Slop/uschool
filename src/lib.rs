@@ -96,13 +96,13 @@ pub fn router(app: App) -> Router {
     let (guarded, api) = OpenApiRouter::with_openapi(openapi::Doc::openapi())
         .merge(connections::routes())
         .merge(prefs::routes())
-        .merge(microsoft::routes::routes().into())
+        .merge(microsoft::routes::routes())
         .merge(untis::routes::routes())
         .merge(moodle::routes::routes(&app))
         .merge(books::routes::routes())
         .merge(tasks::routes())
         .merge(courses::routes())
-        .merge(file::routes().into())
+        .merge(file::routes())
         .merge(mcp::token_routes().into())
         .split_for_parts();
     let api = Bytes::from(openapi::finish(api).to_pretty_json().expect("the API description serializes"));

@@ -77,7 +77,7 @@ function Conversation({
   const messages = useMemo(() => {
     const byId = new Map<string, Message>()
     for (const m of [...older, ...(latest.data?.messages ?? [])]) if (!m.deleted) byId.set(m.id, m)
-    return [...byId.values()].sort((a, b) => a.time.localeCompare(b.time))
+    return [...byId.values()].sort((a, b) => (a.time ?? '').localeCompare(b.time ?? ''))
   }, [older, latest.data])
 
   const nextCursor = cursor === undefined ? latest.data?.cursor : cursor
@@ -279,7 +279,8 @@ function Conversation({
   )
 }
 
-const sameBlock = (a: Message, b: Message) => new Date(b.time).getTime() - new Date(a.time).getTime() < 5 * 60_000
+const sameBlock = (a: Message, b: Message) =>
+  !!a.time && !!b.time && new Date(b.time).getTime() - new Date(a.time).getTime() < 5 * 60_000
 
 function Bubble({
   m,
