@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, type RegisteredRouter, type ValidateLinkOptions } from '@tanstack/react-router'
-import { ArrowDown, ArrowUp, ChevronRight, Eye, EyeOff, Pencil } from 'lucide-react'
+import { closestCenter, DndContext, MouseSensor, TouchSensor, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core'
+import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
+import { ChevronRight, Eye, EyeOff, Pencil } from 'lucide-react'
 import { toast } from 'sonner'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
-import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from '@/components/ui/context-menu'
+import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from '@/components/ui/context-menu'
 import { api, errorText, type PrefKind } from '@/lib/api'
 import { queryClient } from '@/lib/query'
 import { cn } from '@/lib/utils'
@@ -34,34 +36,25 @@ async function save(kind: PrefKind, call: () => Promise<void>) {
 const setPref = (kind: PrefKind, id: string, p: { name?: string | null; hidden?: boolean }) => save(kind, () => api.setPref(kind, id, p))
 
 /**
- * Swaps `id` with its neighbour in `shown` (the rows on screen) and saves `all` (the whole list in the server's
- * order) up to the lower of the two. Items below keep the service's order, so new chats still come in on top of them.
+ * Puts `id` where `over` is in `all` (the whole list in the server's order) and returns it up to the lower of the
+ * two places. Items below keep the service's order, so new chats still come in on top of them.
  */
-function move(kind: PrefKind, all: string[], shown: string[], id: string, by: -1 | 1) {
-  const other = shown[shown.indexOf(id) + by]
-  if (other == null) return
-  const order = [...all]
-  const [a, b] = [order.indexOf(id), order.indexOf(other)]
-  ;[order[a], order[b]] = [order[b], order[a]]
-  void save(kind, () => api.setOrder(kind, order.slice(0, Math.max(a, b) + 1)))
+function moved(all: string[], id: string, over: string) {
+  const order = all.filter((x) => x !== id)
+  const [from, to] = [all.indexOf(id), all.indexOf(over)]
+  order.splice(to, 0, id)
+  return order.slice(0, Math.max(from, to) + 1)
 }
 
-/** Right click (long press on touch) on a row: Rename, Hide or Show, and Move up or down when there is room. */
-function RowMenu({
-  hidden,
-  onRename,
-  onHide,
-  onUp,
-  onDown,
-  children,
-}: {
-  hidden: boolean
-  onRename: () => void
-  onHide: () => void
-  onUp?: () => void
-  onDown?: () => void
-  children: React.ReactNode
-}) {
+/** dnd-kit keeps the click that ends a drag from React, but a link still follows it; this stops that until `done`. */
+function blockClick() {
+  const block = (e: MouseEvent) => e.preventDefault()
+  window.addEventListener('click', block, { capture: true, once: true })
+  return () => setTimeout(() => window.removeEventListener('click', block, { capture: true }), 100)
+}
+
+/** Right click (long press on touch) on a row: Rename, Hide or Show. */
+function RowMenu({ hidden, onRename, onHide, children }: { hidden: boolean; onRename: () => void; onHide: () => void; children: React.ReactNode }) {
   return (
     <ContextMenu>
       <ContextMenuTrigger asChild>{children}</ContextMenuTrigger>
@@ -73,17 +66,6 @@ function RowMenu({
         <ContextMenuItem onSelect={onHide}>
           {hidden ? <Eye /> : <EyeOff />} {hidden ? 'Show' : 'Hide'}
         </ContextMenuItem>
-        {(onUp || onDown) && <ContextMenuSeparator />}
-        {onUp && (
-          <ContextMenuItem onSelect={onUp}>
-            <ArrowUp /> Move up
-          </ContextMenuItem>
-        )}
-        {onDown && (
-          <ContextMenuItem onSelect={onDown}>
-            <ArrowDown /> Move down
-          </ContextMenuItem>
-        )}
       </ContextMenuContent>
     </ContextMenu>
   )
@@ -219,16 +201,12 @@ function PrefRow<T extends PrefItem>({
   item,
   lead,
   nested,
-  up,
-  down,
   children,
 }: {
   kind: PrefKind
   item: T
   lead: React.ReactNode
   nested?: boolean
-  up?: () => void
-  down?: () => void
   children: React.ReactElement
 }) {
   const [editing, setEditing] = useState(false)
@@ -241,21 +219,33 @@ function PrefRow<T extends PrefItem>({
       </div>
     )
   return (
-    <RowMenu
-      hidden={item.hidden}
-      onRename={() => setEditing(true)}
-      onHide={() => void setPref(kind, id, { hidden: !item.hidden })}
-      onUp={up}
-      onDown={down}
-    >
+    <RowMenu hidden={item.hidden} onRename={() => setEditing(true)} onHide={() => void setPref(kind, id, { hidden: !item.hidden })}>
       {children}
     </RowMenu>
   )
 }
 
+/** A row that moves by dragging its own row, carrying what is below it along. */
+function Sortable({ id, row, below }: { id: string; row: React.ReactNode; below: React.ReactNode }) {
+  const { setNodeRef, setActivatorNodeRef, listeners, transform, transition, isDragging } = useSortable({ id })
+  return (
+    <div
+      ref={setNodeRef}
+      style={{ transform: transform ? `translate3d(0, ${transform.y}px, 0)` : undefined, transition }}
+      className={cn(isDragging && 'relative z-10 rounded-lg bg-card opacity-90 shadow-lg')}
+    >
+      {/* a link would start the browser's own drag */}
+      <div ref={setActivatorNodeRef} {...listeners} onDragStart={(e) => e.preventDefault()}>
+        {row}
+      </div>
+      {below}
+    </div>
+  )
+}
+
 /**
  * A list whose items take own names and can be hidden: shown items first, then the folded Hidden group. With
- * `order`, shown items move up and down.
+ * `order`, shown items are dragged into place: with the mouse after a few pixels, on touch after holding a moment.
  */
 export function PrefList<T extends PrefItem>({
   kind,
@@ -281,27 +271,64 @@ export function PrefList<T extends PrefItem>({
   /** Shown under an item's row, e.g. a team's channels. */
   below?: (item: T) => React.ReactNode
 }) {
-  const shown = items.filter((i) => !i.hidden)
+  // The dropped order until the saved one comes back.
+  const [dropped, setDropped] = useState<{ from: T[]; ids: string[] }>()
+  const sensors = useSensors(
+    useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 5 } }),
+  )
+  const unblock = useRef<() => void>(undefined)
+
+  const ids = dropped?.from === items ? dropped.ids : null
+  const shown = items.filter((i) => !i.hidden).sort((a, b) => (ids ? ids.indexOf(String(a.id)) - ids.indexOf(String(b.id)) : 0))
   const hidden = items.filter((i) => i.hidden)
   const shownIds = shown.map((i) => String(i.id))
-  const render = (item: T, at?: number) => {
-    const id = String(item.id)
-    const step = (by: -1 | 1) => (order && at != null && shown[at + by] ? () => move(kind, order, shownIds, id, by) : undefined)
+
+  const rowOf = (item: T) => {
     const l = lead(item)
     return (
-      <div key={id}>
-        <PrefRow kind={kind} item={item} lead={l} nested={nested} up={step(-1)} down={step(1)}>
-          {row(item, l)}
-        </PrefRow>
-        {below?.(item)}
-      </div>
+      <PrefRow kind={kind} item={item} lead={l} nested={nested}>
+        {row(item, l)}
+      </PrefRow>
     )
   }
+  const render = (item: T) => (
+    <div key={item.id}>
+      {rowOf(item)}
+      {below?.(item)}
+    </div>
+  )
+  const drop = ({ active, over }: DragEndEvent) => {
+    unblock.current?.()
+    if (!order || !over || active.id === over.id) return
+    const [id, to] = [String(active.id), String(over.id)]
+    const next = shownIds.filter((x) => x !== id)
+    next.splice(shownIds.indexOf(to), 0, id)
+    setDropped({ from: items, ids: next })
+    void save(kind, () => api.setOrder(kind, moved(order, id, to)))
+  }
+
   return (
     <>
-      {shown.map(render)}
+      {order ? (
+        <DndContext
+          sensors={sensors}
+          collisionDetection={closestCenter}
+          onDragStart={() => (unblock.current = blockClick())}
+          onDragEnd={drop}
+          onDragCancel={() => unblock.current?.()}
+        >
+          <SortableContext items={shownIds} strategy={verticalListSortingStrategy}>
+            {shown.map((item) => (
+              <Sortable key={item.id} id={String(item.id)} row={rowOf(item)} below={below?.(item)} />
+            ))}
+          </SortableContext>
+        </DndContext>
+      ) : (
+        shown.map(render)
+      )}
       <HiddenGroup count={hidden.length} forceOpen={openHidden} nested={nested}>
-        {hidden.map((i) => render(i))}
+        {hidden.map(render)}
       </HiddenGroup>
     </>
   )
