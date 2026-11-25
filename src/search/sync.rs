@@ -4,12 +4,13 @@
 
 use std::{collections::HashSet, time::Duration};
 
+use axum::http::StatusCode;
 use rusqlite::{Connection, OptionalExtension};
 use sha2::{Digest, Sha256};
 
 use super::{
     Status,
-    extract::{self, Format},
+    extract::{self, Format, Read},
 };
 use crate::{
     App,
@@ -25,6 +26,8 @@ use crate::{
 const AGAIN: i64 = 600;
 /// Characters per chunk, about.
 const CHUNK: usize = 2000;
+/// The wait before a file that failed to download or extract is tried again, doubled after each failure, in seconds.
+const RETRY: i64 = 600;
 /// Users who used the app within this many seconds are synced every night.
 const ACTIVE: i64 = 14 * 86_400;
 
@@ -47,17 +50,47 @@ pub fn start(app: &App, user: UserId, first: bool) -> Result<bool> {
     if last.is_some_and(|at| first || now() - at < AGAIN) {
         return Ok(false);
     }
+    Ok(launch(app, user, true))
+}
+
+/// Runs a sync, or with `full` false only the reading of waiting files, in the background unless one runs.
+fn launch(app: &App, user: UserId, full: bool) -> bool {
     if !app.search.running.lock().expect("lock").insert(user) {
-        return Ok(false);
+        return false;
     }
     let app = app.clone();
     tokio::spawn(async move {
-        if let Err(e) = sync(&app, user).await {
+        let done = if full {
+            sync(&app, user).await
+        } else {
+            let _turn = app.search.syncs.acquire().await.expect("never closed");
+            index(&app, user).await
+        };
+        if let Err(e) = done {
             tracing::warn!("search sync of user {}: {e}", user.0);
         }
         app.search.running.lock().expect("lock").remove(&user);
     });
-    Ok(true)
+    true
+}
+
+/// Every [`RETRY`] seconds from the start, reads the files that wait: those of a sync a restart cut short, and those
+/// whose wait after a failure is over.
+pub async fn retry(app: App) {
+    let mut tick = tokio::time::interval(Duration::from_secs(RETRY as u64));
+    loop {
+        tick.tick().await;
+        let sql = "SELECT DISTINCT user_id FROM items WHERE kind = 'file' AND doc_id IS NULL AND NOT refused
+                   AND (retry_at IS NULL OR retry_at <= ?1)";
+        let users = app.db.read(|c| c.prepare(sql)?.query_map([now()], |r| r.get(0))?.collect());
+        let users: Vec<UserId> = users.unwrap_or_else(|e| {
+            tracing::warn!("search retry: {e}");
+            vec![]
+        });
+        for user in users {
+            launch(&app, user, false);
+        }
+    }
 }
 
 /// Syncs every recently active user each night at 03:00 UTC.
@@ -217,7 +250,10 @@ fn put(c: &Connection, user: UserId, e: &Entry) -> rusqlite::Result<()> {
          VALUES (?1, ?2, 'file', ?3, ?4, ?5, ?6, ?7, ?8, ?9)
          ON CONFLICT (user_id, ref) DO UPDATE SET parent = excluded.parent, place = excluded.place,
              title = excluded.title, mime = excluded.mime, modified = excluded.modified, size = excluded.size,
-             doc_id = CASE WHEN version = excluded.version THEN doc_id END, version = excluded.version",
+             doc_id = CASE WHEN version = excluded.version THEN doc_id END,
+             tries = CASE WHEN version = excluded.version THEN tries ELSE 0 END,
+             retry_at = CASE WHEN version = excluded.version THEN retry_at END,
+             refused = version = excluded.version AND refused, version = excluded.version",
     )?
     .execute((user, e.id, e.course, e.place, e.title, e.mime, e.modified, e.version, e.size.map(|s| s as i64)))?;
     Ok(())
@@ -280,10 +316,13 @@ fn how(app: &App, mime: &str, title: &str) -> Option<How> {
 
 /// How far the index of the user's files is.
 pub fn status(app: &App, user: UserId) -> Result<Status> {
-    let sql = "SELECT i.title, i.mime, i.size, i.doc_id IS NOT NULL, EXISTS (SELECT 1 FROM chunks c WHERE c.doc_id = i.doc_id)
+    let sql = "SELECT i.title, i.mime, i.size, i.doc_id IS NOT NULL, i.refused,
+                      EXISTS (SELECT 1 FROM chunks c WHERE c.doc_id = i.doc_id)
                FROM items i WHERE i.user_id = ?1 AND i.kind = 'file'";
-    let files: Vec<(String, String, Option<i64>, bool, bool)> = app.db.read(|c| {
-        c.prepare(sql)?.query_map([user], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?.collect()
+    let files: Vec<(String, String, Option<i64>, bool, bool, bool)> = app.db.read(|c| {
+        c.prepare(sql)?
+            .query_map([user], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)))?
+            .collect()
     })?;
     let limit = (app.config.rag_file_limit << 20) as i64;
     let sql = "SELECT synced_at FROM cursors WHERE user_id = ?1 AND source = 'sync'";
@@ -295,11 +334,13 @@ pub fn status(app: &App, user: UserId) -> Result<Status> {
         syncing: app.search.syncing(user),
         synced_at: app.db.read(|c| c.query_row(sql, [user], |r| r.get(0)).optional())?,
     };
-    for (title, mime, size, stored, text) in files {
+    for (title, mime, size, stored, refused, text) in files {
         let n = match (stored, text) {
             (true, true) => &mut status.read,
             (true, false) => &mut status.empty,
-            _ if size.is_none_or(|s| s <= limit) && how(app, &mime, &title).is_some() => &mut status.waiting,
+            _ if !refused && size.is_none_or(|s| s <= limit) && how(app, &mime, &title).is_some() => {
+                &mut status.waiting
+            }
             _ => &mut status.names,
         };
         *n += 1;
@@ -311,10 +352,12 @@ pub fn status(app: &App, user: UserId) -> Result<Status> {
 /// copy of the same file version is reused; the same content under another name is stored once.
 async fn index(app: &App, user: UserId) -> Result<()> {
     let sql = "SELECT ref, version, title, mime FROM items WHERE user_id = ?1 AND doc_id IS NULL AND kind = 'file'
-               AND (size IS NULL OR size <= ?2)";
+               AND (size IS NULL OR size <= ?2) AND NOT refused AND (retry_at IS NULL OR retry_at <= ?3)";
     let limit = app.config.rag_file_limit << 20;
     let todo: Vec<(String, String, String, String)> = app.db.read(|c| {
-        c.prepare(sql)?.query_map((user, limit as i64), |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?.collect()
+        c.prepare(sql)?
+            .query_map((user, limit as i64, now()), |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
+            .collect()
     })?;
     for (id, version, title, mime) in todo {
         let Some(how) = how(app, &mime, &title) else { continue };
@@ -324,12 +367,28 @@ async fn index(app: &App, user: UserId) -> Result<()> {
         if app.db.write(|c| c.execute(link, (user, &id, &version)))? > 0 {
             continue;
         }
+        // At most about a week apart.
+        let failed = "UPDATE items SET retry_at = ?4 + (?5 << min(tries, 10)), tries = tries + 1
+                      WHERE user_id = ?1 AND ref = ?2 AND version = ?3";
+        let extractor = app.search.extractor.as_ref();
+        let _turn = match how {
+            How::Extract(_) => Some(extractor.expect("checked by how()").turn().await),
+            How::Text(_) => None,
+        };
         let (data, got) = match read(app, user, &id, limit).await {
             Ok(read) => read,
             // Graph asks to slow down: the rest waits for the next sync.
             Err(e @ Error::Upstream { status: 429, .. }) => return Err(e),
+            Err(e) if temporary(&e) => {
+                tracing::debug!("search index of user {}: {e}", user.0);
+                app.db.write(|c| c.execute(failed, (user, &id, &version, now(), RETRY)))?;
+                continue;
+            }
+            // Until the file changes, it's found by name only.
             Err(e) => {
                 tracing::debug!("search index of user {}: {e}", user.0);
+                let refused = "UPDATE items SET refused = 1 WHERE user_id = ?1 AND ref = ?2 AND version = ?3";
+                app.db.write(|c| c.execute(refused, (user, &id, &version)))?;
                 continue;
             }
         };
@@ -341,19 +400,35 @@ async fn index(app: &App, user: UserId) -> Result<()> {
                 // Teams gives Office files as PDF.
                 let f = extract::format(&got.0, &got.1).unwrap_or(f);
                 let hash = Sha256::digest(&data).to_vec();
-                let sql = "SELECT 1 FROM docs WHERE hash = ?1";
-                let known = app.db.read(|c| c.query_row(sql, [&hash], |_| Ok(())).optional())?;
+                // The same content under another name. A doc gone since stays gone: the file waits for the next sync.
+                let known = "UPDATE items SET doc_id = (SELECT id FROM docs WHERE hash = ?4)
+                             WHERE user_id = ?1 AND ref = ?2 AND version = ?3 AND EXISTS (SELECT 1 FROM docs WHERE hash = ?4)";
+                if app.db.write(|c| c.execute(known, (user, &id, &version, &hash)))? > 0 {
+                    continue;
+                }
                 // An unreadable file is stored without text, so it isn't sent again until it changes.
-                let parts = match known {
-                    Some(()) => None,
-                    None => app.search.extractor.as_ref().expect("checked above").read(data, f).await?,
-                };
-                Doc::parts(hash, parts.unwrap_or_default(), f)
+                match extractor.expect("checked by how()").read(data, f).await? {
+                    Read::Parts(parts) => Doc::parts(hash, parts, f),
+                    Read::Unreadable => Doc::parts(hash, vec![], f),
+                    Read::Failed => {
+                        app.db.write(|c| c.execute(failed, (user, &id, &version, now(), RETRY)))?;
+                        continue;
+                    }
+                }
             }
         };
         app.db.write(|c| store(c, user, &id, &version, &doc))?;
     }
     Ok(())
+}
+
+/// Whether a failed download may work later; a source that refuses the file, or its size, doesn't change.
+fn temporary(e: &Error) -> bool {
+    match e {
+        Error::Upstream { status, .. } => matches!(status, 401 | 408) || *status >= 500,
+        Error::Api { status, .. } => !matches!(*status, StatusCode::BAD_REQUEST | StatusCode::NOT_FOUND),
+        Error::Internal(_) | Error::Db(_) => true,
+    }
 }
 
 /// The file's content with the type and name it came as.

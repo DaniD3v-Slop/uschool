@@ -1831,12 +1831,12 @@ export interface components {
         "search.Status": {
             /**
              * Format: int32
-             * @description Files read without text: scans, images in a PDF, broken files.
+             * @description Files read without text: scans, broken files.
              */
             empty: number;
             /**
              * Format: int32
-             * @description Files found by name only: a type the index doesn't read, or too large.
+             * @description Files found by name only: a type the index doesn't read, too large, or refused by their source.
              */
             names: number;
             /**
@@ -1853,7 +1853,7 @@ export interface components {
             syncing: boolean;
             /**
              * Format: int32
-             * @description Files the next sync reads.
+             * @description Files a later sync reads, also those that failed and wait to be tried again.
              */
             waiting: number;
         };

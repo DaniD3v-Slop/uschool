@@ -354,3 +354,21 @@ async fn status_counts_the_files_by_how_far_they_are() {
     );
     assert!(status["synced_at"].is_i64());
 }
+
+#[tokio::test]
+async fn failed_files_wait_before_the_next_try_and_refused_ones_until_they_change() {
+    let (mock, s) = with_extractor(Some("/extract")).await;
+    pdf_and_slides(&mock).await;
+    Mock::given(path(format!("{DRIVE}/items/f3/content")))
+        .respond_with(ResponseTemplate::new(404))
+        .with_priority(1)
+        .expect(1)
+        .mount(&mock)
+        .await;
+    Mock::given(path("/extract")).respond_with(ResponseTemplate::new(503)).expect(1).mount(&mock).await;
+
+    search(&s, "q=x").await;
+    resync(&s).await;
+    let status = body_json(s.get("/api/v1/search/status").await).await;
+    assert_eq!((&status["waiting"], &status["names"]), (&json!(1), &json!(1)));
+}

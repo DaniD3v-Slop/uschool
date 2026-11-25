@@ -35,10 +35,17 @@ struct Part {
     text: String,
 }
 
+/// Text past this many bytes is left out: an index needs no more, and a small file can unpack to far more.
+const TEXT_LIMIT: usize = 8 << 20;
+
+/// Types that tell only the container, not the format: the given type says more.
+const GENERIC: [&str; 4] = ["application/zip", "application/x-ole-storage", "application/octet-stream", "text/plain"];
+
 /// A file that takes longer stops the process, which the container restarts: the work can't be cancelled.
 const TIMEOUT: Duration = Duration::from_secs(120);
 
-#[tokio::main]
+// Few threads: the container allows 64 tasks, whatever the host's cores.
+#[tokio::main(worker_threads = 2)]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     tracing_subscriber::fmt()
         .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")))
@@ -60,8 +67,11 @@ async fn extract(
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Json<Vec<Part>>, (StatusCode, String)> {
-    let mime = xberg::detect_mime_type_from_bytes(&body)
-        .unwrap_or_else(|_| headers.get(CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or_default().to_owned());
+    let given = headers.get(CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or_default();
+    let mime = match xberg::detect_mime_type_from_bytes(&body) {
+        Ok(m) if !GENERIC.contains(&m.as_str()) => m,
+        _ => given.to_owned(),
+    };
     let turn = turn.acquire_owned().await.expect("never closed");
     let config = ExtractionConfig {
         use_cache: false,
@@ -97,10 +107,28 @@ async fn extract(
     let Some(doc) = out.results.into_iter().next() else {
         return Err(unreadable(out.errors.into_iter().next().map(|e| e.message).unwrap_or_default()));
     };
-    Ok(Json(match doc.pages.filter(|p| !p.is_empty()) {
+    let parts = match doc.pages.filter(|p| !p.is_empty()) {
         Some(pages) => pages.into_iter().map(|p| Part { page: Some(p.page_number), text: p.content }).collect(),
         None => vec![Part { page: None, text: doc.content }],
-    }))
+    };
+    let mut left = TEXT_LIMIT;
+    Ok(Json(
+        parts
+            .into_iter()
+            .map_while(|mut p| {
+                if left == 0 {
+                    return None;
+                }
+                let mut end = p.text.len().min(left);
+                while !p.text.is_char_boundary(end) {
+                    end -= 1;
+                }
+                p.text.truncate(end);
+                left -= end;
+                Some(p)
+            })
+            .collect(),
+    ))
 }
 
 async fn shutdown() {

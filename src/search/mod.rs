@@ -17,7 +17,7 @@ use utoipa::ToSchema;
 
 pub use extract::Extractor;
 pub use routes::routes;
-pub use sync::{nightly, start};
+pub use sync::{nightly, retry, start};
 
 use crate::{
     books::{Books, MARK_OFF, MARK_ON, fts_query},
@@ -85,11 +85,11 @@ pub struct Hit {
 pub struct Status {
     /// Files whose text is in the index.
     pub read: u32,
-    /// Files read without text: scans, images in a PDF, broken files.
+    /// Files read without text: scans, broken files.
     pub empty: u32,
-    /// Files the next sync reads.
+    /// Files a later sync reads, also those that failed and wait to be tried again.
     pub waiting: u32,
-    /// Files found by name only: a type the index doesn't read, or too large.
+    /// Files found by name only: a type the index doesn't read, too large, or refused by their source.
     pub names: u32,
     /// A sync runs.
     pub syncing: bool,
