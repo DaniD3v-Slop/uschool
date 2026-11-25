@@ -46,21 +46,29 @@ const chatRoute = createRoute({
   component: lazyRouteComponent(() => import('@/routes/conversation'), 'ConversationPage'),
 })
 
-const teamsRoute = createRoute({
+// Teams channels and Moodle courses open next to one course list.
+const coursesRoute = createRoute({
   getParentRoute: () => shellRoute,
-  path: '/teams',
-  component: lazyRouteComponent(() => import('@/routes/teams'), 'TeamsLayout'),
+  id: 'courses',
+  component: lazyRouteComponent(() => import('@/routes/courses'), 'CoursesLayout'),
 })
 
-const teamsIndexRoute = createRoute({
-  getParentRoute: () => teamsRoute,
-  path: '/',
-  component: lazyRouteComponent(() => import('@/routes/teams'), 'NoChannel'),
+const coursesIndexRoute = createRoute({
+  getParentRoute: () => coursesRoute,
+  path: '/courses',
+  component: lazyRouteComponent(() => import('@/routes/courses'), 'NoCourse'),
 })
+
+// the former Teams and Moodle tabs
+const toCourses = () => {
+  throw redirect({ to: '/courses', replace: true })
+}
+const teamsRoute = createRoute({ getParentRoute: () => shellRoute, path: '/teams', beforeLoad: toCourses })
+const moodleRoute = createRoute({ getParentRoute: () => shellRoute, path: '/moodle', beforeLoad: toCourses })
 
 const channelRoute = createRoute({
-  getParentRoute: () => teamsRoute,
-  path: '$id',
+  getParentRoute: () => coursesRoute,
+  path: '/teams/$id',
   validateSearch: (s: Record<string, unknown>): { tab?: 'files' } => (s.tab === 'files' ? { tab: 'files' } : {}),
   component: lazyRouteComponent(() => import('@/routes/conversation'), 'ChannelPage'),
 })
@@ -123,21 +131,9 @@ const absencesRoute = createRoute({
   component: lazyRouteComponent(() => import('@/routes/absences'), 'AbsencesPage'),
 })
 
-const moodleRoute = createRoute({
-  getParentRoute: () => shellRoute,
-  path: '/moodle',
-  component: lazyRouteComponent(() => import('@/routes/moodle'), 'MoodleLayout'),
-})
-
-const moodleIndexRoute = createRoute({
-  getParentRoute: () => moodleRoute,
-  path: '/',
-  component: lazyRouteComponent(() => import('@/routes/moodle'), 'NoCourse'),
-})
-
 const moodleCourseRoute = createRoute({
-  getParentRoute: () => moodleRoute,
-  path: '$courseId',
+  getParentRoute: () => coursesRoute,
+  path: '/moodle/$courseId',
   // a: the open assignment (cmid)
   validateSearch: (s: Record<string, unknown>): { a?: number; tab?: 'grades' } => {
     const out: { a?: number; tab?: 'grades' } = {}
@@ -185,12 +181,13 @@ const routeTree = rootRoute.addChildren([
   shellRoute.addChildren([
     indexRoute,
     chatsRoute.addChildren([chatsIndexRoute, chatRoute]),
-    teamsRoute.addChildren([teamsIndexRoute, channelRoute]),
+    coursesRoute.addChildren([coursesIndexRoute, channelRoute, moodleCourseRoute]),
+    teamsRoute,
+    moodleRoute,
     mailRoute.addChildren([mailIndexRoute, mailItemRoute]),
     assignmentsRoute,
     assignmentRoute,
     absencesRoute,
-    moodleRoute.addChildren([moodleIndexRoute, moodleCourseRoute]),
     booksRoute.addChildren([booksIndexRoute, bookRoute]),
     settingsRoute,
   ]),

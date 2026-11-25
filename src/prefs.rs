@@ -24,20 +24,15 @@ static ID: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[A-Za-z0-9:@._\-]{1,
 #[derive(Deserialize, Clone, Copy, PartialEq, Eq, Hash)]
 #[serde(rename_all = "lowercase")]
 pub enum Kind {
-    Team,
     Channel,
     Chat,
+    /// Teams teams and Moodle courses in one list: `teams:{team}` or `moodle:{course}`.
     Course,
     Book,
 }
 
-const KINDS: [(Kind, &str); 5] = [
-    (Kind::Team, "team"),
-    (Kind::Channel, "channel"),
-    (Kind::Chat, "chat"),
-    (Kind::Course, "course"),
-    (Kind::Book, "book"),
-];
+const KINDS: [(Kind, &str); 4] =
+    [(Kind::Channel, "channel"), (Kind::Chat, "chat"), (Kind::Course, "course"), (Kind::Book, "book")];
 
 impl ToSql for Kind {
     fn to_sql(&self) -> rusqlite::Result<ToSqlOutput<'_>> {

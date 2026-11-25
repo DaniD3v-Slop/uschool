@@ -63,8 +63,8 @@ AI-written (fullslop mode).
   - Named by feature where several services merge, else under the service: `/api/v1/microsoft/...`,
     `/api/v1/untis/...`, `/api/v1/moodle/...`; books stay at `/api/v1/books`.
   - Merged: `/api/v1/tasks` (Teams and Moodle assignments in one shape), `/api/v1/courses` (one mixed list of
-    Teams class teams and Moodle courses, renamed, hidden and reordered together; each opens its own backend's
-    page), one file route `/api/v1/files/{ref}` for every source, `/api/v1/search`.
+    Teams teams and Moodle courses, renamed, hidden and reordered together; each opens its own backend's
+    page; the website's Teams and Moodle tabs become one Courses tab), one file route `/api/v1/files/{ref}` for every source, `/api/v1/search`.
   - Grades stay as they are: Moodle's Grades tab and the points on a Teams assignment.
   - Routes and shapes change freely together with the website; no aliases for old routes.
   - The server publishes an OpenAPI document; the website's types are generated from it.

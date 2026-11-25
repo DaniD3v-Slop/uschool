@@ -78,14 +78,13 @@ async fn one_token_serves_many_reads_and_is_renewed_once_refused() {
     assert_eq!(status, json!({"configured": true, "url": mock.uri(), "user": "me", "blocked": false}));
     assert!(!status.to_string().contains("pw"));
 
-    ws(&mock, "core_enrol_get_users_courses", json!([])).await;
-    ws(&mock, "gradereport_overview_get_course_grades", json!({"grades": []})).await;
     ws(&mock, "core_calendar_get_action_events_by_timesort", json!({"events": []})).await;
     for _ in 0..3 {
         assert_eq!(s.get("/api/v1/moodle").await.status(), 200);
     }
     assert_eq!(logins(&mock).await, 1);
-    assert_eq!(sent(&mock, "wsfunction=core_enrol_get_users_courses&").await.len(), 1, "reads are cached");
+    let timeline = sent(&mock, "wsfunction=core_calendar_get_action_events_by_timesort&").await;
+    assert_eq!(timeline.len(), 1, "reads are cached");
 
     mock.reset().await;
     // The old token is refused once, then the new one works.
@@ -126,27 +125,11 @@ async fn a_rejected_stored_login_is_never_sent_again() {
 }
 
 #[tokio::test]
-async fn home_lists_current_courses_and_due_work() {
+async fn home_lists_due_work_with_the_own_course_name() {
     let (mock, s) = moodle().await;
     accepts(&mock).await;
     connect(&s).await;
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64;
-    ws(
-        &mock,
-        "core_enrol_get_users_courses",
-        json!([
-            {"id": 3, "fullname": "Math &amp; more", "shortname": "M", "lastaccess": now - 10, "progress": 49.6},
-            {"id": 4, "fullname": "Old", "shortname": "O", "enddate": now - 1000},
-            {"id": 6, "fullname": "Physics", "shortname": "P", "lastaccess": now},
-        ]),
-    )
-    .await;
-    ws(
-        &mock,
-        "gradereport_overview_get_course_grades",
-        json!({"grades": [{"courseid": 3, "grade": "2"}, {"courseid": 6, "grade": "-"}]}),
-    )
-    .await;
     ws(
         &mock,
         "core_calendar_get_action_events_by_timesort",
@@ -159,24 +142,14 @@ async fn home_lists_current_courses_and_due_work() {
     .await;
 
     let home = body_json(s.get("/api/v1/moodle").await).await;
-    let names: Vec<&str> = home["courses"].as_array().unwrap().iter().map(|c| c["name"].as_str().unwrap()).collect();
-    assert_eq!(names, ["Physics", "Math & more"]);
-    assert_eq!(home["courses"][1]["grade"], "2");
-    assert_eq!(home["courses"][1]["progress"], 50);
-    assert_eq!(home["courses"][0]["grade"], Value::Null);
     let due = &home["due"][0];
     assert_eq!(
-        (due["cmid"].as_i64(), due["name"].as_str(), due["action"].as_str()),
-        (Some(21), Some("HW"), Some("Add submission"))
+        (due["cmid"].as_i64(), due["name"].as_str(), due["course"].as_str(), due["action"].as_str()),
+        (Some(21), Some("HW"), Some("Math"), Some("Add submission"))
     );
 
-    // An own name and order, also on the course's to-dos.
-    assert_eq!(s.send(json("PUT", "/api/v1/prefs/course/3", json!({"name": "Mine"}))).await.status(), 204);
-    assert_eq!(s.send(json("PUT", "/api/v1/prefs/course", json!({"order": ["3"]}))).await.status(), 204);
+    assert_eq!(s.send(json("PUT", "/api/v1/prefs/course/moodle:3", json!({"name": "Mine"}))).await.status(), 204);
     let home = body_json(s.get("/api/v1/moodle").await).await;
-    let names: Vec<_> =
-        home["courses"].as_array().unwrap().iter().map(|c| (c["name"].clone(), c["original"].clone())).collect();
-    assert_eq!(names, [(json!("Mine"), json!("Math & more")), (json!("Physics"), json!("Physics"))]);
     assert_eq!(home["due"][0]["course"], "Mine");
 }
 
@@ -211,7 +184,7 @@ async fn tasks_hold_recent_assignments_with_the_own_state() {
     )
     .await;
     status(&mock, 14, json!({"lastattempt": {"submission": {"status": "new"}}})).await;
-    assert_eq!(s.send(json("PUT", "/api/v1/prefs/course/3", json!({"name": "Mathe"}))).await.status(), 204);
+    assert_eq!(s.send(json("PUT", "/api/v1/prefs/course/moodle:3", json!({"name": "Mathe"}))).await.status(), 204);
 
     // Microsoft isn't connected, so only Moodle's tasks show and nothing failed.
     let list = body_json(s.get("/api/v1/tasks").await).await;

@@ -1,7 +1,7 @@
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
 import { CheckCircle2 } from 'lucide-react'
-import { ErrorView } from '@/components/ErrorView'
+import { ErrorView, FailedServices } from '@/components/ErrorView'
 import { Skeleton } from '@/components/ui/skeleton'
 import { dueText } from '@/lib/format'
 import { q } from '@/lib/query'
@@ -13,8 +13,6 @@ const STALE = 60 * 86_400_000
 
 /** Still worth doing: open, and not abandoned long ago. */
 const worthDoing = (t: Task) => isOpen(t) && (!t.due || Date.parse(t.due) > Date.now() - STALE)
-
-const SERVICE: Record<string, string> = { microsoft: 'Teams', moodle: 'Moodle' }
 
 /** Each task opens in its own service's page. */
 function TaskLink({ t, className, children }: { t: Task; className: string; children: React.ReactNode }) {
@@ -61,11 +59,7 @@ export function AssignmentsPage() {
         })}
       </div>
       {list.isError && <ErrorView error={list.error} retry={() => void list.refetch()} />}
-      {list.data?.failed?.map((f) => (
-        <p key={f.service} className="mb-2 rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">
-          {SERVICE[f.service ?? ''] ?? f.service}: {f.detail}
-        </p>
-      ))}
+      <FailedServices failed={list.data?.failed} />
       {list.isPending && Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="mb-2 h-16 rounded-lg" />)}
       {list.data && !ordered.length && <p className="p-10 text-center text-muted-foreground">Nothing open</p>}
       {ordered.map((t) => {

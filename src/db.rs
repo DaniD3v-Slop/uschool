@@ -28,6 +28,7 @@ static MIGRATIONS: LazyLock<Migrations> = LazyLock::new(|| {
         M::up(include_str!("../migrations/0005_stateless_logins.sql")),
         M::up(include_str!("../migrations/0006_item_prefs.sql")),
         M::up(include_str!("../migrations/0007_book_page_count.sql")),
+        M::up(include_str!("../migrations/0008_one_course_list.sql")),
     ])
 });
 
@@ -151,7 +152,7 @@ mod tests {
         )
         .unwrap();
 
-        MIGRATIONS.to_latest(&mut c).unwrap();
+        MIGRATIONS.to_version(&mut c, 6).unwrap();
         let rows: Vec<(String, String, Option<String>, bool)> = c
             .prepare("SELECT kind, item, name, hidden FROM item_prefs ORDER BY item")
             .unwrap()
@@ -166,6 +167,39 @@ mod tests {
                 ("channel".into(), "19:c@thread.tacv2".into(), None, true),
             ]
         );
+    }
+
+    #[test]
+    fn teams_join_the_courses_after_them_in_the_own_order() {
+        let mut c = Connection::open_in_memory().unwrap();
+        MIGRATIONS.to_version(&mut c, 7).unwrap();
+        c.execute_batch(
+            "INSERT INTO users VALUES (1, 'i', 's', 0), (2, 'j', 's', 0);
+             INSERT INTO item_prefs VALUES (1, 'course', '7', 'Mathe', 0, 0), (1, 'course', '8', NULL, 0, 1),
+                 (1, 'team', 't1', NULL, 1, 0), (2, 'team', 't2', 'Info', 0, NULL), (1, 'book', '7', 'B', 0, NULL);",
+        )
+        .unwrap();
+
+        MIGRATIONS.to_latest(&mut c).unwrap();
+        type Row = (i64, String, String, Option<String>, bool, Option<i64>);
+        let rows: Vec<Row> = c
+            .prepare("SELECT * FROM item_prefs ORDER BY user_id, kind, position")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        assert_eq!(
+            rows,
+            [
+                (1, "book".into(), "7".into(), Some("B".into()), false, None),
+                (1, "course".into(), "moodle:7".into(), Some("Mathe".into()), false, Some(0)),
+                (1, "course".into(), "moodle:8".into(), None, false, Some(1)),
+                (1, "course".into(), "teams:t1".into(), None, true, Some(2)),
+                (2, "course".into(), "teams:t2".into(), Some("Info".into()), false, None),
+            ]
+        );
+        assert!(c.execute("INSERT INTO item_prefs (user_id, kind, item) VALUES (1, 'team', 'x')", []).is_err());
     }
 
     #[test]

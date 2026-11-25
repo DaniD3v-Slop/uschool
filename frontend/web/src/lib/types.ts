@@ -48,6 +48,9 @@ export type MessagePage = { messages: Message[]; cursor: string | null }
 export type Channel = { id: string; name: string; original: string; hidden: boolean }
 export type Team = Channel & { channels: Channel[] }
 
+/** A Teams team or Moodle course; `id` is `teams:{team}` or `moodle:{course}`. */
+export type Course = Channel & { source: 'microsoft' | 'moodle'; short?: string; grade?: string; channels?: Channel[] }
+
 export type Resource = { id: string; name: string; kind: string; url: string | null }
 
 export type Assignment = {

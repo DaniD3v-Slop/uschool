@@ -1,6 +1,6 @@
 # Moodle
 
-The Moodle tab is the school Moodle (moodle.spengergasse.at) inside the hub: courses with their files, assignments with hand-in, grades, choices and publications. The `moodle_*` MCP tools are the former `moodle-mcp` (Go, stdio, galsever/moodle-mcp), rewritten into the hub on 2026-11-10.
+The Moodle courses in the Courses tab are the school Moodle (moodle.spengergasse.at) inside the hub: courses with their files, assignments with hand-in, grades, choices and publications. The `moodle_*` MCP tools are the former `moodle-mcp` (Go, stdio, galsever/moodle-mcp), rewritten into the hub on 2026-11-10.
 
 | Part | File |
 |---|---|
@@ -19,7 +19,7 @@ The Moodle tab is the school Moodle (moodle.spengergasse.at) inside the hub: cou
 
 ## What the user sees
 
-- **List** (left column): *Moodle* with the reload button, a search box, *Open* (what is still to do, from Moodle's timeline: due within 180 days or overdue for 30), then the courses with a code tile (`NSCS`) and the course grade when there is one. On a wide screen the course opened last in this browser opens by itself.
+- **List** (left column, shared with the Teams teams): *Courses* with the reload button, a search box (also over Moodle's activities and files), *Open* (what is still to do, from Moodle's timeline: due within 180 days or overdue for 30), then the courses, Moodle's with a code tile (`NSCS`) and the course grade when there is one. On a wide screen the course opened last in this browser opens by itself.
 - **Search**: course names, activity names and file names of every course at once (all courses are read when the tab opens). A file hit opens the file, an activity hit scrolls to it in its course and marks it, an assignment hit opens the assignment.
 - **Course**: header with the title, *Course* | *Grades* (the course total next to *Grades*) and *Open in Moodle*. *Course* shows the course's own *Open* list, then every section as a folding card in Moodle's own order with the teacher's text in full.
 - **Rows by type**, with Moodle's colours (pink hand-in, blue material, amber choice, green links and forums):

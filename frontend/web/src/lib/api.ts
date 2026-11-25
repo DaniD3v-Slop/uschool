@@ -1,4 +1,4 @@
-import type { MailAddress, MailFile, MailMode, MailPage, MailThread, AssignmentDetail, ChannelFolder, Chat, DeviceLogin, Folder, MessagePage, MsStatus, Page, Resource, Task, Team } from './types'
+import type { MailAddress, MailFile, MailMode, MailPage, MailThread, AssignmentDetail, ChannelFolder, Chat, Course, DeviceLogin, Folder, MessagePage, MsStatus, Page, Resource, Task, Team } from './types'
 
 export class ApiError extends Error {
   status: number
@@ -14,7 +14,7 @@ export class ApiError extends Error {
 }
 
 /** The lists that take an own name, a hidden flag and an own order. */
-export type PrefKind = 'team' | 'channel' | 'chat' | 'course' | 'book'
+export type PrefKind = 'channel' | 'chat' | 'course' | 'book'
 
 const put = (path: string, body: unknown) =>
   request<void>(path, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
@@ -93,6 +93,7 @@ export const api = {
     request<ChannelFolder>(`/api/v1/microsoft/teams/${enc(teamId)}/channels/${enc(channelId)}/files`),
   folder: (drive: string, item: string) => request<Folder>(`/api/v1/microsoft/drives/${enc(drive)}/items/${enc(item)}/children`),
   tasks: () => request<Page<Task>>('/api/v1/tasks'),
+  courses: () => request<Page<Course>>('/api/v1/courses'),
   assignment: (classId: string, id: string) => request<AssignmentDetail>(`/api/v1/microsoft/assignments/${enc(classId)}/${enc(id)}`),
   uploadWork: (classId: string, id: string, file: File) =>
     request<Resource>(`/api/v1/microsoft/assignments/${enc(classId)}/${enc(id)}/files?name=${enc(file.name)}`, {

@@ -122,12 +122,13 @@ impl Team {
     }
 }
 
-fn shown(prefs: &Prefs, kind: Kind, id: &str, name: &str, channels: Option<Vec<Team>>) -> Team {
+/// `key` is the item's id in the prefs: a team's is its course id.
+fn shown(prefs: &Prefs, (kind, key): (Kind, &str), id: &str, name: &str, channels: Option<Vec<Team>>) -> Team {
     Team {
         id: id.to_owned(),
-        name: prefs.name(kind, id, name),
+        name: prefs.name(kind, key, name),
         original: name.to_owned(),
-        hidden: prefs.hidden(kind, id),
+        hidden: prefs.hidden(kind, key),
         channels,
     }
 }
@@ -142,13 +143,13 @@ impl Microsoft {
             .iter()
             .map(|t| {
                 let mut channels: Vec<Team> =
-                    t.channels.iter().map(|(id, name)| shown(&prefs, Kind::Channel, id, name, None)).collect();
+                    t.channels.iter().map(|(id, name)| shown(&prefs, (Kind::Channel, id), id, name, None)).collect();
                 prefs.sort(Kind::Channel, &mut channels, |c| c.id.clone());
-                shown(&prefs, Kind::Team, &t.id, &t.name, Some(channels))
+                shown(&prefs, (Kind::Course, &format!("teams:{}", t.id)), &t.id, &t.name, Some(channels))
             })
             .collect();
         out.sort_by_cached_key(|t| t.name.to_lowercase());
-        prefs.sort(Kind::Team, &mut out, |t| t.id.clone());
+        prefs.sort(Kind::Course, &mut out, |t| format!("teams:{}", t.id));
         Ok(out)
     }
 

@@ -9,10 +9,9 @@ import { cn } from '@/lib/utils'
 
 /** The listings that show a kind's own names, hidden flags or order. */
 const SHOWN_IN: Record<PrefKind, string[][]> = {
-  team: [['teams'], ['chats'], ['tasks'], ['assignment']],
-  channel: [['teams'], ['chats'], ['tasks'], ['assignment']],
+  channel: [['courses'], ['teams'], ['chats']],
   chat: [['chats']],
-  course: [['moodle', 'home'], ['tasks']],
+  course: [['courses'], ['teams'], ['chats'], ['tasks'], ['assignment'], ['moodle', 'home']],
   book: [['books']],
 }
 

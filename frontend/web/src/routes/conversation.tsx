@@ -24,11 +24,11 @@ export function ConversationPage() {
 }
 
 export function ChannelPage() {
-  const { id } = useParams({ from: '/shell/teams/$id' })
-  const { tab } = useSearch({ from: '/shell/teams/$id' })
+  const { id } = useParams({ from: '/shell/courses/teams/$id' })
+  const { tab } = useSearch({ from: '/shell/courses/teams/$id' })
   const teams = useQuery(q.teams())
   const teamId = teams.data?.find((t) => t.channels.some((c) => c.id === id))?.id
-  return <Conversation id={id} back="/teams" channelTab={{ teamId, files: tab === 'files' }} />
+  return <Conversation id={id} back="/courses" channelTab={{ teamId, files: tab === 'files' }} />
 }
 
 function Conversation({
@@ -37,7 +37,7 @@ function Conversation({
   channelTab,
 }: {
   id: string
-  back: '/chats' | '/teams'
+  back: '/chats' | '/courses'
   channelTab?: { teamId?: string; files: boolean }
 }) {
   const chats = useQuery(q.chats())

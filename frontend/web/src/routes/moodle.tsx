@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Link, Outlet, useNavigate, useParams, useRouterState, useSearch } from '@tanstack/react-router'
-import { useIsFetching, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Link, useNavigate, useParams, useRouterState, useSearch } from '@tanstack/react-router'
+import { useIsFetching, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   ArrowLeft,
   CheckCircle2,
@@ -14,29 +14,24 @@ import {
   FileText,
   FileVideo,
   Folder,
-  GraduationCap,
   Link2,
   ListChecks,
   Lock,
   Presentation,
   RotateCw,
-  Search,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { ErrorView } from '@/components/ErrorView'
-import { HiddenGroup, move, NameInput, RowMenu, setPref } from '@/components/ItemMenu'
 import { Lightbox } from '@/components/Lightbox'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
-import { ApiError, errorText } from '@/lib/api'
+import { errorText } from '@/lib/api'
 import { dueText, safeHtml } from '@/lib/format'
+import { q } from '@/lib/query'
 import {
   courseTitle,
   moodleApi,
   moodleQ,
   sizeText,
-  type MoodleCourse,
   type MoodleCourseContent,
   type MoodleDue,
   type MoodleFile,
@@ -47,55 +42,14 @@ import { ChoiceBody, PublicationBody } from '@/routes/moodle-choice'
 import { cn } from '@/lib/utils'
 import { MoodleAssignmentView } from '@/routes/moodle-assignment'
 
-const activeCourse = (path: string) => {
-  const m = path.match(/^\/moodle\/(\d+)/)
-  return m ? Number(m[1]) : null
-}
-
-const notConnected = (e: unknown) => e instanceof ApiError && e.code === 'not_connected'
-
-export function MoodleLayout() {
-  const active = useRouterState({ select: (s) => activeCourse(s.location.pathname) })
-  return (
-    <div className="flex h-full">
-      <CourseList active={active} className={cn('w-full md:w-80 md:border-r', active != null && 'hidden md:flex')} />
-      <section className={cn('min-w-0 flex-1', active == null && 'hidden md:block')}>
-        <Outlet />
-      </section>
-    </div>
-  )
-}
-
-/** The course opened last in this browser (Moodle's own last access does not change when the hub reads a course). */
-const LAST = 'moodle:last'
-
-/** No course picked: on a wide screen the last used course opens by itself, so the tab never starts empty. */
-export function NoCourse() {
-  const home = useQuery(moodleQ.home())
-  const navigate = useNavigate()
-  const courses = home.data?.courses
-  const last = Number(localStorage.getItem(LAST))
-  const first = courses?.some((c) => c.id === last) ? last : courses?.find((c) => !c.hidden)?.id
-  useEffect(() => {
-    if (first != null && matchMedia('(min-width: 768px)').matches) {
-      void navigate({ to: '/moodle/$courseId', params: { courseId: String(first) }, replace: true })
-    }
-  }, [first, navigate])
-  return (
-    <div className="flex h-full items-center justify-center text-muted-foreground">
-      <GraduationCap className="size-10 opacity-30" />
-    </div>
-  )
-}
-
 /** Reload: empties the server cache and reads everything on screen again. */
-function ReloadButton() {
+export function ReloadButton() {
   const qc = useQueryClient()
   const fetching = useIsFetching({ queryKey: ['moodle'] }) > 0
   const reload = async () => {
     try {
       await moodleApi.refresh()
-      await qc.invalidateQueries({ queryKey: ['moodle'] })
+      await Promise.all([qc.invalidateQueries({ queryKey: ['moodle'] }), qc.invalidateQueries({ queryKey: ['courses'] })])
     } catch (e) {
       toast.error(errorText(e))
     }
@@ -112,124 +66,11 @@ function ReloadButton() {
   )
 }
 
-type Hit = { key: string; course: MoodleCourse; module: MoodleModule; file?: MoodleFile }
-
-function CourseList({ active, className }: { active: number | null; className?: string }) {
-  const home = useQuery(moodleQ.home())
-  const courses = home.data?.courses ?? []
-  // Every course is read as soon as the tab opens: a course opens without waiting and the search covers all files.
-  const contents = useQueries({ queries: courses.map((c) => moodleQ.course(c.id)) })
-  const [term, setTerm] = useState('')
-  const t = term.trim().toLowerCase()
-
-  const hits = useMemo(() => {
-    if (!t) return []
-    const out: Hit[] = []
-    courses.forEach((course, i) => {
-      for (const s of contents[i]?.data?.sections ?? []) {
-        for (const module of s.modules) {
-          if (module.type === 'label') continue
-          const files = module.files.filter((f) => f.name.toLowerCase().includes(t))
-          if (module.name.toLowerCase().includes(t)) out.push({ key: `m${module.cmid}`, course, module })
-          else for (const file of files) out.push({ key: `f${module.cmid}${file.name}`, course, module, file })
-        }
-      }
-    })
-    return out.slice(0, 60)
-    // contents is a new array on every render: its data only changes when a query updates
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [t, courses, contents.map((c) => c.dataUpdatedAt).join()])
-  const [editing, setEditing] = useState<number | null>(null)
-  const courseHits = t ? courses.filter((c) => c.name.toLowerCase().includes(t) || c.original.toLowerCase().includes(t)) : courses
-  const shown = courseHits.filter((c) => !c.hidden)
-  const hidden = courseHits.filter((c) => c.hidden)
-  const ids = courses.map((c) => String(c.id))
-  const shownIds = shown.map((c) => String(c.id))
-
-  const row = (c: MoodleCourse, i?: number) => {
-    const { code, title } = courseTitle(c)
-    const id = String(c.id)
-    const badge = <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-primary/15 text-[11px] font-semibold text-primary">{code}</span>
-    if (editing === c.id)
-      return (
-        <div key={c.id} className="flex items-center gap-3 px-3 py-2.5">
-          {badge}
-          <NameInput kind="course" item={{ id, name: c.name, original: c.original }} onDone={() => setEditing(null)} />
-        </div>
-      )
-    return (
-      <RowMenu
-        key={c.id}
-        hidden={c.hidden}
-        onRename={() => setEditing(c.id)}
-        onHide={() => void setPref('course', id, { hidden: !c.hidden })}
-        onUp={i ? () => move('course', ids, shownIds, id, -1) : undefined}
-        onDown={i != null && i < shown.length - 1 ? () => move('course', ids, shownIds, id, 1) : undefined}
-      >
-        <Link
-          to="/moodle/$courseId"
-          params={{ courseId: id }}
-          className={cn('flex items-center gap-3 rounded-lg px-3 py-2.5 transition-colors hover:bg-white/5', active === c.id && 'bg-white/10')}
-        >
-          {badge}
-          <span className="min-w-0 flex-1 truncate text-sm font-medium">{title}</span>
-          {c.grade && <span className="shrink-0 text-xs text-muted-foreground">{c.grade}</span>}
-        </Link>
-      </RowMenu>
-    )
-  }
-
-  return (
-    <aside className={cn('flex min-h-0 flex-col', className)}>
-      <div className="flex h-14 shrink-0 items-center gap-2 px-4">
-        <h1 className="flex-1 text-xl font-semibold">Moodle</h1>
-        <ReloadButton />
-      </div>
-      <div className="relative mx-3 mb-2">
-        <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-        <Input className="pl-8" placeholder="Search" aria-label="Search" value={term} onChange={(e) => setTerm(e.target.value)} />
-      </div>
-      <div className="tm-scroll min-h-0 flex-1 overflow-y-auto px-1.5 pb-3">
-        {home.isError &&
-          (notConnected(home.error) ? (
-            <div className="flex flex-col items-center gap-3 p-10 text-center text-muted-foreground">
-              <p>Moodle is not connected</p>
-              <Button size="sm" asChild>
-                <Link to="/settings">Connect</Link>
-              </Button>
-            </div>
-          ) : (
-            !home.data && <ErrorView error={home.error} retry={() => void home.refetch()} />
-          ))}
-        {home.isPending && Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="mx-2 mb-2 h-12 rounded-lg" />)}
-
-        {!t && !!home.data?.due.length && (
-          <>
-            <Heading>Open</Heading>
-            {home.data.due.map((d) => (
-              <DueRow key={d.url} d={d} course />
-            ))}
-            <Heading>Courses</Heading>
-          </>
-        )}
-
-        {shown.map(row)}
-        <HiddenGroup count={hidden.length} forceOpen={!!t}>
-          {hidden.map((c) => row(c))}
-        </HiddenGroup>
-
-        {t && hits.length > 0 && <Heading>Files and activities</Heading>}
-        {hits.map((h) => (
-          <HitRow key={h.key} hit={h} />
-        ))}
-        {t && !courseHits.length && !hits.length && home.data && <p className="p-10 text-center text-muted-foreground">Nothing found</p>}
-      </div>
-    </aside>
-  )
-}
+/** A Moodle activity or file whose name matches a search. */
+export type Hit = { key: string; courseId: number; code: string; module: MoodleModule; file?: MoodleFile }
 
 /** Something still to do (timeline): an assignment opens next to its course, everything else opens in Moodle. */
-function DueRow({ d, course }: { d: MoodleDue; course?: boolean }) {
+export function DueRow({ d, course }: { d: MoodleDue; course?: boolean }) {
   const due = dueText(d.due)
   const body = (
     <>
@@ -252,19 +93,19 @@ function DueRow({ d, course }: { d: MoodleDue; course?: boolean }) {
   )
 }
 
-function Heading({ children }: { children: React.ReactNode }) {
+export function Heading({ children }: { children: React.ReactNode }) {
   return <h2 className="px-3 pt-3 pb-1 text-xs font-medium tracking-wide text-muted-foreground uppercase">{children}</h2>
 }
 
-function HitRow({ hit }: { hit: Hit }) {
-  const { course, module, file } = hit
+export function HitRow({ hit }: { hit: Hit }) {
+  const { courseId, code, module, file } = hit
   const Icon = file ? iconFor(file.name) : moduleIcon(module)
   const body = (
     <>
       <Icon className="size-4 shrink-0 text-muted-foreground" strokeWidth={1.75} />
       <span className="min-w-0 flex-1">
         <span className="block truncate text-sm">{file?.name ?? module.name}</span>
-        <span className="block truncate text-xs text-muted-foreground">{courseTitle(course).code}</span>
+        <span className="block truncate text-xs text-muted-foreground">{code}</span>
       </span>
     </>
   )
@@ -279,7 +120,7 @@ function HitRow({ hit }: { hit: Hit }) {
   return (
     <Link
       to="/moodle/$courseId"
-      params={{ courseId: String(course.id) }}
+      params={{ courseId: String(courseId) }}
       search={module.type === 'assign' ? { a: module.cmid } : {}}
       hash={module.type === 'assign' ? undefined : `m${module.cmid}`}
       className={cls}
@@ -312,14 +153,14 @@ function moduleIcon(m: MoodleModule) {
 }
 
 export function CoursePage() {
-  const { courseId } = useParams({ from: '/shell/moodle/$courseId' })
-  const { a, tab } = useSearch({ from: '/shell/moodle/$courseId' })
+  const { courseId } = useParams({ from: '/shell/courses/moodle/$courseId' })
+  const { a, tab } = useSearch({ from: '/shell/courses/moodle/$courseId' })
   const id = Number(courseId)
   const navigate = useNavigate()
   const qc = useQueryClient()
   const home = useQuery(moodleQ.home())
   const course = useQuery(moodleQ.course(id))
-  const meta = home.data?.courses.find((c) => c.id === id)
+  const meta = useQuery(q.courses()).data?.items.find((c) => c.id === `moodle:${id}`)
   const { code, title } = courseTitle({ name: meta?.name || course.data?.name || '', short: meta?.short })
   const go = (search: { a?: number; tab?: 'grades' }, replace = true) =>
     void navigate({ to: '/moodle/$courseId', params: { courseId }, search, replace })
@@ -335,7 +176,6 @@ export function CoursePage() {
       history.back()
     } else go(tab ? { tab } : {})
   }
-  useEffect(() => localStorage.setItem(LAST, String(id)), [id])
   const due = (home.data?.due ?? []).filter((d) => d.courseId === id)
   const total = course.data?.total ?? meta?.grade
 
@@ -343,7 +183,7 @@ export function CoursePage() {
     <div className="flex h-full min-w-0">
       <div className={cn('flex h-full min-w-0 flex-1 flex-col', a != null && 'hidden lg:flex')}>
         <header className="flex h-14 shrink-0 items-center gap-2 border-b px-2 md:px-4">
-          <Link to="/moodle" className="rounded-md p-1.5 text-muted-foreground hover:bg-white/10 hover:text-foreground md:hidden" aria-label="Back">
+          <Link to="/courses" className="rounded-md p-1.5 text-muted-foreground hover:bg-white/10 hover:text-foreground md:hidden" aria-label="Back">
             <ArrowLeft className="size-5" />
           </Link>
           <h1 className="min-w-0 flex-1 truncate font-semibold">

@@ -542,7 +542,7 @@ impl Microsoft {
             }
         }
         // The teams lookup costs Graph calls on a cold cache: only when channel names or flags can change.
-        if !(prefs.has(Kind::Team) || prefs.has(Kind::Channel)) || !chats.iter().any(|c| c.kind == "channel") {
+        if !(prefs.has(Kind::Course) || prefs.has(Kind::Channel)) || !chats.iter().any(|c| c.kind == "channel") {
             return Ok(());
         }
         let teams = match self.teams().await {

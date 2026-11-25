@@ -11,15 +11,14 @@ Personal school hub for HTL Spengergasse at **https://school.galsever.com** (tai
 | Tab | What you get |
 |---|---|
 | Chats | 1:1 and group chats, meeting chats: read, send, unread state, desktop notifications, images full screen on click |
-| Teams | class teams with their channels, posts and files (Office files open as PDF), class assignments next to the main channel |
-| Assignments | all assignments by due date, instructions, material, own work: upload, turn in, undo |
+| Courses | Teams teams and Moodle courses in one list. A team opens its channels, posts and files (Office files open as PDF) with its assignments next to the main channel; a Moodle course opens shaped like Moodle (files open in one click) with assignments and hand-in, grades, choices with voting, publications with upload. The search also covers every Moodle course's activities and files. Details: [docs/MOODLE.md](docs/MOODLE.md) |
+| Assignments | Teams and Moodle assignments by due date; each opens in its own course: instructions, material, own work: upload, turn in, undo |
 | Mail | school Outlook: inbox, sent, archive, search, conversations shown like a chat, mails in their own look (darkened), reply, reply all, forward and new mail with formatting and attachments. Details: [docs/MAIL.md](docs/MAIL.md) |
 | Absences | WebUntis absences with own reasons per day, the Entschuldigung PDF, attendance per subject. Details: [docs/ABSENCES.md](docs/ABSENCES.md) |
-| Moodle | courses shaped like Moodle (files open in one click), search over all courses, assignments with hand-in, grades, choices with voting, publications with upload. Details: [docs/MOODLE.md](docs/MOODLE.md) |
 | Books | the digi4school shelf; a book downloads when opened, then reads as one long scroll with selectable text, contents and search (in the book and over all books). Details: [docs/BOOKS.md](docs/BOOKS.md) |
 | Settings | Microsoft account, WebUntis login, Moodle login, digi4school login, notifications |
 
-**Own names, hiding and order.** Right click a team, channel, chat, Moodle course or book (long press on the phone): *Rename* gives it your own name, *Hide* moves it into the folded *Hidden* group at the bottom of the list (*Show* brings it back), *Move up* and *Move down* change its place.
+**Own names, hiding and order.** Right click a course (Teams team or Moodle course), channel, chat or book (long press on the phone): *Rename* gives it your own name, *Hide* moves it into the folded *Hidden* group at the bottom of the list (*Show* brings it back), *Move up* and *Move down* change its place.
 - The name is used everywhere: lists, headers, the class name in assignments, the course of Moodle to-dos, notifications, MCP tools. Search finds both your name and the service's. An empty name puts the service's back.
 - Hidden also means muted: never unread, no notification. Assignments of a hidden class stay in the Assignments tab.
 - Moved items stay on top in your order; the rest keep the service's order below them, so new chats still come in there.

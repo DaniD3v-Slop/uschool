@@ -43,11 +43,22 @@ The website does not retry 400, 401, 404 and 409. Types: `frontend/web/src/lib/t
 | POST | `/api/v1/microsoft/chats/{id}/read` | `{messageId}` -> sets the read horizon |
 | GET | `/api/v1/microsoft/media?url=` | a pasted image from a message (needs the skype token, so it goes through the server); Teams media hosts only |
 
+## Courses
+
+`GET /api/v1/courses` -> `{items: Course[], failed?: [error]}`: the Teams teams and the current Moodle courses in one
+list. The own order comes first, then Moodle's courses by last use, then the teams by name. As with tasks, a service
+that isn't connected is left out and one that fails lands in `failed`.
+
+`Course` = `{id, source, name, original, hidden, short?, grade?, channels?}`. `id` is `teams:{teamId}` or
+`moodle:{courseId}`, also in the prefs; `short` and `grade` (the course total once graded) are Moodle's, `channels`
+(`[{id, name, original, hidden}]` in the own order) a team's. A team opens with its channels' chat routes, a Moodle
+course with `/api/v1/moodle/courses/{courseId}`.
+
 ## Teams, names, files
 
 | Method | Path | Returns |
 |---|---|---|
-| GET | `/api/v1/microsoft/teams` | `Team[]` with channels: own order first, the rest by name (Microsoft's list is cached 10 min, prefs apply at once). A channel id opens with the chat routes |
+| GET | `/api/v1/microsoft/teams` | `Team[]` with channels, in the order and with the names of the course list (Microsoft's list is cached 10 min, prefs apply at once). A channel id opens with the chat routes |
 | GET | `/api/v1/microsoft/teams/{teamId}/channels/{channelId}/files` | the channel's folder: `{drive, id, name, webUrl, items}` |
 | GET | `/api/v1/microsoft/drives/{drive}/items/{item}/children` | `{items}` of a subfolder, folders first |
 | GET | `/api/v1/microsoft/drives/{drive}/items/{item}/view?download=` | the file itself: PDF, images, text, video, audio inline; Office files converted to PDF; the rest as download |
@@ -57,7 +68,7 @@ Team and channel: `{id, name, original, hidden}`. `original` is always Microsoft
 
 ## Own names, hidden flags and order
 
-Teams, channels, chats, Moodle courses and books take an own name, a hidden flag and an own order. They live only in
+Courses (Teams teams and Moodle courses), channels, chats and books take an own name, a hidden flag and an own order. They live only in
 the hub; the school services never see them.
 
 | Method | Path | Returns |
@@ -65,8 +76,8 @@ the hub; the school services never see them.
 | PUT | `/api/v1/prefs/{kind}/{id}` | body `{name?, hidden?}`, 204. `name` empty or null puts the service's name back (max 80 characters); only the keys you send change |
 | PUT | `/api/v1/prefs/{kind}` | body `{order: [id]}` (max 1000), 204. The given items come first in this order; items left out keep their place |
 
-- `kind`: `team`, `channel`, `chat`, `course` or `book`; anything else is `bad_request`. `id` is the item's id from its listing (a course or book id as a string); a bad one is `bad_request`.
-- Channels are ordered within their team: send one team's channels.
+- `kind`: `course`, `channel`, `chat` or `book`; anything else is `bad_request`. `id` is the item's id from its listing (`teams:{teamId}` or `moodle:{courseId}` for a course, a book id as a string); a bad one is `bad_request`.
+- Teams and Moodle courses share one order. Channels are ordered within their team: send one team's channels.
 - Listings carry the own name in `name` (`title` for chats and books), the service's in `original`, and `hidden`. Hidden items are still listed; the website folds them away. A hidden team, channel or chat is never `unread`; a hidden team hides and mutes all its channels.
 - The own name also shows in `course.name` of tasks, `className` of Teams assignments, `course` of Moodle's open to-dos and the MCP tools (teams and channels).
 
@@ -146,7 +157,7 @@ Errors: 409 `not_connected` (no login, or Moodle rejects it); `bad_request`, `no
 
 | Route | What |
 |---|---|
-| `GET /api/v1/moodle` | `{due, courses}`: open to-dos of the timeline, due within 180 days or overdue for 30 (`cmid, name, course, courseId, type, due, overdue, url`) and the courses (`id, name, original, hidden, short, grade, progress, lastAccess`): own order first, the rest last used first |
+| `GET /api/v1/moodle` | `{due}`: open to-dos of the timeline, due within 180 days or overdue for 30 (`cmid, name, course, courseId, type, due, overdue, url`). The courses are in `/api/v1/courses` |
 | `POST /api/v1/moodle/refresh` | empties the cache, 204 |
 | `GET /api/v1/moodle/courses/{id}` | `{id, name, total, grades, sections}`; a section has `modules[]` with `cmid, name, type, url, description (HTML), files[], link, done, restricted, dates[]`, assignments also `status` (none, draft, submitted, reopened) and `grade`. `total` = course total when graded, `grades` = graded items that are not an assignment row |
 | `GET /api/v1/moodle/courses/{id}/grades` | every grade item, graded or not (the website uses `grades` of the course instead): `name, type, total, cmid, grade, range, percentage, weight, feedback, gradedAt` |

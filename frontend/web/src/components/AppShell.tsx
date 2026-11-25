@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { Link, Outlet, useRouterState } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
-import { BookOpen, CalendarX, ClipboardList, GraduationCap, Mail, MessageSquare, Settings, Users } from 'lucide-react'
+import { BookOpen, CalendarX, ClipboardList, GraduationCap, Mail, MessageSquare, Settings } from 'lucide-react'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { q } from '@/lib/query'
 import type { Chat } from '@/lib/types'
@@ -9,18 +9,21 @@ import { cn } from '@/lib/utils'
 
 const nav = [
   { to: '/chats', label: 'Chats', icon: MessageSquare },
-  { to: '/teams', label: 'Teams', icon: Users },
+  { to: '/courses', label: 'Courses', icon: GraduationCap },
   { to: '/assignments', label: 'Assignments', icon: ClipboardList },
   { to: '/mail', label: 'Mail', icon: Mail },
   { to: '/absences', label: 'Absences', icon: CalendarX },
-  { to: '/moodle', label: 'Moodle', icon: GraduationCap },
   { to: '/books', label: 'Books', icon: BookOpen },
   { to: '/settings', label: 'Settings', icon: Settings },
 ] as const
 
 type NavItem = (typeof nav)[number]
 
-function RailLink({ item, badge }: { item: NavItem; badge: number }) {
+/** Courses also covers the channel and Moodle pages that open next to its list. */
+const covers = (to: string, path: string) =>
+  path === to || path.startsWith(`${to}/`) || (to === '/courses' && /^\/(teams|moodle)\//.test(path))
+
+function RailLink({ item, badge, active }: { item: NavItem; badge: number; active: boolean }) {
   const Icon = item.icon
   return (
     <Tooltip>
@@ -28,10 +31,12 @@ function RailLink({ item, badge }: { item: NavItem; badge: number }) {
         <Link
           to={item.to}
           aria-label={item.label}
-          className="group relative flex size-11 items-center justify-center rounded-xl text-muted-foreground outline-none transition-colors hover:bg-white/5 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-          activeProps={{ className: 'bg-primary/15 !text-primary' }}
+          className={cn(
+            'relative flex size-11 items-center justify-center rounded-xl text-muted-foreground outline-none transition-colors hover:bg-white/5 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring',
+            active && 'bg-primary/15 !text-primary',
+          )}
         >
-          <span className="absolute -left-2 h-5 w-1 rounded-r-full bg-primary opacity-0 transition-opacity group-data-[status=active]:opacity-100" />
+          <span className={cn('absolute -left-2 h-5 w-1 rounded-r-full bg-primary opacity-0 transition-opacity', active && 'opacity-100')} />
           <Icon className="size-[22px]" strokeWidth={1.75} />
           {badge > 0 && <Badge n={badge} />}
         </Link>
@@ -51,17 +56,18 @@ export function AppShell() {
     document.title = unread ? `(${unread}) School` : 'School'
   }, [unread])
   // On phones a detail page covers the whole screen, without the bottom bar
-  const detail = useRouterState({ select: (s) => /^\/(chats|teams|mail|moodle|books|assignments\/[^/]+)\/[^/]+/.test(s.location.pathname) })
+  const path = useRouterState({ select: (s) => s.location.pathname })
+  const detail = /^\/(chats|teams|mail|moodle|books|assignments\/[^/]+)\/[^/]+/.test(path)
 
   return (
     <div className="flex h-full flex-col md:flex-row">
       <nav className="hidden w-16 shrink-0 flex-col items-center gap-2 border-r border-sidebar-border bg-sidebar py-3 md:flex">
         <img src="/favicon.svg" alt="" className="mb-3 size-8" />
         {nav.slice(0, -1).map((item) => (
-          <RailLink key={item.to} item={item} badge={badge(item.to)} />
+          <RailLink key={item.to} item={item} badge={badge(item.to)} active={covers(item.to, path)} />
         ))}
         <div className="flex-1" />
-        <RailLink item={nav[nav.length - 1]} badge={0} />
+        <RailLink item={nav[nav.length - 1]} badge={0} active={covers(nav[nav.length - 1].to, path)} />
       </nav>
       <main className="min-h-0 min-w-0 flex-1">
         <Outlet />
@@ -76,8 +82,7 @@ export function AppShell() {
           <Link
             key={to}
             to={to}
-            className="relative flex flex-1 flex-col items-center gap-0.5 py-2 text-[11px] text-muted-foreground"
-            activeProps={{ className: '!text-primary' }}
+            className={cn('relative flex flex-1 flex-col items-center gap-0.5 py-2 text-[11px] text-muted-foreground', covers(to, path) && '!text-primary')}
           >
             <Icon className="size-5" strokeWidth={1.75} />
             {label}

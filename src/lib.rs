@@ -3,10 +3,12 @@
 pub mod auth;
 pub mod books;
 pub mod config;
+pub mod courses;
 pub mod db;
 pub mod error;
 pub mod extract;
 pub mod file;
+pub mod list;
 pub mod mcp;
 pub mod microsoft;
 pub mod moodle;
@@ -91,6 +93,7 @@ pub fn router(app: App) -> Router {
         .merge(moodle::routes::routes())
         .merge(books::routes::routes())
         .merge(tasks::routes())
+        .merge(courses::routes())
         .merge(mcp::token_routes())
         .route_layer(middleware::from_fn_with_state(app.clone(), auth::require));
 

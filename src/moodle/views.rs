@@ -15,6 +15,7 @@ use super::{
     html::{iso, plain, text, view_url},
 };
 use crate::{
+    courses::Course,
     db::{UserId, now},
     error::{Code, Error, Result, Service},
     prefs::{Kind, Prefs},
@@ -81,22 +82,6 @@ fn links<'a>(files: impl IntoIterator<Item = &'a FileInfo>) -> Vec<FileLink> {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct Course {
-    id: i64,
-    /// The own name, else Moodle's.
-    name: String,
-    original: String,
-    hidden: bool,
-    short: String,
-    progress: Option<i64>,
-    last_access: Option<String>,
-    ended: bool,
-    favourite: bool,
-    grade: Option<String>,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
 pub struct Deadline {
     cmid: Option<i64>,
     name: String,
@@ -113,7 +98,6 @@ pub struct Deadline {
 #[derive(Serialize)]
 pub struct Home {
     due: Vec<Deadline>,
-    courses: Vec<Course>,
 }
 
 #[derive(Serialize)]
@@ -315,41 +299,44 @@ impl Moodle {
             .collect())
     }
 
-    /// Current courses, most recently used first, and what's due in the next half year or overdue by up to a
-    /// month.
+    /// What's due in the next half year or overdue by up to a month.
     pub async fn home(&self, user: UserId) -> Result<Home> {
+        let mut due = self.deadlines(user, 180, 30).await?;
+        let prefs = Prefs::load(&self.db, user)?;
+        for d in &mut due {
+            if let Some(id) = d.course_id {
+                d.course = prefs.name(Kind::Course, &format!("moodle:{id}"), &d.course);
+            }
+        }
+        Ok(Home { due })
+    }
+
+    /// Current courses, most recently used first.
+    pub async fn courses(&self, user: UserId, prefs: &Prefs) -> Result<Vec<Course>> {
         let grades_query = ws::CourseGrades {};
-        let (mut enrolled, grades, mut due) =
-            tokio::try_join!(self.enrolled(user), self.get(user, &grades_query), self.deadlines(user, 180, 30))?;
+        let (mut enrolled, grades) = tokio::try_join!(self.enrolled(user), self.get(user, &grades_query))?;
 
         let grades: HashMap<i64, &str> = grades.grades.iter().map(|g| (g.courseid, g.grade.trim())).collect();
         let now = now();
         enrolled.sort_by_key(|c| Reverse(c.lastaccess));
-        let prefs = Prefs::load(&self.db, user)?;
-        let mut courses: Vec<Course> = enrolled
+        Ok(enrolled
             .iter()
             .filter(|c| !c.enddate.is_some_and(|e| e != 0 && e < now))
-            .map(|c| (c, c.id.to_string(), plain(&c.fullname)))
-            .map(|(c, id, original)| Course {
-                id: c.id,
-                name: prefs.name(Kind::Course, &id, &original),
-                hidden: prefs.hidden(Kind::Course, &id),
-                original,
-                short: plain(&c.shortname),
-                progress: c.progress.map(|p| p.round() as i64),
-                last_access: iso(c.lastaccess),
-                ended: false,
-                favourite: c.isfavourite.0,
-                grade: grades.get(&c.id).filter(|g| !matches!(**g, "" | "-")).map(|g| g.to_string()),
+            .map(|c| {
+                let id = format!("moodle:{}", c.id);
+                let original = plain(&c.fullname);
+                Course {
+                    name: prefs.name(Kind::Course, &id, &original),
+                    hidden: prefs.hidden(Kind::Course, &id),
+                    id,
+                    source: Service::Moodle,
+                    original,
+                    short: Some(plain(&c.shortname)),
+                    grade: grades.get(&c.id).filter(|g| !matches!(**g, "" | "-")).map(|g| g.to_string()),
+                    channels: None,
+                }
             })
-            .collect();
-        prefs.sort(Kind::Course, &mut courses, |c| c.id.to_string());
-        for d in &mut due {
-            if let Some(id) = d.course_id {
-                d.course = prefs.name(Kind::Course, &id.to_string(), &d.course);
-            }
-        }
-        Ok(Home { due, courses })
+            .collect())
     }
 
     /// Assignments due in the last 60 days or later (or opened then, when they have no due date), with the own
@@ -386,15 +373,12 @@ impl Moodle {
                     Some("submitted") => TaskState::Submitted,
                     _ => TaskState::Open,
                 };
-                let course = c.id.to_string();
+                let course = format!("moodle:{}", c.id);
                 Ok(Task {
-                    id: format!("moodle:{course}:{}", a.cmid),
+                    id: format!("{course}:{}", a.cmid),
                     source: Service::Moodle,
                     title: plain(&a.name),
-                    course: CourseRef {
-                        id: format!("moodle:{course}"),
-                        name: prefs.name(Kind::Course, &course, &plain(&c.fullname)),
-                    },
+                    course: CourseRef { name: prefs.name(Kind::Course, &course, &plain(&c.fullname)), id: course },
                     due: iso(a.duedate),
                     closes: iso(a.cutoffdate),
                     state,

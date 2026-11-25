@@ -26,7 +26,7 @@ async fn the_database_is_private() {
 async fn cross_site_writes_are_refused() {
     let s = server(&[]);
     fn put(headers: &[(&'static str, &str)]) -> Request<Body> {
-        let mut req = json("PUT", "/api/v1/prefs/team/0123456789", json!({"hidden": true}));
+        let mut req = json("PUT", "/api/v1/prefs/chat/19:abc@thread.v2", json!({"hidden": true}));
         for (k, v) in headers {
             req.headers_mut().insert(*k, v.parse().unwrap());
         }
@@ -98,7 +98,7 @@ async fn an_own_order_comes_first_and_the_rest_keeps_its_order() {
 #[tokio::test]
 async fn bad_json_is_a_bad_request() {
     let s = server(&[]);
-    let req = Request::put("/api/v1/prefs/team/0123456789")
+    let req = Request::put("/api/v1/prefs/chat/19:abc@thread.v2")
         .header("content-type", "application/json")
         .body(Body::from("{"))
         .unwrap();
