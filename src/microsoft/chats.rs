@@ -684,7 +684,7 @@ impl Microsoft {
         if !crate::file::RASTER.contains(&crate::file::essence(ctype).as_str()) {
             return Err(Error::upstream(Service::Microsoft, 415, "not an image"));
         }
-        let ctype = ctype.to_owned();
+        let ctype = crate::file::content_type(ctype);
         Ok((res, ctype))
     }
 }

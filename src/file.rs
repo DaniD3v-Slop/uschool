@@ -2,6 +2,8 @@
 //! its type, so only types that can't run script open in the browser, and a sandbox CSP covers a type the browser
 //! reads differently.
 
+use std::sync::LazyLock;
+
 use axum::{
     Json, Router,
     body::Body,
@@ -11,6 +13,7 @@ use axum::{
     routing::get,
 };
 use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
+use regex::Regex;
 use serde::Deserialize;
 
 use crate::{
@@ -120,6 +123,25 @@ pub fn essence(mime: &str) -> String {
     mime.split(';').next().unwrap_or_default().trim().to_ascii_lowercase()
 }
 
+/// The Content-Type to send for an upstream one: its essence when that is a plain `type/subtype`, with a plain charset
+/// kept, else bytes. Browsers then read the very type the decisions here were made on (`a/b;,text/html` is a PDF to
+/// `essence` but HTML to a browser that takes the last of a comma list).
+pub fn content_type(mime: &str) -> String {
+    static TYPE: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"^[a-z0-9!#$&^_.+-]+/[a-z0-9!#$&^_.+-]+$").expect("static regex"));
+    static CHARSET: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?i)^\s*charset=([a-z0-9_.:-]{1,40})\s*$").expect("static regex"));
+
+    let e = essence(mime);
+    if !TYPE.is_match(&e) {
+        return "application/octet-stream".to_owned();
+    }
+    match mime.split(';').skip(1).find_map(|p| CHARSET.captures(p)) {
+        Some(c) => format!("{e}; charset={}", &c[1]),
+        None => e,
+    }
+}
+
 /// Whether a file of this type may open in the browser instead of downloading.
 pub fn shown(mime: &str) -> bool {
     let e = essence(mime);
@@ -131,16 +153,14 @@ pub fn shown(mime: &str) -> bool {
 
 /// The file as a response: shown when `inline` and its type allows it, otherwise a download.
 pub fn response(mime: &str, name: &str, inline: bool, len: Option<u64>, cache: &'static str, body: Body) -> Response {
-    let inline = inline && shown(mime);
+    let mime = content_type(mime);
+    let inline = inline && shown(&mime);
     let mut headers = HeaderMap::new();
-    headers.insert(
-        header::CONTENT_TYPE,
-        HeaderValue::try_from(mime).unwrap_or(HeaderValue::from_static("application/octet-stream")),
-    );
+    headers.insert(header::CONTENT_TYPE, HeaderValue::try_from(&mime).expect("checked type"));
     headers.insert(header::CONTENT_DISPOSITION, disposition(inline, name));
     headers.insert(header::CACHE_CONTROL, HeaderValue::from_static(cache));
     headers.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
-    if essence(mime) != "application/pdf" {
+    if essence(&mime) != "application/pdf" {
         headers.insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static(CSP));
     }
     if let Some(len) = len {
@@ -158,7 +178,21 @@ pub fn disposition(inline: bool, name: &str) -> HeaderValue {
 
 #[cfg(test)]
 mod tests {
-    use super::FileId;
+    use super::{FileId, content_type};
+
+    #[test]
+    fn the_sent_type_is_the_one_checked() {
+        for (upstream, sent) in [
+            ("application/pdf;,text/html", "application/pdf"),
+            ("Image/PNG", "image/png"),
+            ("text/plain; charset=ISO-8859-1", "text/plain; charset=ISO-8859-1"),
+            ("text/plain; charset=\"a,text/html\"", "text/plain"),
+            ("text/html, image/png", "application/octet-stream"),
+            ("", "application/octet-stream"),
+        ] {
+            assert_eq!(content_type(upstream), sent, "{upstream}");
+        }
+    }
 
     #[test]
     fn file_ids_name_their_source() {
