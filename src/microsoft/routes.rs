@@ -436,7 +436,8 @@ async fn mail_attachment(
     mail_ids(&[&mid, &aid])?;
     let (res, ctype, name) = ms.mail_attachment(&mid, &aid).await?;
     let len = res.content_length();
-    Ok(file::response(&ctype, &name, !q.download, len, MAIL_CACHE, Body::from_stream(res.bytes_stream())))
+    let inline = !q.download && from_anyone_shown(&ctype);
+    Ok(file::response(&ctype, &name, inline, len, MAIL_CACHE, Body::from_stream(res.bytes_stream())))
 }
 
 /// A file from inside an S/MIME signed mail.
@@ -456,5 +457,12 @@ async fn signed_part(
     let p = parts.get(n).ok_or_else(|| Error::not_found("No such part"))?;
     let name = if p.name.is_empty() { "file" } else { &p.name };
     let len = Some(p.data.len() as u64);
-    Ok(file::response(&p.kind, name, !q.download, len, MAIL_CACHE, Body::from(p.data.clone())))
+    let inline = !q.download && from_anyone_shown(&p.kind);
+    Ok(file::response(&p.kind, name, inline, len, MAIL_CACHE, Body::from(p.data.clone())))
+}
+
+/// Anyone can mail a file. A PDF opens in the browser's viewer on this origin, without the sandbox the other types
+/// get, so a mailed one downloads instead.
+fn from_anyone_shown(mime: &str) -> bool {
+    file::essence(mime) != "application/pdf"
 }

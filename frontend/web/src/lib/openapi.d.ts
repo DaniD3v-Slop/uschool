@@ -1339,7 +1339,7 @@ export interface components {
             items: components["schemas"]["microsoft.Item"][];
         };
         /**
-         * @description How a message's `html` is meant: HTML as Teams sent it, to sanitize before showing (the web UI does), or plain text.
+         * @description How a message's `html` is meant: sanitized HTML or plain text.
          * @enum {string}
          */
         "microsoft.Format": "html" | "text";

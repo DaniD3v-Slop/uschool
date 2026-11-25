@@ -244,7 +244,8 @@ async fn files_of_a_signed_mail_come_out_of_its_smime_part() {
 
     let res = s.get(&format!("{base}/1")).await;
     assert_eq!(res_header(&res, "content-type"), "application/pdf");
-    assert_eq!(res_header(&res, "content-disposition"), "inline; filename*=UTF-8''a%2Epdf");
+    // Anyone can mail a PDF, and the browser's viewer shows it on this origin: it downloads.
+    assert_eq!(res_header(&res, "content-disposition"), "attachment; filename*=UTF-8''a%2Epdf");
     assert_eq!(body(res).await, b"%PDF-");
     let res = s.get(&format!("{base}/0?download=true")).await;
     assert!(res_header(&res, "content-disposition").starts_with("attachment;"));

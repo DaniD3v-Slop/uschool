@@ -58,7 +58,7 @@ impl std::fmt::Display for ChatKind {
     }
 }
 
-/// How a message's `html` is meant: HTML as Teams sent it, to sanitize before showing (the web UI does), or plain text.
+/// How a message's `html` is meant: sanitized HTML or plain text.
 #[derive(Serialize, ToSchema, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 #[schema(as = microsoft::Format)]
@@ -380,6 +380,7 @@ fn message(m: &Value, my: &str) -> Option<Message> {
     let content = m["content"].as_str().unwrap_or_default();
     let is_recording = kind == "RichText/Media_CallRecording";
     let is_card = kind == "RichText/Media_Card";
+    let rich = kind.starts_with("RichText");
     let files = if is_recording {
         let rec = recording(content)?;
         if deleted {
@@ -397,8 +398,14 @@ fn message(m: &Value, my: &str) -> Option<Message> {
         from: m["imdisplayname"].as_str().unwrap_or_default().to_owned(),
         mine: oid(from) == my,
         time: m["composetime"].as_str().map(str::to_owned),
-        html: if deleted || is_card || is_recording { String::new() } else { content.to_owned() },
-        format: if kind.starts_with("RichText") { Format::Html } else { Format::Text },
+        html: if deleted || is_card || is_recording {
+            String::new()
+        } else if rich {
+            ammonia::clean(content)
+        } else {
+            content.to_owned()
+        },
+        format: if rich { Format::Html } else { Format::Text },
         cards: if is_card { cards(content) } else { vec![] },
         files,
         edited: !props["edittime"].is_null() && props["edittime"] != "",
@@ -796,6 +803,13 @@ mod tests {
                 ], "images": ["https://img.example/a.png"], "actions": [{"title": "Open", "url": "https://example.com", "assignment": null}]},
             ])
         );
+    }
+
+    #[test]
+    fn message_html_is_sanitized() {
+        let html = r#"<p onclick="x()">hi <a href="https://x.example/">link</a></p><script>bad()</script>"#;
+        let m = message(&json!({"id": "1", "messagetype": "RichText/Html", "content": html}), "me").unwrap();
+        assert_eq!(m.html, r#"<p>hi <a href="https://x.example/" rel="noopener noreferrer">link</a></p>"#);
     }
 
     #[test]

@@ -47,7 +47,7 @@ Connections, never with a password: `microsoft` `{connected, device}` (the last 
 | Method | Path | Returns |
 |---|---|---|
 | GET | `/api/v1/microsoft/chats` | `Chat[]` (chats, meeting chats, channels with activity): own order first, the rest newest first. `name` is the own name, `original` the service's; a hidden chat, or a channel of a hidden team, is never `unread` |
-| GET | `/api/v1/microsoft/chats/{id}/messages?cursor=` | `{messages: Message[] oldest first, cursor}`; cursor = next older page. A finished meeting recording comes as a message with one file of `type: "recording"` (SharePoint link, title with length); interim recording chunks and transcript notices are left out |
+| GET | `/api/v1/microsoft/chats/{id}/messages?cursor=` | `{messages: Message[] oldest first, cursor}`; cursor = next older page. A finished meeting recording comes as a message with one file of `type: "recording"` (SharePoint link, title with length); interim recording chunks and transcript notices are left out. `html` is sanitized (ammonia) |
 | POST | `/api/v1/microsoft/chats/{id}/messages` | `{text}` -> sends as HTML paragraphs |
 | PUT | `/api/v1/microsoft/chats/{id}/messages/{messageId}` | `{text}` -> replaces the text of an own message (204); Teams refuses other people's |
 | DELETE | `/api/v1/microsoft/chats/{id}/messages/{messageId}` | deletes an own message for everyone (204) |
@@ -144,7 +144,7 @@ to `failed` while the others still list.
 | GET | `/api/v1/microsoft/mail/unread` | `{count}` unread in the inbox |
 | GET | `/api/v1/microsoft/mail/{id}` | `Mail`: summary plus `cc`, `html`, `files`. **Marks the mail read.** `read` is the state before opening |
 | GET | `/api/v1/microsoft/mail/{id}/thread` | `{subject, messages: Mail[]}`: the whole conversation of the mail in every folder (Inbox, Sent, Archive, ...), oldest first, at most 30. Drafts and deleted mails are left out, the mail itself is always in. **Marks its unread mails read**; each `read` is the state before |
-| GET | `/api/v1/microsoft/mail/{id}/attachments/{aid}?download=` | the attachment (images, PDF, plain text inline, rest as download) |
+| GET | `/api/v1/microsoft/mail/{id}/attachments/{aid}?download=` | the attachment (images and plain text inline, rest as download; a PDF too, since the browser's viewer would show a stranger's file on this origin) |
 | GET | `/api/v1/microsoft/mail/{id}/attachments/{aid}/parts/{n}` | a file from inside an S/MIME signed mail, same rules |
 | POST | `/api/v1/microsoft/mail/compose` | `{mode: new\|reply\|replyAll\|forward, id?, to[], cc[], subject, html, files[]}` -> 204, saved to Sent. `id` = the mail answered or forwarded (not for `new`). `files[]`: upload ids (`POST /api/v1/uploads`), together at most 25 MB. Replaced `/api/v1/microsoft/mail/send` and `/api/v1/microsoft/mail/{id}/reply` |
 
