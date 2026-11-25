@@ -62,7 +62,7 @@ async fn logins(mock: &MockServer) -> usize {
 
 fn login(password: &str) -> axum::http::Request<axum::body::Body> {
     let body = json!({"server": "x.webuntis.com", "school": "x", "user": "me", "password": password, "place": "Wien"});
-    json("POST", "/api/absences/login", body)
+    json("POST", "/api/v1/untis/absences/login", body)
 }
 
 fn lesson(day: i32, start: i32, end: i32, su: &str) -> Value {
@@ -127,7 +127,7 @@ async fn synced() -> (MockServer, common::Server) {
     let (mock, s) = untis().await;
     school(&mock).await;
     assert_eq!(s.send(login("pw")).await.status(), StatusCode::OK);
-    let status = body_json(s.send(json("POST", "/api/absences/sync?force=true", json!({}))).await).await;
+    let status = body_json(s.send(json("POST", "/api/v1/untis/absences/sync?force=true", json!({}))).await).await;
     assert!(status["lastSync"].is_string() && status["lastError"].is_null(), "{status}");
     (mock, s)
 }
@@ -149,9 +149,9 @@ async fn the_login_looks_up_the_schools_login_name() {
 
     let body = json!({"server": "https://spengergasse.webuntis.com/WebUntis/", "school": "Spengergasse Wien",
                       "user": "me", "password": "pw"});
-    assert_eq!(s.send(json("POST", "/api/absences/login", body)).await.status(), StatusCode::OK);
+    assert_eq!(s.send(json("POST", "/api/v1/untis/absences/login", body)).await.status(), StatusCode::OK);
 
-    let info = body_json(s.get("/api/absences/login").await).await;
+    let info = body_json(s.get("/api/v1/untis/absences/login").await).await;
     assert_eq!(
         info,
         json!({"configured": true, "server": "spengergasse.webuntis.com", "school": "spengergasse", "user": "me", "place": ""})
@@ -169,7 +169,7 @@ async fn a_rejected_login_is_never_retried() {
     let again = body_json(s.send(login("other")).await).await;
     assert_eq!(again["detail"], "WebUntis just rejected a login, try again in a minute");
     assert_eq!(logins(&mock).await, 1);
-    assert_eq!(body_json(s.get("/api/absences/login").await).await["configured"], false);
+    assert_eq!(body_json(s.get("/api/v1/untis/absences/login").await).await["configured"], false);
 }
 
 #[tokio::test]
@@ -181,9 +181,9 @@ async fn a_stored_login_that_starts_failing_blocks_the_sync() {
     // The password changed at school: the next pull is rejected once, then nothing logs in until the login changes.
     mock.reset().await;
     rejects(&mock).await;
-    let status = body_json(s.send(json("POST", "/api/absences/sync?force=true", json!({}))).await).await;
+    let status = body_json(s.send(json("POST", "/api/v1/untis/absences/sync?force=true", json!({}))).await).await;
     assert_eq!((&status["blocked"], &status["lastError"]), (&json!(true), &json!("WebUntis rejects the stored login")));
-    s.send(json("POST", "/api/absences/sync?force=true", json!({}))).await;
+    s.send(json("POST", "/api/v1/untis/absences/sync?force=true", json!({}))).await;
     assert_eq!(logins(&mock).await, 1);
 }
 
@@ -192,7 +192,7 @@ async fn only_webuntis_hosts_are_contacted() {
     let (mock, s) = untis().await;
     for server in ["evil.example", "127.0.0.1", "http://x.webuntis.com.evil.example/"] {
         let body = json!({"server": server, "school": "x", "user": "me", "password": "pw"});
-        let res = s.send(json("POST", "/api/absences/login", body)).await;
+        let res = s.send(json("POST", "/api/v1/untis/absences/login", body)).await;
         assert_eq!(res.status(), StatusCode::BAD_REQUEST, "{server}");
     }
     assert!(mock.received_requests().await.unwrap().is_empty());
@@ -202,7 +202,7 @@ async fn only_webuntis_hosts_are_contacted() {
 async fn the_pages_show_the_synced_days_and_attendance() {
     let (_mock, s) = synced().await;
 
-    let page = body_json(s.get("/api/absences").await).await;
+    let page = body_json(s.get("/api/v1/untis/absences").await).await;
     assert_eq!((&page["name"], &page["klasse"]), (&json!("Test Person"), &json!("5XHIF")));
     let days: Vec<(&str, &str, bool)> = page["days"]
         .as_array()
@@ -212,46 +212,49 @@ async fn the_pages_show_the_synced_days_and_attendance() {
         .collect();
     assert_eq!(days, [("2026-09-29", "open", true), ("2026-09-28", "excused", false)]);
 
-    let res = s.send(json("PUT", "/api/absences/2026-09-29/reason", json!({"reason": "Bus"}))).await;
+    let res = s.send(json("PUT", "/api/v1/untis/absences/2026-09-29/reason", json!({"reason": "Bus"}))).await;
     assert_eq!(res.status(), StatusCode::OK);
-    let bad = s.send(json("PUT", "/api/absences/29.09.2026/reason", json!({"reason": "Bus"}))).await;
+    let bad = s.send(json("PUT", "/api/v1/untis/absences/29.09.2026/reason", json!({"reason": "Bus"}))).await;
     assert_eq!(bad.status(), StatusCode::BAD_REQUEST);
-    assert_eq!(body_json(s.get("/api/absences").await).await["days"][0]["reason"], "Bus");
+    assert_eq!(body_json(s.get("/api/v1/untis/absences").await).await["days"][0]["reason"], "Bus");
 
     let group = json!({"name": " Deutsch+AM ", "subjects": ["D", "AM", "D"]});
-    assert_eq!(s.send(json("POST", "/api/absences/groups", group)).await.status(), StatusCode::OK);
+    assert_eq!(s.send(json("POST", "/api/v1/untis/absences/groups", group)).await.status(), StatusCode::OK);
     let lonely = json!({"name": "x", "subjects": ["D"]});
-    assert_eq!(s.send(json("POST", "/api/absences/groups", lonely)).await.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(s.send(json("POST", "/api/v1/untis/absences/groups", lonely)).await.status(), StatusCode::BAD_REQUEST);
 
-    let att = body_json(s.get("/api/absences/attendance?range=year").await).await;
+    let att = body_json(s.get("/api/v1/untis/absences/attendance?range=year").await).await;
     assert_eq!(att["range"]["key"], "year");
     assert_eq!(att["allSubjects"], json!(["AM", "D"]));
     assert_eq!(att["groups"], json!([{"name": "Deutsch+AM", "subjects": ["D", "AM"]}]));
     assert_eq!(att["subjects"].as_array().unwrap().len(), 1);
     assert_eq!((&att["total"]["held"], &att["total"]["excused"]), (&json!(3), &json!(2)));
 
-    assert_eq!(s.send(json("DELETE", "/api/absences/groups/Deutsch+AM", json!({}))).await.status(), StatusCode::OK);
-    assert_eq!(body_json(s.get("/api/absences/attendance").await).await["groups"], json!([]));
+    assert_eq!(
+        s.send(json("DELETE", "/api/v1/untis/absences/groups/Deutsch+AM", json!({}))).await.status(),
+        StatusCode::OK
+    );
+    assert_eq!(body_json(s.get("/api/v1/untis/absences/attendance").await).await["groups"], json!([]));
 }
 
 #[tokio::test]
 async fn the_letter_needs_a_reason_and_marks_its_days() {
     let (_mock, s) = synced().await;
-    let letter = |dates: Value| json("POST", "/api/absences/letter", json!({"dates": dates}));
+    let letter = |dates: Value| json("POST", "/api/v1/untis/absences/letter", json!({"dates": dates}));
 
     let missing = body_json(s.send(letter(json!(["2026-09-29"]))).await).await;
     assert_eq!(missing["detail"], "Für jeden Tag braucht es einen Grund (fehlt: 2026-09-29)");
     let none = body_json(s.send(letter(json!(["2026-10-01"]))).await).await;
     assert_eq!(none["detail"], "Keine Abwesenheiten an diesen Tagen");
 
-    s.send(json("PUT", "/api/absences/2026-09-29/reason", json!({"reason": "Bus"}))).await;
+    s.send(json("PUT", "/api/v1/untis/absences/2026-09-29/reason", json!({"reason": "Bus"}))).await;
     let res = s.send(letter(json!(["2026-09-29"]))).await;
     assert_eq!(res.status(), StatusCode::OK);
     assert_eq!(header(&res, "content-type"), "application/pdf");
     assert!(header(&res, "content-disposition").starts_with("attachment; filename=\"Entschuldigung_Test_Person_20"));
     assert!(body(res).await.starts_with(b"%PDF-"));
 
-    let page = body_json(s.get("/api/absences").await).await;
+    let page = body_json(s.get("/api/v1/untis/absences").await).await;
     assert!(page["days"][0]["exportedAt"].is_string() && page["days"][1]["exportedAt"].is_null());
 }
 
@@ -259,9 +262,9 @@ async fn the_letter_needs_a_reason_and_marks_its_days() {
 async fn a_long_reason_continues_on_the_next_page() {
     let (_mock, s) = synced().await;
     let reason = "Krank mit Fieber und Arztbesuch. ".repeat(60);
-    s.send(json("PUT", "/api/absences/2026-09-29/reason", json!({"reason": reason}))).await;
+    s.send(json("PUT", "/api/v1/untis/absences/2026-09-29/reason", json!({"reason": reason}))).await;
 
-    let pdf = body(s.send(json("POST", "/api/absences/letter", json!({"dates": ["2026-09-29"]}))).await).await;
+    let pdf = body(s.send(json("POST", "/api/v1/untis/absences/letter", json!({"dates": ["2026-09-29"]}))).await).await;
     let pdf = String::from_utf8_lossy(&pdf);
     let pages = pdf.split("/Count ").nth(1).and_then(|r| r.split(|c: char| !c.is_ascii_digit()).next()).unwrap();
     assert!(pages.parse::<u32>().unwrap() >= 2, "{pages} page(s)");

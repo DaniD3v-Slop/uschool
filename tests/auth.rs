@@ -95,7 +95,7 @@ fn id_token(idp: &Idp, audience: &str, sub: &str, nonce: &str) -> String {
 
 /// The redirect to the IdP: its query and the state cookie (`name=value`).
 async fn start(s: &Server, redirect: &str) -> (HashMap<String, String>, String) {
-    let res = s.get(&format!("/api/auth/login?redirect={redirect}")).await;
+    let res = s.get(&format!("/auth/login?redirect={redirect}")).await;
     assert_eq!(res.status(), 303);
     let cookie = set_cookie(&res, "__Host-tm_oidc");
     for attr in ["HttpOnly", "Secure", "SameSite=Lax", "Path=/"] {
@@ -107,7 +107,7 @@ async fn start(s: &Server, redirect: &str) -> (HashMap<String, String>, String) 
 }
 
 async fn finish(s: &Server, state: &str, cookie: Option<&str>) -> Response<Body> {
-    let mut req = Request::get(format!("/api/auth/callback?code=the-code&state={state}"));
+    let mut req = Request::get(format!("/auth/callback?code=the-code&state={state}"));
     if let Some(cookie) = cookie {
         req = req.header("cookie", cookie);
     }
@@ -118,7 +118,7 @@ async fn finish(s: &Server, state: &str, cookie: Option<&str>) -> Response<Body>
 async fn login(s: &Server, idp: &Idp, sub: &str) -> String {
     let (q, state_cookie) = start(s, "/teams").await;
     assert_eq!((q["client_id"].as_str(), q["code_challenge_method"].as_str()), ("school", "S256"));
-    assert_eq!(q["redirect_uri"], "https://school.example/api/auth/callback");
+    assert_eq!(q["redirect_uri"], "https://school.example/auth/callback");
 
     let tokens =
         json!({"access_token": "at", "token_type": "Bearer", "id_token": id_token(idp, "school", sub, &q["nonce"])});
@@ -139,7 +139,7 @@ async fn login(s: &Server, idp: &Idp, sub: &str) -> String {
 }
 
 async fn authenticated(s: &Server, cookie: &str) -> bool {
-    let me = Request::get("/api/auth/me").header("cookie", cookie).body(Body::empty()).unwrap();
+    let me = Request::get("/api/v1/me").header("cookie", cookie).body(Body::empty()).unwrap();
     body_json(s.send(me).await).await["authenticated"].as_bool().unwrap()
 }
 
@@ -152,7 +152,7 @@ async fn login_opens_a_session_per_user() {
     let idp = idp().await;
     let s = app(&idp);
 
-    let res = s.send(json("PUT", "/api/prefs/team/0123456789", json!({"hidden": true}))).await;
+    let res = s.send(json("PUT", "/api/v1/prefs/team/0123456789", json!({"hidden": true}))).await;
     assert_eq!(res.status(), 401);
     assert_eq!(body_json(res).await["error"], "login_required");
     assert!(!authenticated(&s, "__Host-tm_session=nope").await);
@@ -166,13 +166,13 @@ async fn login_opens_a_session_per_user() {
     let form = String::from_utf8(token_call.body).unwrap();
     assert!(form.contains("grant_type=authorization_code") && form.contains("code_verifier="), "{form}");
 
-    let mut put = json("PUT", "/api/prefs/team/0123456789", json!({"hidden": true}));
+    let mut put = json("PUT", "/api/v1/prefs/team/0123456789", json!({"hidden": true}));
     put.headers_mut().insert("cookie", alice.parse().unwrap());
     assert_eq!(s.send(put).await.status(), 204);
     assert!(Prefs::load(&s.app.db, user(&s, "alice")).unwrap().hidden(Kind::Team, "0123456789"));
     assert!(!Prefs::load(&s.app.db, user(&s, "bob")).unwrap().has(Kind::Team));
 
-    let out = Request::post("/api/auth/logout").header("cookie", &alice).body(Body::empty()).unwrap();
+    let out = Request::post("/auth/logout").header("cookie", &alice).body(Body::empty()).unwrap();
     assert_eq!(s.send(out).await.status(), 204);
     assert!(!authenticated(&s, &alice).await);
     assert!(authenticated(&s, &bob).await);
@@ -236,7 +236,7 @@ async fn logins_return_only_to_this_site() {
         ("/%C3%A4", "/"),
         ("/%01", "/"),
     ] {
-        let res = s.get(&format!("/api/auth/login?redirect={asked}")).await;
+        let res = s.get(&format!("/auth/login?redirect={asked}")).await;
         assert_eq!(header(&res, "location"), back, "{asked}");
     }
 }
@@ -256,7 +256,7 @@ async fn unfinished_logins_never_block_a_new_one() {
     let idp = idp().await;
     let s = app(&idp);
     for _ in 0..1001 {
-        assert_eq!(s.get("/api/auth/login").await.status(), 303);
+        assert_eq!(s.get("/auth/login").await.status(), 303);
     }
     login(&s, &idp, "alice").await;
 }

@@ -76,7 +76,7 @@ DOMPurify.addHook('afterSanitizeAttributes', (node) => {
       if (!remote || !mail.images) return node.remove()
     }
     // pasted images need the skype token: load them through our server
-    if (MEDIA_HOST.test(src)) node.setAttribute('src', '/api/media?url=' + encodeURIComponent(src))
+    if (MEDIA_HOST.test(src)) node.setAttribute('src', '/api/v1/microsoft/media?url=' + encodeURIComponent(src))
     node.setAttribute('loading', 'lazy')
   }
   if (node.tagName === 'A') {

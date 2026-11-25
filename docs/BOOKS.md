@@ -48,11 +48,11 @@ Only the `digi4s` session cookie is stored (in the user's `logins` row), never t
 
 ## Download
 
-- `POST /api/books/{id}/open` starts it (once per user and book; a running one is not started twice). State in the `books` row. One task per download; pages 4 at a time inside it, placement on the blocking pool.
+- `POST /api/v1/books/{id}/open` starts it (once per user and book; a running one is not started twice). State in the `books` row. One task per download; pages 4 at a time inside it, placement on the blocking pool.
 - Order: viewer, volumes, `content.xml`, bookmarks, cover; then the first 12 pages of every volume; then the text index; then every other page, 4 at a time.
 - Each page is stored with its images inlined as `data:` addresses, so it shows in a plain `<img>` (an SVG in an `<img>` loads nothing from outside, and runs no script). Old exports without `viewBox` get one from the page's `<n>.html`.
 - A download stopped by a restart is picked up on the next open (pages already on disk are kept).
-- Size: roughly the book's images plus a third. `DELETE /api/books/{id}` removes a book.
+- Size: roughly the book's images plus a third. `DELETE /api/v1/books/{id}` removes a book.
 
 ## Text on the page
 

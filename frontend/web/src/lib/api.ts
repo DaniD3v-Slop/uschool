@@ -66,44 +66,44 @@ export function post<T = void>(path: string, body?: unknown): Promise<T> {
 const enc = encodeURIComponent
 
 export const api = {
-  me: () => request<{ authenticated: boolean }>('/api/auth/me'),
-  msStatus: () => request<MsStatus>('/api/ms/status'),
-  msDevice: () => post<DeviceLogin>('/api/ms/device'),
-  msDeviceState: () => request<DeviceLogin>('/api/ms/device'),
-  msLogout: () => post('/api/ms/logout'),
-  chats: () => request<Chat[]>('/api/chats'),
+  me: () => request<{ authenticated: boolean }>('/api/v1/me'),
+  msStatus: () => request<MsStatus>('/api/v1/microsoft/status'),
+  msDevice: () => post<DeviceLogin>('/api/v1/microsoft/device'),
+  msDeviceState: () => request<DeviceLogin>('/api/v1/microsoft/device'),
+  msLogout: () => post('/api/v1/microsoft/logout'),
+  chats: () => request<Chat[]>('/api/v1/microsoft/chats'),
   messages: (id: string, cursor?: string) =>
-    request<MessagePage>(`/api/chats/${enc(id)}/messages${cursor ? `?cursor=${enc(cursor)}` : ''}`),
-  send: (id: string, text: string) => post<{ id: string; clientId: string }>(`/api/chats/${enc(id)}/messages`, { text }),
-  markRead: (id: string, messageId: string) => post(`/api/chats/${enc(id)}/read`, { messageId }),
-  teams: () => request<Team[]>('/api/teams'),
+    request<MessagePage>(`/api/v1/microsoft/chats/${enc(id)}/messages${cursor ? `?cursor=${enc(cursor)}` : ''}`),
+  send: (id: string, text: string) => post<{ id: string; clientId: string }>(`/api/v1/microsoft/chats/${enc(id)}/messages`, { text }),
+  markRead: (id: string, messageId: string) => post(`/api/v1/microsoft/chats/${enc(id)}/read`, { messageId }),
+  teams: () => request<Team[]>('/api/v1/microsoft/teams'),
   mailList: (folder: string, q: string, cursor?: string) =>
-    request<MailPage>(`/api/mail?folder=${folder}${q ? `&q=${enc(q)}` : ''}${cursor ? `&cursor=${enc(cursor)}` : ''}`),
+    request<MailPage>(`/api/v1/microsoft/mail?folder=${folder}${q ? `&q=${enc(q)}` : ''}${cursor ? `&cursor=${enc(cursor)}` : ''}`),
   /** The whole conversation of a mail, oldest first. Marks its unread mails read. */
-  mailThread: (id: string) => request<MailThread>(`/api/mail/${enc(id)}/thread`),
-  mailUnread: () => request<{ count: number }>('/api/mail/unread'),
-  mailPeople: (q: string) => request<MailAddress[]>(`/api/mail/people?q=${enc(q)}`),
+  mailThread: (id: string) => request<MailThread>(`/api/v1/microsoft/mail/${enc(id)}/thread`),
+  mailUnread: () => request<{ count: number }>('/api/v1/microsoft/mail/unread'),
+  mailPeople: (q: string) => request<MailAddress[]>(`/api/v1/microsoft/mail/people?q=${enc(q)}`),
   mailCompose: (m: { mode: MailMode; id?: string; to: string[]; cc: string[]; subject: string; html: string; files: MailFile[] }) =>
-    post('/api/mail/compose', m),
+    post('/api/v1/microsoft/mail/compose', m),
   /** Own name (null = the service's again) and hidden flag of a list item. */
-  setPref: (kind: PrefKind, id: string, p: { name?: string | null; hidden?: boolean }) => put(`/api/prefs/${kind}/${enc(id)}`, p),
+  setPref: (kind: PrefKind, id: string, p: { name?: string | null; hidden?: boolean }) => put(`/api/v1/prefs/${kind}/${enc(id)}`, p),
   /** These items first, in this order; the rest keep their place. */
-  setOrder: (kind: PrefKind, order: string[]) => put(`/api/prefs/${kind}`, { order }),
+  setOrder: (kind: PrefKind, order: string[]) => put(`/api/v1/prefs/${kind}`, { order }),
   channelFiles: (teamId: string, channelId: string) =>
-    request<ChannelFolder>(`/api/teams/${enc(teamId)}/channels/${enc(channelId)}/files`),
-  folder: (drive: string, item: string) => request<Folder>(`/api/drives/${enc(drive)}/items/${enc(item)}/children`),
-  assignments: () => request<Assignment[]>('/api/assignments'),
-  assignment: (classId: string, id: string) => request<AssignmentDetail>(`/api/assignments/${enc(classId)}/${enc(id)}`),
+    request<ChannelFolder>(`/api/v1/microsoft/teams/${enc(teamId)}/channels/${enc(channelId)}/files`),
+  folder: (drive: string, item: string) => request<Folder>(`/api/v1/microsoft/drives/${enc(drive)}/items/${enc(item)}/children`),
+  assignments: () => request<Assignment[]>('/api/v1/microsoft/assignments'),
+  assignment: (classId: string, id: string) => request<AssignmentDetail>(`/api/v1/microsoft/assignments/${enc(classId)}/${enc(id)}`),
   uploadWork: (classId: string, id: string, file: File) =>
-    request<Resource>(`/api/assignments/${enc(classId)}/${enc(id)}/files?name=${enc(file.name)}`, {
+    request<Resource>(`/api/v1/microsoft/assignments/${enc(classId)}/${enc(id)}/files?name=${enc(file.name)}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/octet-stream' },
       body: file,
     }),
   removeWork: (classId: string, id: string, rid: string) =>
-    request<void>(`/api/assignments/${enc(classId)}/${enc(id)}/files/${enc(rid)}`, { method: 'DELETE' }),
-  turnIn: (classId: string, id: string) => post(`/api/assignments/${enc(classId)}/${enc(id)}/turn-in`),
-  undoTurnIn: (classId: string, id: string) => post(`/api/assignments/${enc(classId)}/${enc(id)}/undo-turn-in`),
+    request<void>(`/api/v1/microsoft/assignments/${enc(classId)}/${enc(id)}/files/${enc(rid)}`, { method: 'DELETE' }),
+  turnIn: (classId: string, id: string) => post(`/api/v1/microsoft/assignments/${enc(classId)}/${enc(id)}/turn-in`),
+  undoTurnIn: (classId: string, id: string) => post(`/api/v1/microsoft/assignments/${enc(classId)}/${enc(id)}/undo-turn-in`),
 }
 
 export function errorText(e: unknown): string {

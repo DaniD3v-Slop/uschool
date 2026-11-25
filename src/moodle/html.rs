@@ -37,7 +37,7 @@ pub fn iso(unix: Option<i64>) -> Option<String> {
 
 /// Moodle files need the token, so the browser fetches them through the hub.
 pub fn view_url(file_url: &str) -> String {
-    format!("/api/moodle/file?url={}", utf8_percent_encode(file_url, NON_ALPHANUMERIC))
+    format!("/api/v1/moodle/file?url={}", utf8_percent_encode(file_url, NON_ALPHANUMERIC))
 }
 
 /// Sanitizes Moodle HTML and points images and links to the site's files at the hub. The website sanitizes
@@ -74,7 +74,7 @@ mod tests {
         let out = h.local(
             r#"<p onclick="x()">Hi<script>alert(1)</script><img src="https://moodle.test/pluginfile.php/5/a%20b.png?x=1&amp;y=2"><a href="https://other.test/pluginfile.php/1/f">f</a></p>"#,
         );
-        assert!(out.contains(r#"src="/api/moodle/file?url=https%3A%2F%2Fmoodle%2Etest%2Fpluginfile%2Ephp%2F5%2Fa%2520b%2Epng%3Fx%3D1%26y%3D2""#), "{out}");
+        assert!(out.contains(r#"src="/api/v1/moodle/file?url=https%3A%2F%2Fmoodle%2Etest%2Fpluginfile%2Ephp%2F5%2Fa%2520b%2Epng%3Fx%3D1%26y%3D2""#), "{out}");
         assert!(out.contains(r#"href="https://other.test/pluginfile.php/1/f""#), "{out}");
         assert!(!out.contains("script") && !out.contains("onclick"), "{out}");
     }

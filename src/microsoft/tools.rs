@@ -29,9 +29,9 @@ pub fn plain(html: &str) -> String {
     BLANK_LINES.replace_all(&text, "\n\n").trim().to_owned()
 }
 
-/// Graph drive item URL, also wrapped in `/api/files/open?url=`, to `(drive_id, item_id)`.
+/// Graph drive item URL, also wrapped in `/api/v1/microsoft/files/open?url=`, to `(drive_id, item_id)`.
 fn drive_ref(url: &str) -> Option<(String, String)> {
-    let url = match url.strip_prefix("/api/files/open?url=") {
+    let url = match url.strip_prefix("/api/v1/microsoft/files/open?url=") {
         Some(wrapped) => percent_encoding::percent_decode_str(wrapped).decode_utf8_lossy().into_owned(),
         None => url.to_owned(),
     };

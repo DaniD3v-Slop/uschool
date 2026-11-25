@@ -114,7 +114,7 @@ export type MoodlePublication = {
 export type MoodleLogin = { configured: boolean; url: string; user: string; blocked: boolean }
 
 const enc = encodeURIComponent
-const base = '/api/moodle'
+const base = '/api/v1/moodle'
 
 export const moodleApi = {
   home: () => request<MoodleHome>(base),

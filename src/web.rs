@@ -57,7 +57,12 @@ pub async fn canonical_host(State(app): State<App>, req: Request, next: Next) ->
 
 fn redirect(canonical: &str, req: &Request) -> Option<String> {
     let path = req.uri().path();
-    if req.method() != Method::GET || path.starts_with("/api/") || path.starts_with("/oauth2/") || path == "/healthz" {
+    if req.method() != Method::GET
+        || path.starts_with("/api/")
+        || path.starts_with("/auth/")
+        || path.starts_with("/oauth2/")
+        || path == "/healthz"
+    {
         return None;
     }
 

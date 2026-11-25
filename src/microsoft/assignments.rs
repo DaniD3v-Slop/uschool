@@ -100,7 +100,7 @@ impl Microsoft {
             text(&res["link"]).or_else(|| text(&res["fileUrl"])).or_else(|| text(&r["webUrl"])).map(str::to_owned);
         if let Some(u) = url.as_mut().filter(|u| u.starts_with(&self.drives_prefix())) {
             // Graph items open through our redirect.
-            *u = format!("/api/files/open?url={}", utf8_percent_encode(u, COMPONENT));
+            *u = format!("/api/v1/microsoft/files/open?url={}", utf8_percent_encode(u, COMPONENT));
         }
         Resource {
             id: string(&r["id"]),

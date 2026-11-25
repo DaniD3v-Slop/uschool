@@ -346,7 +346,7 @@ impl Microsoft {
             Vec::new()
         };
 
-        let base = format!("/api/mail/{}/attachments/", enc(&mid));
+        let base = format!("/api/v1/microsoft/mail/{}/attachments/", enc(&mid));
         let mut files = Vec::new();
         for a in &atts {
             let aid = show(&a["id"]);

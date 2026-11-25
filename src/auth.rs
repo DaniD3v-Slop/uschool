@@ -85,7 +85,7 @@ impl Auth {
                     issuer: IssuerUrl::new(issuer.clone())?,
                     client_id: ClientId::new(client_id.clone()),
                     secret: config.oidc_client_secret.clone().filter(|s| !s.is_empty()).map(ClientSecret::new),
-                    redirect: RedirectUrl::from_url(public.join("/api/auth/callback")?),
+                    redirect: RedirectUrl::from_url(public.join("/auth/callback")?),
                     http: reqwest::Client::builder()
                         .redirect(reqwest::redirect::Policy::none())
                         .timeout(Duration::from_secs(15))
@@ -203,10 +203,10 @@ fn login_required() -> Error {
 
 pub fn routes() -> Router<App> {
     Router::new()
-        .route("/api/auth/me", get(me))
-        .route("/api/auth/login", get(login))
-        .route("/api/auth/callback", get(callback))
-        .route("/api/auth/logout", post(logout))
+        .route("/api/v1/me", get(me))
+        .route("/auth/login", get(login))
+        .route("/auth/callback", get(callback))
+        .route("/auth/logout", post(logout))
 }
 
 /// Guards every route that needs the app login and hands the user on as a request extension.

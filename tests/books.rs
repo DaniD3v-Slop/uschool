@@ -89,7 +89,7 @@ async fn accepts(f: &Fake) {
 
 async fn connect(f: &Fake, password: &str) -> u16 {
     let login = json!({"user": "me@example.com", "password": password});
-    f.s.send(json("POST", "/api/books/login", login)).await.status().as_u16()
+    f.s.send(json("POST", "/api/v1/books/login", login)).await.status().as_u16()
 }
 
 async fn logins(mock: &MockServer) -> usize {
@@ -102,9 +102,9 @@ async fn hits(f: &Fake, at: &str) -> Vec<Value> {
 
 /// Opens book 1 and waits until its download ends.
 async fn download(f: &Fake) -> Value {
-    assert_eq!(f.s.send(json("POST", "/api/books/1/open", json!({}))).await.status(), 200);
+    assert_eq!(f.s.send(json("POST", "/api/v1/books/1/open", json!({}))).await.status(), 200);
     for _ in 0..200 {
-        let book = body_json(f.s.get("/api/books/1").await).await;
+        let book = body_json(f.s.get("/api/v1/books/1").await).await;
         if book["state"] == "ready" || book["state"] == "error" {
             return book;
         }
@@ -124,7 +124,7 @@ async fn a_rejected_login_is_never_sent_again() {
     // Another password waits for the cooldown.
     assert_eq!(connect(&f, "other").await, 400);
     assert_eq!(logins(&f.site).await, 1);
-    assert_eq!(body_json(f.s.get("/api/books/login").await).await["configured"], false);
+    assert_eq!(body_json(f.s.get("/api/v1/books/login").await).await["configured"], false);
 }
 
 #[tokio::test]
@@ -136,7 +136,7 @@ async fn concurrent_requests_fetch_the_shelf_once() {
     let shelf = Mock::given(method("GET")).and(path("/br/xhr/v2/synch")).respond_with(slow);
     shelf.with_priority(1).mount(&f.site).await;
 
-    let answers = futures_util::future::join_all((0..8).map(|_| f.s.get("/api/books"))).await;
+    let answers = futures_util::future::join_all((0..8).map(|_| f.s.get("/api/v1/books"))).await;
     assert!(answers.iter().all(|r| r.status() == 200));
     let seen = f.site.received_requests().await.unwrap();
     assert_eq!(seen.iter().filter(|r| r.url.path() == "/br/xhr/v2/synch").count(), 1);
@@ -145,12 +145,12 @@ async fn concurrent_requests_fetch_the_shelf_once() {
 #[tokio::test]
 async fn the_session_is_kept_instead_of_the_password() {
     let f = fake().await;
-    assert_eq!(f.s.get("/api/books").await.status(), 200);
+    assert_eq!(f.s.get("/api/v1/books").await.status(), 200);
     accepts(&f).await;
     assert_eq!(connect(&f, "pw").await, 200);
     assert_eq!(logins(&f.site).await, 1);
 
-    let shelf = body_json(f.s.get("/api/books").await).await;
+    let shelf = body_json(f.s.get("/api/v1/books").await).await;
     assert_eq!(
         (shelf["configured"].clone(), shelf["blocked"].clone(), shelf["user"].clone()),
         (json!(true), json!(false), json!("me@example.com"))
@@ -164,9 +164,9 @@ async fn the_session_is_kept_instead_of_the_password() {
     assert_eq!(books, [(json!(1), json!("B1"), json!("none")), (json!(2), json!("7"), json!("none"))]);
 
     let rename = json!({"name": "Own", "hidden": true});
-    assert_eq!(f.s.send(json("PUT", "/api/prefs/book/2", rename)).await.status(), 204);
-    assert_eq!(f.s.send(json("PUT", "/api/prefs/book", json!({"order": ["2"]}))).await.status(), 204);
-    let shelf = body_json(f.s.get("/api/books").await).await;
+    assert_eq!(f.s.send(json("PUT", "/api/v1/prefs/book/2", rename)).await.status(), 204);
+    assert_eq!(f.s.send(json("PUT", "/api/v1/prefs/book", json!({"order": ["2"]}))).await.status(), 204);
+    let shelf = body_json(f.s.get("/api/v1/books").await).await;
     let first = &shelf["books"][0];
     assert_eq!((&first["id"], &first["title"], &first["hidden"]), (&json!(2), &json!("Own"), &json!(true)));
     assert_ne!(first["original"], "Own");
@@ -183,9 +183,9 @@ async fn an_ended_session_asks_for_a_new_login() {
     let ended = ResponseTemplate::new(260);
     Mock::given(path("/br/xhr/v2/synch")).respond_with(ended).with_priority(1).mount(&f.site).await;
 
-    let shelf = body_json(f.s.get("/api/books?refresh=true").await).await;
+    let shelf = body_json(f.s.get("/api/v1/books?refresh=true").await).await;
     assert_eq!((shelf["configured"].clone(), shelf["blocked"].clone()), (json!(true), json!(true)));
-    let open = f.s.send(json("POST", "/api/books/1/open", json!({}))).await;
+    let open = f.s.send(json("POST", "/api/v1/books/1/open", json!({}))).await;
     assert_eq!(open.status(), 409);
     let body = body_json(open).await;
     assert_eq!((&body["error"], &body["service"]), (&json!("not_connected"), &json!("digi4school")));
@@ -206,15 +206,15 @@ async fn a_downloaded_book_has_pages_text_and_search() {
     );
     assert_eq!(book["toc"], json!([{"title": "Kapitel", "page": 2}]));
 
-    let page = f.s.get("/api/books/1/pages/1.svg").await;
+    let page = f.s.get("/api/v1/books/1/pages/1.svg").await;
     assert_eq!(header(&page, "content-type"), "image/svg+xml");
     assert!(header(&page, "content-security-policy").contains("sandbox"));
     let page = String::from_utf8(body(page).await).unwrap();
     assert!(page.contains(r#"xlink:href="data:image/png;base64,UE5H""#), "{page}");
-    assert_eq!(f.s.get("/api/books/1/pages/3.svg").await.status(), 404);
+    assert_eq!(f.s.get("/api/v1/books/1/pages/3.svg").await.status(), 404);
 
     // The first request compresses the page into a file next to it; later ones send that file.
-    let br = axum::http::Request::get("/api/books/1/pages/1.svg").header("accept-encoding", "br");
+    let br = axum::http::Request::get("/api/v1/books/1/pages/1.svg").header("accept-encoding", "br");
     let res = f.s.send(br.body(axum::body::Body::empty()).unwrap()).await;
     assert_eq!(header(&res, "content-encoding"), "br");
     let mut svg = String::new();
@@ -223,17 +223,17 @@ async fn a_downloaded_book_has_pages_text_and_search() {
     let books = f.s.app.config.data_dir.join("books");
     let user = std::fs::read_dir(&books).unwrap().next().unwrap().unwrap().path();
     assert!(user.join("1/p/1.svg.br").is_file());
-    assert_eq!(body(f.s.get("/api/books/1/cover.jpg").await).await, b"JPG");
+    assert_eq!(body(f.s.get("/api/v1/books/1/cover.jpg").await).await, b"JPG");
 
-    let runs = body_json(f.s.get("/api/books/1/text/2").await).await;
+    let runs = body_json(f.s.get("/api/v1/books/1/text/2").await).await;
     assert_eq!(runs[0][4], "Kapitel and Übungen");
 
     for (q, page) in [("strasse", 1), ("STRASS", 1), ("Mathem", 1), ("ubung", 2), ("and", 2)] {
-        let found = hits(&f, &format!("/api/books/search?q={q}")).await;
+        let found = hits(&f, &format!("/api/v1/books/search?q={q}")).await;
         assert_eq!(found.iter().map(|h| h["page"].clone()).collect::<Vec<_>>(), [json!(page)], "{q}");
         assert_eq!(found[0]["title"], "Mathe");
     }
-    let found = hits(&f, "/api/books/search?q=kapitel&book=1").await;
+    let found = hits(&f, "/api/v1/books/search?q=kapitel&book=1").await;
     assert_eq!((found[0]["title"].clone(), found[0]["label"].clone()), (json!(""), json!("1")));
     assert!(found[0]["snippet"].as_str().unwrap().contains("\u{2}Kapitel\u{3}"));
 }
@@ -258,9 +258,9 @@ async fn removing_a_book_drops_its_text() {
     assert_eq!(connect(&f, "pw").await, 200);
     assert_eq!(download(&f).await["state"], "ready");
 
-    assert_eq!(f.s.send(json("DELETE", "/api/books/1", json!({}))).await.status(), 200);
-    assert_eq!(f.s.get("/api/books/1").await.status(), 404);
-    assert!(hits(&f, "/api/books/search?q=kapitel").await.is_empty());
+    assert_eq!(f.s.send(json("DELETE", "/api/v1/books/1", json!({}))).await.status(), 200);
+    assert_eq!(f.s.get("/api/v1/books/1").await.status(), 404);
+    assert!(hits(&f, "/api/v1/books/search?q=kapitel").await.is_empty());
     let left: i64 = f.s.app.db.write(|c| c.query_row("SELECT count(*) FROM book_pages_fts", [], |r| r.get(0))).unwrap();
     assert_eq!(left, 0);
 }
@@ -268,7 +268,7 @@ async fn removing_a_book_drops_its_text() {
 #[tokio::test]
 async fn a_bad_path_gets_the_json_error() {
     let f = fake().await;
-    let res = f.s.get("/api/books/abc").await;
+    let res = f.s.get("/api/v1/books/abc").await;
     assert_eq!(res.status(), 400);
     assert_eq!(body_json(res).await["error"], "bad_request");
 }

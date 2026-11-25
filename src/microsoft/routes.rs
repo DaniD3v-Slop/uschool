@@ -42,48 +42,51 @@ impl FromRequestParts<App> for Ms {
 
 pub fn routes() -> Router<App> {
     Router::new()
-        .route("/api/ms/status", get(status))
-        .route("/api/ms/device", get(device).post(start_device))
-        .route("/api/ms/logout", post(logout))
-        .route("/api/chats", get(async |Ms(ms): Ms| Ok::<_, Error>(Json(ms.chats().await?))))
-        .route("/api/chats/{conv}/messages", get(messages).post(send))
-        .route("/api/chats/{conv}/read", post(mark_read))
-        .route("/api/media", get(media))
-        .route("/api/teams", get(async |Ms(ms): Ms| Ok::<_, Error>(Json(ms.teams().await?))))
-        .route("/api/teams/{team}/channels/{channel}/files", get(channel_files))
-        .route("/api/drives/{drive}/items/{item}/children", get(folder))
-        .route("/api/drives/{drive}/items/{item}/view", get(view))
-        .route("/api/assignments", get(async |Ms(ms): Ms| Ok::<_, Error>(Json(ms.assignments().await?))))
-        .route("/api/assignments/{class}/{id}", get(assignment))
-        .route("/api/assignments/{class}/{id}/files", post(upload))
-        .route("/api/assignments/{class}/{id}/files/{resource}", delete(remove_file))
-        .route("/api/assignments/{class}/{id}/turn-in", post(turn_in))
-        .route("/api/assignments/{class}/{id}/undo-turn-in", post(undo_turn_in))
-        .route("/api/files/open", get(open_file))
-        .route("/api/mail", get(mails))
+        .route("/api/v1/microsoft/status", get(status))
+        .route("/api/v1/microsoft/device", get(device).post(start_device))
+        .route("/api/v1/microsoft/logout", post(logout))
+        .route("/api/v1/microsoft/chats", get(async |Ms(ms): Ms| Ok::<_, Error>(Json(ms.chats().await?))))
+        .route("/api/v1/microsoft/chats/{conv}/messages", get(messages).post(send))
+        .route("/api/v1/microsoft/chats/{conv}/read", post(mark_read))
+        .route("/api/v1/microsoft/media", get(media))
+        .route("/api/v1/microsoft/teams", get(async |Ms(ms): Ms| Ok::<_, Error>(Json(ms.teams().await?))))
+        .route("/api/v1/microsoft/teams/{team}/channels/{channel}/files", get(channel_files))
+        .route("/api/v1/microsoft/drives/{drive}/items/{item}/children", get(folder))
+        .route("/api/v1/microsoft/drives/{drive}/items/{item}/view", get(view))
+        .route("/api/v1/microsoft/assignments", get(async |Ms(ms): Ms| Ok::<_, Error>(Json(ms.assignments().await?))))
+        .route("/api/v1/microsoft/assignments/{class}/{id}", get(assignment))
+        .route("/api/v1/microsoft/assignments/{class}/{id}/files", post(upload))
+        .route("/api/v1/microsoft/assignments/{class}/{id}/files/{resource}", delete(remove_file))
+        .route("/api/v1/microsoft/assignments/{class}/{id}/turn-in", post(turn_in))
+        .route("/api/v1/microsoft/assignments/{class}/{id}/undo-turn-in", post(undo_turn_in))
+        .route("/api/v1/microsoft/files/open", get(open_file))
+        .route("/api/v1/microsoft/mail", get(mails))
         .route(
-            "/api/mail/unread",
+            "/api/v1/microsoft/mail/unread",
             get(async |Ms(ms): Ms| Ok::<_, Error>(Json(json!({"count": ms.unread_mails().await?})))),
         )
-        .route("/api/mail/people", get(people))
+        .route("/api/v1/microsoft/mail/people", get(people))
         // Attachments come base64-encoded in the JSON body.
-        .route("/api/mail/compose", post(compose).layer(DefaultBodyLimit::max(mail::MAX_FILES / 3 * 4 + (1 << 20))))
         .route(
-            "/api/mail/{mid}",
+            "/api/v1/microsoft/mail/compose",
+            post(compose).layer(DefaultBodyLimit::max(mail::MAX_FILES / 3 * 4 + (1 << 20))),
+        )
+        .route(
+            "/api/v1/microsoft/mail/{mid}",
             get(async |Ms(ms): Ms, Path(mid): Path<String>| {
                 mail_ids(&[&mid])?;
                 Ok::<_, Error>(Json(ms.mail(&mid).await?))
             }),
         )
         .route(
-            "/api/mail/{mid}/thread",
+            "/api/v1/microsoft/mail/{mid}/thread",
             get(async |Ms(ms): Ms, Path(mid): Path<String>| {
                 mail_ids(&[&mid])?;
                 Ok::<_, Error>(Json(ms.thread(&mid).await?))
             }),
         )
-        .route("/api/mail/{mid}/attachments/{aid}", get(mail_attachment))
-        .route("/api/mail/{mid}/attachments/{aid}/parts/{n}", get(signed_part))
+        .route("/api/v1/microsoft/mail/{mid}/attachments/{aid}", get(mail_attachment))
+        .route("/api/v1/microsoft/mail/{mid}/attachments/{aid}/parts/{n}", get(signed_part))
 }
 
 fn mail_ids(ids: &[&str]) -> Result<()> {

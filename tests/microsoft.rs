@@ -18,9 +18,9 @@ async fn signed_out_calls_ask_for_the_microsoft_login() {
     let mock = MockServer::start().await;
     let s = connected(&mock, None).await;
 
-    assert_eq!(body_json(s.get("/api/ms/status").await).await, json!({"connected": false, "device": null}));
-    assert_eq!(body_json(s.get("/api/ms/device").await).await, json!({"state": "none"}));
-    let res = s.get("/api/chats").await;
+    assert_eq!(body_json(s.get("/api/v1/microsoft/status").await).await, json!({"connected": false, "device": null}));
+    assert_eq!(body_json(s.get("/api/v1/microsoft/device").await).await, json!({"state": "none"}));
+    let res = s.get("/api/v1/microsoft/chats").await;
     assert_eq!(res.status(), 409);
     let body = body_json(res).await;
     assert_eq!((&body["error"], &body["service"]), (&json!("not_connected"), &json!("microsoft")));
@@ -52,13 +52,13 @@ async fn device_login_saves_a_private_refresh_token() {
         .await;
     let s = connected(&mock, None).await;
 
-    let started = body_json(s.send(json("POST", "/api/ms/device", json!({}))).await).await;
+    let started = body_json(s.send(json("POST", "/api/v1/microsoft/device", json!({}))).await).await;
     assert_eq!((&started["state"], &started["userCode"]), (&json!("pending"), &json!("ABCD")));
     assert!(started["expiresAt"].as_f64().unwrap() > 1e9);
 
     let mut state = Value::Null;
     for _ in 0..200 {
-        state = body_json(s.get("/api/ms/device").await).await["state"].clone();
+        state = body_json(s.get("/api/v1/microsoft/device").await).await["state"].clone();
         if state != "pending" {
             break;
         }
@@ -67,7 +67,7 @@ async fn device_login_saves_a_private_refresh_token() {
     assert_eq!(state, "done");
     assert_eq!(stored(&s), Some(json!({"refresh_token": "rt"})));
 
-    assert_eq!(s.send(json("POST", "/api/ms/logout", json!({}))).await.status(), 204);
+    assert_eq!(s.send(json("POST", "/api/v1/microsoft/logout", json!({}))).await.status(), 204);
     assert_eq!(stored(&s), None);
 }
 
@@ -81,10 +81,10 @@ async fn a_revoked_refresh_token_signs_out() {
         .await;
     let s = connected(&mock, Some("old")).await;
 
-    let res = s.get("/api/teams").await;
+    let res = s.get("/api/v1/microsoft/teams").await;
     assert_eq!(res.status(), 409);
     assert_eq!(stored(&s), None);
-    assert_eq!(body_json(s.get("/api/ms/status").await).await["connected"], false);
+    assert_eq!(body_json(s.get("/api/v1/microsoft/status").await).await["connected"], false);
 }
 
 #[tokio::test]
@@ -122,7 +122,7 @@ async fn chats_are_named_sorted_and_marked_unread() {
         .await;
     let s = connected(&mock, Some("rt")).await;
 
-    let chats = body_json(s.get("/api/chats").await).await;
+    let chats = body_json(s.get("/api/v1/microsoft/chats").await).await;
     assert_eq!(
         chats,
         json!([
@@ -136,10 +136,10 @@ async fn chats_are_named_sorted_and_marked_unread() {
 
     // An own name and order; hiding mutes.
     let rename = json!({"name": "Mine", "hidden": true});
-    assert_eq!(s.send(json("PUT", "/api/prefs/chat/19:new@unq.gbl.spaces", rename)).await.status(), 204);
+    assert_eq!(s.send(json("PUT", "/api/v1/prefs/chat/19:new@unq.gbl.spaces", rename)).await.status(), 204);
     let order = json!({"order": ["19:old@thread.v2"]});
-    assert_eq!(s.send(json("PUT", "/api/prefs/chat", order)).await.status(), 204);
-    let chats = body_json(s.get("/api/chats").await).await;
+    assert_eq!(s.send(json("PUT", "/api/v1/prefs/chat", order)).await.status(), 204);
+    let chats = body_json(s.get("/api/v1/microsoft/chats").await).await;
     let shown: Vec<_> = chats.as_array().unwrap().iter().map(|c| (c["title"].clone(), c["unread"].clone())).collect();
     assert_eq!(shown, [(json!("Old"), json!(false)), (json!("Mine"), json!(false))]);
     assert_eq!((chats[1]["original"].clone(), chats[1]["hidden"].clone()), (json!("Other Person"), json!(true)));
@@ -178,8 +178,10 @@ async fn messages_page_send_and_read() {
         .mount(&mock)
         .await;
     let s = connected(&mock, Some("rt")).await;
-    let base =
-        format!("/api/chats/{}", percent_encoding::utf8_percent_encode(conv, percent_encoding::NON_ALPHANUMERIC));
+    let base = format!(
+        "/api/v1/microsoft/chats/{}",
+        percent_encoding::utf8_percent_encode(conv, percent_encoding::NON_ALPHANUMERIC)
+    );
 
     let page = body_json(s.get(&format!("{base}/messages")).await).await;
     assert_eq!(page["cursor"], older);
@@ -221,7 +223,7 @@ async fn media_proxy_only_fetches_teams_hosts() {
     let s = connected(&mock, Some("rt")).await;
     let res = s
         .get(&format!(
-            "/api/media?url={}",
+            "/api/v1/microsoft/media?url={}",
             percent_encoding::utf8_percent_encode(&format!("{}/x.png", mock.uri()), percent_encoding::NON_ALPHANUMERIC)
         ))
         .await;
@@ -255,7 +257,7 @@ async fn concurrent_requests_fetch_the_teams_once() {
     graph(&mock, "/graph/teams/t1/channels", json!({"value": []})).await;
     let s = connected(&mock, Some("rt")).await;
 
-    let answers = futures_util::future::join_all((0..8).map(|_| s.get("/api/teams"))).await;
+    let answers = futures_util::future::join_all((0..8).map(|_| s.get("/api/v1/microsoft/teams"))).await;
     assert!(answers.iter().all(|r| r.status() == 200));
     let seen = mock.received_requests().await.unwrap();
     assert_eq!(seen.iter().filter(|r| r.url.path() == "/graph/me/joinedTeams").count(), 1);
@@ -269,12 +271,12 @@ async fn teams_apply_own_names_and_hidden_flags() {
     let s = connected(&mock, Some("rt")).await;
 
     assert_eq!(
-        s.send(json("PUT", "/api/prefs/channel/19:c1@thread.tacv2", json!({"name": "Allgemein", "hidden": true})))
+        s.send(json("PUT", "/api/v1/prefs/channel/19:c1@thread.tacv2", json!({"name": "Allgemein", "hidden": true})))
             .await
             .status(),
         204
     );
-    let teams = body_json(s.get("/api/teams").await).await;
+    let teams = body_json(s.get("/api/v1/microsoft/teams").await).await;
     assert_eq!(
         teams,
         json!([
@@ -314,24 +316,27 @@ async fn files_list_view_and_open() {
         .await;
     let s = connected(&mock, Some("rt")).await;
 
-    let folder = body_json(s.get("/api/teams/t1/channels/19%3Ac1%40thread.tacv2/files").await).await;
+    let folder = body_json(s.get("/api/v1/microsoft/teams/t1/channels/19%3Ac1%40thread.tacv2/files").await).await;
     assert_eq!(folder["drive"], "b!drive");
     let names: Vec<&Value> = folder["items"].as_array().unwrap().iter().map(|i| &i["name"]).collect();
     assert_eq!(names, [&json!("Sub"), &json!("z.docx")]);
     assert_eq!(folder["items"][0]["count"], 2);
 
-    let res = s.get("/api/drives/b!drive/items/f2/view").await;
+    let res = s.get("/api/v1/microsoft/drives/b!drive/items/f2/view").await;
     assert_eq!(res.status(), 200);
     assert_eq!(res.headers()["content-type"], "application/pdf");
     assert_eq!(res.headers()["content-disposition"], "inline; filename*=UTF-8''z%2Epdf");
     assert_eq!(body(res).await, b"%PDF-1");
-    let res = s.get("/api/drives/b!drive/items/f2/view?download=true").await;
+    let res = s.get("/api/v1/microsoft/drives/b!drive/items/f2/view?download=true").await;
     assert!(res.headers()["content-disposition"].to_str().unwrap().starts_with("attachment;"));
-    assert_eq!(s.get("/api/drives/b!drive/items/..%2Fme/children").await.status(), 400);
+    assert_eq!(s.get("/api/v1/microsoft/drives/b!drive/items/..%2Fme/children").await.status(), 400);
 
     let graph_url = format!("{}/graph/drives/b!drive/items/f2", mock.uri());
     let open = |u: &str| {
-        format!("/api/files/open?url={}", percent_encoding::utf8_percent_encode(u, percent_encoding::NON_ALPHANUMERIC))
+        format!(
+            "/api/v1/microsoft/files/open?url={}",
+            percent_encoding::utf8_percent_encode(u, percent_encoding::NON_ALPHANUMERIC)
+        )
     };
     let res = s.get(&open(&graph_url)).await;
     assert_eq!(res.status(), 302);
@@ -366,7 +371,7 @@ async fn assignments_list_and_detail() {
     assignment_mocks(&mock).await;
     let s = connected(&mock, Some("rt")).await;
 
-    let list = body_json(s.get("/api/assignments").await).await;
+    let list = body_json(s.get("/api/v1/microsoft/assignments").await).await;
     let order: Vec<(&Value, &Value, &Value)> =
         list.as_array().unwrap().iter().map(|a| (&a["id"], &a["className"], &a["done"])).collect();
     assert_eq!(
@@ -379,13 +384,13 @@ async fn assignments_list_and_detail() {
     );
     assert_eq!(list[0]["points"], 10);
 
-    let a = body_json(s.get("/api/assignments/t1/a2").await).await;
+    let a = body_json(s.get("/api/v1/microsoft/assignments/t1/a2").await).await;
     assert_eq!(a["instructions"], "<p>Do it</p>");
     assert_eq!((&a["canEdit"], &a["canUndo"], &a["lateAllowed"]), (&json!(true), &json!(false), &json!(true)));
     assert_eq!(a["submission"]["feedback"], json!(["<p>good</p>"]));
     assert_eq!(a["submission"]["points"], 7);
     let url = a["submission"]["resources"][0]["url"].as_str().unwrap();
-    assert!(url.starts_with("/api/files/open?url=http%3A%2F%2F"), "{url}");
+    assert!(url.starts_with("/api/v1/microsoft/files/open?url=http%3A%2F%2F"), "{url}");
     assert_eq!(a["submission"]["resources"][0]["kind"], "educationFileResource");
 }
 
@@ -411,7 +416,7 @@ async fn returned_work_can_be_changed_and_turned_in_again() {
     let s = connected(&mock, Some("rt")).await;
 
     for (id, status) in [("a2", "reassigned"), ("a9", "returned")] {
-        let a = body_json(s.get(&format!("/api/assignments/t1/{id}")).await).await;
+        let a = body_json(s.get(&format!("/api/v1/microsoft/assignments/t1/{id}")).await).await;
         assert_eq!((&a["submission"]["status"], &a["canEdit"]), (&json!(status), &json!(true)), "{id}");
     }
 }
@@ -454,7 +459,7 @@ async fn upload_goes_in_chunks_to_the_upload_session() {
     let s = connected(&mock, Some("rt")).await;
 
     let upload = |name: &str, len: usize, data: Vec<u8>| {
-        Request::post(format!("/api/assignments/t1/a2/files?name={name}"))
+        Request::post(format!("/api/v1/microsoft/assignments/t1/a2/files?name={name}"))
             .header("content-length", len)
             .body(Body::from(data))
             .unwrap()
@@ -492,8 +497,10 @@ async fn mcp_needs_its_token_and_lists_chats() {
     tokens(&mock).await;
     teams_mocks(&mock).await;
     let s = connected(&mock, Some("rt")).await;
-    let token =
-        body_json(s.send(json("POST", "/api/mcp/token", json!({}))).await).await["token"].as_str().unwrap().to_owned();
+    let token = body_json(s.send(json("POST", "/api/v1/mcp/token", json!({}))).await).await["token"]
+        .as_str()
+        .unwrap()
+        .to_owned();
     let rpc = |auth: &str, body: Value| {
         Request::post("/api/mcp")
             .header("host", "school.example")

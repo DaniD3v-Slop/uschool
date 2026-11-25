@@ -26,7 +26,7 @@ function size(n: number | null) {
 }
 
 const viewUrl = (drive: string, id: string, download = false) =>
-  `/api/drives/${encodeURIComponent(drive)}/items/${encodeURIComponent(id)}/view${download ? '?download=true' : ''}`
+  `/api/v1/microsoft/drives/${encodeURIComponent(drive)}/items/${encodeURIComponent(id)}/view${download ? '?download=true' : ''}`
 
 /** Files tab of a channel: its SharePoint folder, browsable, files open in the browser. */
 export function ChannelFiles({ teamId, channelId }: { teamId: string; channelId: string }) {

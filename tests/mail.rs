@@ -48,7 +48,7 @@ async fn sent_json(mock: &MockServer, p: &str) -> Value {
 }
 
 fn compose(body: Value) -> axum::http::Request<axum::body::Body> {
-    json("POST", "/api/mail/compose", body)
+    json("POST", "/api/v1/microsoft/mail/compose", body)
 }
 
 #[tokio::test]
@@ -178,7 +178,7 @@ async fn a_thread_is_sorted_without_drafts_and_deleted_mails() {
     answer(&mock, "GET", "/graph/me/mailFolders/deleteditems", 200, json!({"id": "deleted-id"})).await;
     answer(&mock, "GET", "/graph/me/mailFolders/drafts", 200, json!({"id": "drafts-id"})).await;
 
-    let t = body_json(s.get("/api/mail/opened00001/thread").await).await;
+    let t = body_json(s.get("/api/v1/microsoft/mail/opened00001/thread").await).await;
     assert_eq!(t["subject"], "Re: x");
     let ids: Vec<&str> = t["messages"].as_array().unwrap().iter().map(|m| m["id"].as_str().unwrap()).collect();
     assert_eq!(ids, ["older000001", "opened00001"]);
@@ -217,8 +217,8 @@ async fn files_of_a_signed_mail_come_out_of_its_smime_part() {
         .mount(&mock)
         .await;
 
-    let m = body_json(s.get("/api/mail/signed00001").await).await;
-    let base = "/api/mail/signed00001/attachments/p7m0000001/parts";
+    let m = body_json(s.get("/api/v1/microsoft/mail/signed00001").await).await;
+    let base = "/api/v1/microsoft/mail/signed00001/attachments/p7m0000001/parts";
     assert_eq!(m["html"], format!("<p>x</p><img src=\"{base}/0\">"));
     let file = json!({"id": "p7m0000001/parts/1", "name": "a.pdf", "size": 5, "type": "application/pdf",
                       "url": format!("{base}/1")});
@@ -241,7 +241,7 @@ async fn the_mail_list_searches_one_phrase_and_pages_only_on_graph() {
                       "@odata.nextLink": format!("{}/graph/me/mailFolders/inbox/messages?$skip=50", mock.uri())});
     answer(&mock, "GET", "/graph/me/mailFolders/sentitems/messages", 200, page).await;
 
-    let list = body_json(s.get("/api/mail?folder=sent&q=%20a%22b%5C%20").await).await;
+    let list = body_json(s.get("/api/v1/microsoft/mail?folder=sent&q=%20a%22b%5C%20").await).await;
     assert_eq!(list["messages"][0]["from"], json!({"name": "t@school.at", "address": "t@school.at"}));
     let seen = mock.received_requests().await.unwrap();
     let asked = seen.iter().find(|r| r.url.path() == "/graph/me/mailFolders/sentitems/messages").unwrap();
@@ -250,11 +250,11 @@ async fn the_mail_list_searches_one_phrase_and_pages_only_on_graph() {
     assert!(!query.iter().any(|(k, _)| k == "$orderby"));
 
     let cursor = list["cursor"].as_str().unwrap();
-    let res = s.get(&format!("/api/mail?cursor={}", urlencode(cursor))).await;
+    let res = s.get(&format!("/api/v1/microsoft/mail?cursor={}", urlencode(cursor))).await;
     assert_eq!(res.status(), 200);
-    let res = s.get(&format!("/api/mail?cursor={}", urlencode("https://evil.example/graph/me/x"))).await;
+    let res = s.get(&format!("/api/v1/microsoft/mail?cursor={}", urlencode("https://evil.example/graph/me/x"))).await;
     assert_eq!(body_json(res).await["error"], "bad_request");
-    assert_eq!(s.get("/api/mail/short").await.status(), 400);
+    assert_eq!(s.get("/api/v1/microsoft/mail/short").await.status(), 400);
 }
 
 fn urlencode(s: &str) -> String {
@@ -275,7 +275,7 @@ async fn an_attachment_that_could_run_script_only_downloads() {
     }
 
     for (aid, shown) in [("svg0000001", false), ("htm0000001", false), ("png0000001", true)] {
-        let res = s.get(&format!("/api/mail/m0000000001/attachments/{aid}")).await;
+        let res = s.get(&format!("/api/v1/microsoft/mail/m0000000001/attachments/{aid}")).await;
         assert_eq!(res_header(&res, "content-disposition").starts_with("inline;"), shown, "{aid}");
         assert!(res_header(&res, "content-security-policy").contains("sandbox"), "{aid}");
     }
@@ -288,7 +288,7 @@ async fn a_huge_signed_mail_is_refused_instead_of_read() {
         .respond_with(ResponseTemplate::new(200).set_body_raw(vec![b'a'; 49 << 20], "multipart/signed"))
         .mount(&mock)
         .await;
-    let res = s.get("/api/mail/signed00002/attachments/p7m0000002/parts/0").await;
+    let res = s.get("/api/v1/microsoft/mail/signed00002/attachments/p7m0000002/parts/0").await;
     assert_eq!(res.status(), 502);
     assert!(body_json(res).await["detail"].as_str().unwrap().contains("larger"));
 }
@@ -306,7 +306,7 @@ async fn binary_files_are_not_compressed_again() {
     }
 
     for (aid, gzip) in [("pdf0000001", false), ("txt0000001", true)] {
-        let req = axum::http::Request::get(format!("/api/mail/m0000000001/attachments/{aid}"))
+        let req = axum::http::Request::get(format!("/api/v1/microsoft/mail/m0000000001/attachments/{aid}"))
             .header("accept-encoding", "gzip")
             .body(axum::body::Body::empty())
             .unwrap();

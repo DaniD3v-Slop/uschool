@@ -27,14 +27,14 @@ const SVG_CSP: &str = "default-src 'none'; img-src data:; style-src 'unsafe-inli
 
 pub fn routes() -> Router<App> {
     Router::new()
-        .route("/api/books", get(shelf))
-        .route("/api/books/login", get(login).post(set_login))
-        .route("/api/books/search", get(search))
-        .route("/api/books/{id}", get(book).delete(remove))
-        .route("/api/books/{id}/open", post(open))
-        .route("/api/books/{id}/pages/{file}", get(page))
-        .route("/api/books/{id}/text/{n}", get(text))
-        .route("/api/books/{id}/cover.jpg", get(cover))
+        .route("/api/v1/books", get(shelf))
+        .route("/api/v1/books/login", get(login).post(set_login))
+        .route("/api/v1/books/search", get(search))
+        .route("/api/v1/books/{id}", get(book).delete(remove))
+        .route("/api/v1/books/{id}/open", post(open))
+        .route("/api/v1/books/{id}/pages/{file}", get(page))
+        .route("/api/v1/books/{id}/text/{n}", get(text))
+        .route("/api/v1/books/{id}/cover.jpg", get(cover))
 }
 
 #[derive(Deserialize)]

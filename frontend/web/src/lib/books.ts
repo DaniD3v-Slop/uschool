@@ -39,18 +39,18 @@ export type TextRun = [number, number, number, number, string]
 const enc = encodeURIComponent
 
 export const booksApi = {
-  shelf: (refresh = false) => request<Shelf>(`/api/books${refresh ? '?refresh=true' : ''}`),
-  open: (id: number) => post<Book>(`/api/books/${id}/open`),
-  book: (id: number) => request<Book>(`/api/books/${id}`),
-  search: (q: string, book?: number) => request<BookHit[]>(`/api/books/search?q=${enc(q)}${book ? `&book=${book}` : ''}`),
-  text: (id: number, n: number) => request<TextRun[]>(`/api/books/${id}/text/${n}`),
-  remove: (id: number) => request<{ ok: boolean }>(`/api/books/${id}`, { method: 'DELETE' }),
-  login: () => request<{ configured: boolean; user: string; blocked: boolean }>('/api/books/login'),
-  saveLogin: (f: { user: string; password: string }) => post('/api/books/login', f),
+  shelf: (refresh = false) => request<Shelf>(`/api/v1/books${refresh ? '?refresh=true' : ''}`),
+  open: (id: number) => post<Book>(`/api/v1/books/${id}/open`),
+  book: (id: number) => request<Book>(`/api/v1/books/${id}`),
+  search: (q: string, book?: number) => request<BookHit[]>(`/api/v1/books/search?q=${enc(q)}${book ? `&book=${book}` : ''}`),
+  text: (id: number, n: number) => request<TextRun[]>(`/api/v1/books/${id}/text/${n}`),
+  remove: (id: number) => request<{ ok: boolean }>(`/api/v1/books/${id}`, { method: 'DELETE' }),
+  login: () => request<{ configured: boolean; user: string; blocked: boolean }>('/api/v1/books/login'),
+  saveLogin: (f: { user: string; password: string }) => post('/api/v1/books/login', f),
 }
 
-export const pageUrl = (id: number, n: number) => `/api/books/${id}/pages/${n}.svg`
-export const coverUrl = (id: number) => `/api/books/${id}/cover.jpg`
+export const pageUrl = (id: number, n: number) => `/api/v1/books/${id}/pages/${n}.svg`
+export const coverUrl = (id: number) => `/api/v1/books/${id}/cover.jpg`
 
 const loading = (s?: BookState) => s === 'loading' || s === 'text'
 /** The reader asks again until the book is ready or failed (a fresh open answers none first). */

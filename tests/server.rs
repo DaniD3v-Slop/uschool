@@ -26,7 +26,7 @@ async fn the_database_is_private() {
 async fn cross_site_writes_are_refused() {
     let s = server(&[]);
     fn put(headers: &[(&'static str, &str)]) -> Request<Body> {
-        let mut req = json("PUT", "/api/prefs/team/0123456789", json!({"hidden": true}));
+        let mut req = json("PUT", "/api/v1/prefs/team/0123456789", json!({"hidden": true}));
         for (k, v) in headers {
             req.headers_mut().insert(*k, v.parse().unwrap());
         }
@@ -47,7 +47,7 @@ async fn cross_site_writes_are_refused() {
 async fn prefs_rename_hide_and_reset() {
     let s = server(&[]);
     let id = "19:abc@thread.tacv2";
-    let put = |body| json("PUT", &format!("/api/prefs/channel/{id}"), body);
+    let put = |body| json("PUT", &format!("/api/v1/prefs/channel/{id}"), body);
     let prefs = || Prefs::load(&s.app.db, local_user(&s)).unwrap();
     let rows =
         || -> i64 { s.app.db.write(|c| c.query_row("SELECT count(*) FROM item_prefs", [], |r| r.get(0))).unwrap() };
@@ -66,16 +66,16 @@ async fn prefs_rename_hide_and_reset() {
     assert_eq!(prefs().name(Kind::Channel, id, "orig"), "orig");
     assert_eq!(rows(), 0);
 
-    let res = s.send(json("PUT", "/api/prefs/channel/a%20b", json!({}))).await;
+    let res = s.send(json("PUT", "/api/v1/prefs/channel/a%20b", json!({}))).await;
     assert_eq!(body_json(res).await["error"], "bad_request");
-    let res = s.send(json("PUT", "/api/prefs/folder/x", json!({}))).await;
+    let res = s.send(json("PUT", "/api/v1/prefs/folder/x", json!({}))).await;
     assert_eq!(body_json(res).await["error"], "bad_request");
 }
 
 #[tokio::test]
 async fn an_own_order_comes_first_and_the_rest_keeps_its_order() {
     let s = server(&[]);
-    let order = |kind: &str, ids: Value| json("PUT", &format!("/api/prefs/{kind}"), json!({"order": ids}));
+    let order = |kind: &str, ids: Value| json("PUT", &format!("/api/v1/prefs/{kind}"), json!({"order": ids}));
     let sorted = |kind| {
         let mut ids = vec!["1", "2", "3", "4"];
         Prefs::load(&s.app.db, local_user(&s)).unwrap().sort(kind, &mut ids, |i| *i);
@@ -98,7 +98,7 @@ async fn an_own_order_comes_first_and_the_rest_keeps_its_order() {
 #[tokio::test]
 async fn bad_json_is_a_bad_request() {
     let s = server(&[]);
-    let req = Request::put("/api/prefs/team/0123456789")
+    let req = Request::put("/api/v1/prefs/team/0123456789")
         .header("content-type", "application/json")
         .body(Body::from("{"))
         .unwrap();
@@ -117,7 +117,7 @@ async fn old_host_names_move_to_the_canonical_host() {
     assert_eq!(header(&res, "location"), "https://school.galsever.com/chats?x=1");
 
     for (host, path) in [
-        ("teams.galsever.com", "/api/auth/me"),
+        ("teams.galsever.com", "/api/v1/me"),
         ("teams.galsever.com", "/healthz"),
         ("school.galsever.com", "/chats"),
         ("evilgalsever.com", "/chats"),

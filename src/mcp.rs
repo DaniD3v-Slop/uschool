@@ -105,9 +105,9 @@ async fn bearer(State(app): State<App>, headers: HeaderMap, mut req: Request, ne
     }
 }
 
-/// `POST /api/mcp/token` (app login): a new token for the user; the old one stops working.
+/// `POST /api/v1/mcp/token` (app login): a new token for the user; the old one stops working.
 pub fn token_routes() -> Router<App> {
-    Router::new().route("/api/mcp/token", post(new_token))
+    Router::new().route("/api/v1/mcp/token", post(new_token))
 }
 
 async fn new_token(State(app): State<App>, user: UserId) -> Result<Json<serde_json::Value>> {

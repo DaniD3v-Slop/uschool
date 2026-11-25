@@ -61,7 +61,7 @@ The digi4school books: reader, contents, full text search, MCP `books_*`. The te
 
 Next to a checkout: copy `.env.example` to `.env`, fill it in, then `docker compose up -d --build` ([compose.yaml](compose.yaml)).
 
-- Users sign in through an OIDC provider such as Pocket ID or ZITADEL. Register a client with the callback `PUBLIC_URL/api/auth/callback`; a public client (PKCE, no secret) is enough. Each account gets its own school logins and data.
+- Users sign in through an OIDC provider such as Pocket ID or ZITADEL. Register a client with the callback `PUBLIC_URL/auth/callback`; a public client (PKCE, no secret) is enough. Each account gets its own school logins and data.
 - The port listens on loopback; put a TLS reverse proxy in front, since the login cookies need https.
 - Back up the `data` volume: it holds every user's school logins.
 

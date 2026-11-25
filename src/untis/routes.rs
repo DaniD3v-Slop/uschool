@@ -1,4 +1,4 @@
-//! HTTP routes of the absence pages under /api/absences (AI-written); shapes in docs/API.md.
+//! HTTP routes of the absence pages under /api/v1/untis/absences (AI-written); shapes in docs/API.md.
 
 use axum::{
     Json, Router,
@@ -20,14 +20,14 @@ use crate::{
 
 pub fn routes() -> Router<App> {
     Router::new()
-        .route("/api/absences", get(days))
-        .route("/api/absences/sync", post(sync))
-        .route("/api/absences/{day}/reason", put(set_reason))
-        .route("/api/absences/letter", post(letter))
-        .route("/api/absences/attendance", get(attendance))
-        .route("/api/absences/groups", post(save_group))
-        .route("/api/absences/groups/{name}", delete(delete_group))
-        .route("/api/absences/login", get(login).post(set_login))
+        .route("/api/v1/untis/absences", get(days))
+        .route("/api/v1/untis/absences/sync", post(sync))
+        .route("/api/v1/untis/absences/{day}/reason", put(set_reason))
+        .route("/api/v1/untis/absences/letter", post(letter))
+        .route("/api/v1/untis/absences/attendance", get(attendance))
+        .route("/api/v1/untis/absences/groups", post(save_group))
+        .route("/api/v1/untis/absences/groups/{name}", delete(delete_group))
+        .route("/api/v1/untis/absences/login", get(login).post(set_login))
 }
 
 fn ok() -> Json<Value> {

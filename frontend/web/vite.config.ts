@@ -36,7 +36,7 @@ export default defineConfig({
     alias: { '@': path.resolve(import.meta.dirname, './src') },
   },
   server: {
-    proxy: { '/api': { target, changeOrigin: target.startsWith('https:') } },
+    proxy: Object.fromEntries(['/api', '/auth'].map((p) => [p, { target, changeOrigin: target.startsWith('https:') }])),
   },
   build: { outDir: 'dist', emptyOutDir: true, target: 'es2022' },
 })

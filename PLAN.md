@@ -111,7 +111,7 @@ AI-written (fullslop mode).
   hidden person is left out of the search and their one-to-one chat moves to Hidden.
 
 - Item prefs: table `item_prefs (user, kind, item, name, hidden, position)` for kinds team, channel, chat, course
-  and book. `PUT /api/prefs/{kind}/{id}` takes `{name?, hidden?}`, `PUT /api/prefs/{kind}` takes `{order: [id]}` for
+  and book. `PUT /api/v1/prefs/{kind}/{id}` takes `{name?, hidden?}`, `PUT /api/v1/prefs/{kind}` takes `{order: [id]}` for
   one list (channels per team). Listings return `name`, `original` and `hidden` and come in the own order: ordered
   items first, the rest in the service's order. Hidden means muted where there is unread state. The website moves rows
   through Move up and Move down in the same context menu as Rename and Hide.
@@ -139,7 +139,7 @@ AI-written (fullslop mode).
   - The pending login is bound to the browser by a short-lived `SameSite=Lax` cookie holding the state.
   - Sessions are random tokens, stored as SHA-256 hashes with an expiry; logout deletes the row.
   - `APP_AUTH=none`: one implicit local user, for development and tests. The password mode is removed.
-  - The frontend's login page redirects to `/api/auth/login?redirect=` instead of asking for a password.
+  - The frontend's login page redirects to `/auth/login?redirect=` instead of asking for a password.
 - Per-user runtime state: one Microsoft account object per user, kept for the process lifetime (no eviction, so two
   objects never race on the rotating refresh token).
 - Unified search, open points:

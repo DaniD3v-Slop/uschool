@@ -139,7 +139,7 @@ export function PublicationBody({ cmid }: { cmid: number; url: string }) {
   if (pub.isPending) return <Skeleton className="my-2 ml-12 h-24 rounded-lg" />
   if (pub.isError || !pub.data) return <ErrorView error={pub.error} retry={() => void pub.refetch()} />
   const p = pub.data
-  const file = (id: number) => `/api/moodle/publications/${cmid}/files/${id}`
+  const file = (id: number) => `/api/v1/moodle/publications/${cmid}/files/${id}`
   const t = term.trim().toLowerCase()
   const shown = t ? p.files.filter((f) => f.name.toLowerCase().includes(t) || f.by.toLowerCase().includes(t)) : p.files
 
@@ -245,7 +245,7 @@ export function PublicationBody({ cmid }: { cmid: number; url: string }) {
               </div>
             )}
             <a
-              href={`/api/moodle/publications/${cmid}/zip`}
+              href={`/api/v1/moodle/publications/${cmid}/zip`}
               className="rounded p-1.5 text-muted-foreground hover:bg-white/10 hover:text-foreground"
               aria-label="Download all"
               title="Download all"

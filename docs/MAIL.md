@@ -5,12 +5,12 @@ The Mail tab is the school Outlook mailbox through Graph, with the same sign-in 
 ## What the user sees
 
 - **List**: Inbox, Sent, Archive, search (keeps the list on screen while it loads, X clears), unread dot, paperclip, date (time today, `dd.mm.` this year, `dd.mm.yy` older). 50 per page, more on scroll.
-- **Unread badge** on the Mail icon = unread count of the inbox (`/api/mail/unread`, every minute).
-- **Conversation like a chat**: opening a mail shows its whole conversation (`/api/mail/{id}/thread`: every folder, so own replies from Sent are in it), oldest first, opened at the bottom. Own mails are on the right in the accent color, others on the left with their avatar, a day divider where the day changes. A click on a mail's header shows all addresses. Opening marks every unread mail of the conversation read; the list dots and the badge update without a refetch.
+- **Unread badge** on the Mail icon = unread count of the inbox (`/api/v1/microsoft/mail/unread`, every minute).
+- **Conversation like a chat**: opening a mail shows its whole conversation (`/api/v1/microsoft/mail/{id}/thread`: every folder, so own replies from Sent are in it), oldest first, opened at the bottom. Own mails are on the right in the accent color, others on the left with their avatar, a day divider where the day changes. A click on a mail's header shows all addresses. Opening marks every unread mail of the conversation read; the list dots and the badge update without a refetch.
 - **Earlier mails collapse**: in a reply only the new text shows; a `···` button below it opens the quoted older mails. Forwards (subject `Fwd:`, `WG:`, `TR:`) stay open because the quote is the content, and so does a mail that is nothing but a quote.
 - **Own look, darkened**: every mail keeps the sender's styles, fonts, colors and layout and is shown darkened (see MailFrame below). The sun button per mail shows the original colors on white.
 - **Images**: remote images are not loaded until "Show images" is clicked (a remote image tells the sender that and from where the mail was opened). Attachments and inline images of the mail itself always show. Image attachments get a thumbnail, every file its size.
-- **Writing**: the bar at the bottom: Reply, Reply all (only when it reaches more people), Forward; keys `r`, `a`, `f`. The editor opens inline below the last mail of the conversation with To and Cc filled in (editable). A reply to an own mail goes to its recipients, like Outlook. Bold, italic, underline, lists, links (Ctrl+B/I/U work too), attachments by button, drop or paste (25 MB together). Ctrl+Enter sends, Esc or the bin discards (asks when something is written). **New mail** uses the same editor with a subject. Leaving a written mail asks "Discard this mail?". Everything goes through `/api/mail/compose` (API.md).
+- **Writing**: the bar at the bottom: Reply, Reply all (only when it reaches more people), Forward; keys `r`, `a`, `f`. The editor opens inline below the last mail of the conversation with To and Cc filled in (editable). A reply to an own mail goes to its recipients, like Outlook. Bold, italic, underline, lists, links (Ctrl+B/I/U work too), attachments by button, drop or paste (25 MB together). Ctrl+Enter sends, Esc or the bin discards (asks when something is written). **New mail** uses the same editor with a subject. Leaving a written mail asks "Discard this mail?". Everything goes through `/api/v1/microsoft/mail/compose` (API.md).
 
 ## How a mail is rendered (MailFrame)
 
@@ -46,7 +46,7 @@ A new mail client that is not collapsed: add its marker to `QUOTE_ID`, `QUOTE_CL
 
 ## S/MIME signed mails
 
-Signed mails (the ZID ticket system) come from Graph with the body, but their inline images and attachments are packed into one attachment `smime.p7m` with content type `multipart/signed`. That is plain MIME: `mail.signed_parts` parses it with Python's `email` module (cached 10 minutes), `get_mail` rewrites `cid:` images and lists the real files, and `/api/mail/{id}/attachments/{aid}/parts/{n}` serves them. The signature is not verified or shown. Encrypted mails are not handled.
+Signed mails (the ZID ticket system) come from Graph with the body, but their inline images and attachments are packed into one attachment `smime.p7m` with content type `multipart/signed`. That is plain MIME: `mail.signed_parts` parses it with Python's `email` module (cached 10 minutes), `get_mail` rewrites `cid:` images and lists the real files, and `/api/v1/microsoft/mail/{id}/attachments/{aid}/parts/{n}` serves them. The signature is not verified or shown. Encrypted mails are not handled.
 
 ## Search
 

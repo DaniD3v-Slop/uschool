@@ -1,6 +1,6 @@
 # API
 
-All JSON unless noted. Errors: `{"error": code, "detail": text, "service"?: service}`. `detail` is for people; clients
+Routes live under `/api/v1`, the app login under `/auth`. All JSON unless noted. Errors: `{"error": code, "detail": text, "service"?: service}`. `detail` is for people; clients
 branch on `error` and `service`. `service` is `microsoft`, `untis`, `moodle` or `digi4school` when the error comes from
 or is about that service.
 
@@ -9,7 +9,7 @@ or is about that service.
 | 400 | `bad_request` | bad input (detail says what), or the service refused the request as malformed |
 | 400 | `login_refused` | the service rejected the login being saved (detail says why) |
 | 400 / 404 / 502 | `upstream` | the service answered with an error (detail is its message); 400 and 404 keep its status, the rest are 502 |
-| 401 | `login_required` | no app session: open `/api/auth/login` |
+| 401 | `login_required` | no app session: open `/auth/login` |
 | 403 | `forbidden` | a cross-origin write |
 | 403 | `login_refused` | the app login was refused (no `service`) |
 | 404 | `not_found` | no such route or item |
@@ -24,34 +24,34 @@ The website does not retry 400, 401, 404 and 409. Types: `frontend/web/src/lib/t
 | Method | Path | Returns |
 |---|---|---|
 | GET | `/healthz` | `{ok: true}` |
-| GET | `/api/auth/me` | `{authenticated}` (always true with `APP_AUTH=none`) |
-| GET | `/api/auth/login?redirect=` | 303 to the OIDC provider; after the login back to `redirect` (a path on this site, else `/`) |
-| GET | `/api/auth/callback` | the provider's redirect target: opens the session (`__Host-tm_session` over HTTPS, `tm_session` without, 90 days) |
-| POST | `/api/auth/logout` | ends this session |
-| GET | `/api/ms/status` | `{connected: true, me}` or `{connected: false, device}` |
-| POST | `/api/ms/device` | starts device login: `{state, userCode, url, expiresAt}` |
-| GET | `/api/ms/device` | device login state: `pending`, `done`, `failed`, `expired` |
-| POST | `/api/ms/logout` | forgets the refresh token |
+| GET | `/api/v1/me` | `{authenticated}` (always true with `APP_AUTH=none`) |
+| GET | `/auth/login?redirect=` | 303 to the OIDC provider; after the login back to `redirect` (a path on this site, else `/`) |
+| GET | `/auth/callback` | the provider's redirect target: opens the session (`__Host-tm_session` over HTTPS, `tm_session` without, 90 days) |
+| POST | `/auth/logout` | ends this session |
+| GET | `/api/v1/microsoft/status` | `{connected: true, me}` or `{connected: false, device}` |
+| POST | `/api/v1/microsoft/device` | starts device login: `{state, userCode, url, expiresAt}` |
+| GET | `/api/v1/microsoft/device` | device login state: `pending`, `done`, `failed`, `expired` |
+| POST | `/api/v1/microsoft/logout` | forgets the refresh token |
 
 ## Chats and channels
 
 | Method | Path | Returns |
 |---|---|---|
-| GET | `/api/chats` | `Chat[]` (chats, meeting chats, channels with activity): own order first, the rest newest first. `title` is the own name, `original` the service's; a hidden chat, or a channel of a hidden team, is never `unread` |
-| GET | `/api/chats/{id}/messages?cursor=` | `{messages: Message[] oldest first, cursor}`; cursor = next older page. A finished meeting recording comes as a message with one file of `type: "recording"` (SharePoint link, title with length); interim recording chunks and transcript notices are left out |
-| POST | `/api/chats/{id}/messages` | `{text}` -> sends as HTML paragraphs |
-| POST | `/api/chats/{id}/read` | `{messageId}` -> sets the read horizon |
-| GET | `/api/media?url=` | a pasted image from a message (needs the skype token, so it goes through the server); Teams media hosts only |
+| GET | `/api/v1/microsoft/chats` | `Chat[]` (chats, meeting chats, channels with activity): own order first, the rest newest first. `title` is the own name, `original` the service's; a hidden chat, or a channel of a hidden team, is never `unread` |
+| GET | `/api/v1/microsoft/chats/{id}/messages?cursor=` | `{messages: Message[] oldest first, cursor}`; cursor = next older page. A finished meeting recording comes as a message with one file of `type: "recording"` (SharePoint link, title with length); interim recording chunks and transcript notices are left out |
+| POST | `/api/v1/microsoft/chats/{id}/messages` | `{text}` -> sends as HTML paragraphs |
+| POST | `/api/v1/microsoft/chats/{id}/read` | `{messageId}` -> sets the read horizon |
+| GET | `/api/v1/microsoft/media?url=` | a pasted image from a message (needs the skype token, so it goes through the server); Teams media hosts only |
 
 ## Teams, names, files
 
 | Method | Path | Returns |
 |---|---|---|
-| GET | `/api/teams` | `Team[]` with channels: own order first, the rest by name (Microsoft's list is cached 10 min, prefs apply at once). A channel id opens with the chat routes |
-| GET | `/api/teams/{teamId}/channels/{channelId}/files` | the channel's folder: `{drive, id, name, webUrl, items}` |
-| GET | `/api/drives/{drive}/items/{item}/children` | `{items}` of a subfolder, folders first |
-| GET | `/api/drives/{drive}/items/{item}/view?download=` | the file itself: PDF, images, text, video, audio inline; Office files converted to PDF; the rest as download |
-| GET | `/api/files/open?url=` | 302 to the SharePoint page of a Graph drive item (assignment material) |
+| GET | `/api/v1/microsoft/teams` | `Team[]` with channels: own order first, the rest by name (Microsoft's list is cached 10 min, prefs apply at once). A channel id opens with the chat routes |
+| GET | `/api/v1/microsoft/teams/{teamId}/channels/{channelId}/files` | the channel's folder: `{drive, id, name, webUrl, items}` |
+| GET | `/api/v1/microsoft/drives/{drive}/items/{item}/children` | `{items}` of a subfolder, folders first |
+| GET | `/api/v1/microsoft/drives/{drive}/items/{item}/view?download=` | the file itself: PDF, images, text, video, audio inline; Office files converted to PDF; the rest as download |
+| GET | `/api/v1/microsoft/files/open?url=` | 302 to the SharePoint page of a Graph drive item (assignment material) |
 
 Team and channel: `{id, name, original, hidden}`. `original` is always Microsoft's name (use it for logic such as finding the main channel `General` / `Allgemein`).
 
@@ -62,8 +62,8 @@ the hub; the school services never see them.
 
 | Method | Path | Returns |
 |---|---|---|
-| PUT | `/api/prefs/{kind}/{id}` | body `{name?, hidden?}`, 204. `name` empty or null puts the service's name back (max 80 characters); only the keys you send change |
-| PUT | `/api/prefs/{kind}` | body `{order: [id]}` (max 1000), 204. The given items come first in this order; items left out keep their place |
+| PUT | `/api/v1/prefs/{kind}/{id}` | body `{name?, hidden?}`, 204. `name` empty or null puts the service's name back (max 80 characters); only the keys you send change |
+| PUT | `/api/v1/prefs/{kind}` | body `{order: [id]}` (max 1000), 204. The given items come first in this order; items left out keep their place |
 
 - `kind`: `team`, `channel`, `chat`, `course` or `book`; anything else is `bad_request`. `id` is the item's id from its listing (a course or book id as a string); a bad one is `bad_request`.
 - Channels are ordered within their team: send one team's channels.
@@ -74,11 +74,11 @@ the hub; the school services never see them.
 
 | Method | Path | Returns |
 |---|---|---|
-| GET | `/api/assignments` | `Assignment[]` by due date; `done` = own submission submitted or returned |
-| GET | `/api/assignments/{classId}/{id}` | assignment with instructions, resources and own submission; `canEdit` (add files, turn in) while the work is `working`, `returned` or `reassigned` (returned for revision) |
-| POST | `/api/assignments/{classId}/{id}/files?name=` | raw file body (max 250 MB) -> added to the own work |
-| DELETE | `/api/assignments/{classId}/{id}/files/{rid}` | removes a file from the own work |
-| POST | `/api/assignments/{classId}/{id}/turn-in`, `/undo-turn-in` | 204 |
+| GET | `/api/v1/microsoft/assignments` | `Assignment[]` by due date; `done` = own submission submitted or returned |
+| GET | `/api/v1/microsoft/assignments/{classId}/{id}` | assignment with instructions, resources and own submission; `canEdit` (add files, turn in) while the work is `working`, `returned` or `reassigned` (returned for revision) |
+| POST | `/api/v1/microsoft/assignments/{classId}/{id}/files?name=` | raw file body (max 250 MB) -> added to the own work |
+| DELETE | `/api/v1/microsoft/assignments/{classId}/{id}/files/{rid}` | removes a file from the own work |
+| POST | `/api/v1/microsoft/assignments/{classId}/{id}/turn-in`, `/undo-turn-in` | 204 |
 
 `classId` is the team id.
 
@@ -86,14 +86,14 @@ the hub; the school services never see them.
 
 | Method | Path | Returns |
 |---|---|---|
-| GET | `/api/mail?folder=inbox\|sent\|archive&q=&unread=&cursor=` | `{messages: MailSummary[], cursor}` newest first, 50 per page. `q` searches (as one phrase; quotes and backslashes are dropped), `unread=true` only unread |
-| GET | `/api/mail/unread` | `{count}` unread in the inbox |
-| GET | `/api/mail/{id}` | `Mail`: summary plus `cc`, `html`, `files`. **Marks the mail read.** `read` is the state before opening |
-| GET | `/api/mail/{id}/thread` | `{subject, messages: Mail[]}`: the whole conversation of the mail in every folder (Inbox, Sent, Archive, ...), oldest first, at most 30. Drafts and deleted mails are left out, the mail itself is always in. **Marks its unread mails read**; each `read` is the state before |
-| GET | `/api/mail/{id}/attachments/{aid}?download=` | the attachment (images, PDF, plain text inline, rest as download) |
-| GET | `/api/mail/{id}/attachments/{aid}/parts/{n}` | a file from inside an S/MIME signed mail, same rules |
-| POST | `/api/mail/compose` | `{mode: new\|reply\|replyAll\|forward, id?, to[], cc[], subject, html, files[]}` -> 204, saved to Sent. `id` = the mail answered or forwarded (not for `new`). `files[]`: `{name, type, data}` (`data` base64), together at most 25 MB. Replaced `/api/mail/send` and `/api/mail/{id}/reply` |
-| GET | `/api/mail/people?q=` | address suggestions `{name, address}[]` (school directory and people you mailed), from 2 characters |
+| GET | `/api/v1/microsoft/mail?folder=inbox\|sent\|archive&q=&unread=&cursor=` | `{messages: MailSummary[], cursor}` newest first, 50 per page. `q` searches (as one phrase; quotes and backslashes are dropped), `unread=true` only unread |
+| GET | `/api/v1/microsoft/mail/unread` | `{count}` unread in the inbox |
+| GET | `/api/v1/microsoft/mail/{id}` | `Mail`: summary plus `cc`, `html`, `files`. **Marks the mail read.** `read` is the state before opening |
+| GET | `/api/v1/microsoft/mail/{id}/thread` | `{subject, messages: Mail[]}`: the whole conversation of the mail in every folder (Inbox, Sent, Archive, ...), oldest first, at most 30. Drafts and deleted mails are left out, the mail itself is always in. **Marks its unread mails read**; each `read` is the state before |
+| GET | `/api/v1/microsoft/mail/{id}/attachments/{aid}?download=` | the attachment (images, PDF, plain text inline, rest as download) |
+| GET | `/api/v1/microsoft/mail/{id}/attachments/{aid}/parts/{n}` | a file from inside an S/MIME signed mail, same rules |
+| POST | `/api/v1/microsoft/mail/compose` | `{mode: new\|reply\|replyAll\|forward, id?, to[], cc[], subject, html, files[]}` -> 204, saved to Sent. `id` = the mail answered or forwarded (not for `new`). `files[]`: `{name, type, data}` (`data` base64), together at most 25 MB. Replaced `/api/v1/microsoft/mail/send` and `/api/v1/microsoft/mail/{id}/reply` |
+| GET | `/api/v1/microsoft/mail/people?q=` | address suggestions `{name, address}[]` (school directory and people you mailed), from 2 characters |
 
 - `html` is Microsoft's HTML and untrusted: the website renders it only through `mailHtml` ([MAIL.md](MAIL.md)). Inline images (`cid:`) are already rewritten to the attachment routes.
 - `files[]`: `{id, name, size, type, url}`; open `url`, do not build the path yourself (files of signed mails live under `/parts/{n}`).
@@ -113,43 +113,41 @@ names the days), `400 login_refused` (detail says why: rejected, school not foun
 
 | Route | What |
 |---|---|
-| `GET /api/absences` | `{sync, name, klasse, days}`; a day has `date, status (excused, partial, open), reason, exportedAt, absences[]` |
-| `POST /api/absences/sync?force=` | pulls WebUntis when the data is older than 30 min (force: now, at most once a minute); returns `sync` |
-| `PUT /api/absences/{date}/reason` | `{reason}`: the own reason of a day (goes into the letter) |
-| `POST /api/absences/letter` | `{dates}` -> the Entschuldigung PDF; every day needs a reason; marks the days exported |
-| `GET /api/absences/attendance?range=s1,s2,year` or `from=&to=` | `{range, total, subjects, groups, allSubjects}`, per subject `held, present, excused, unexcused, percent` |
-| `POST /api/absences/groups`, `DELETE /api/absences/groups/{name}` | subjects counted as one (`{name, subjects}`) |
-| `GET/POST /api/absences/login` | WebUntis login `{server, school, user, password, place}`; the password is never returned, empty keeps it; `server` may be a pasted login URL; `school` is the login name, the real name or empty is looked up; POST does one login at WebUntis when the login changed |
-| `GET /api/mcp/pdf?dates=&exp=&sig=` | signed 15 min link from the MCP tool `excuse_pdf`, no login |
+| `GET /api/v1/untis/absences` | `{sync, name, klasse, days}`; a day has `date, status (excused, partial, open), reason, exportedAt, absences[]` |
+| `POST /api/v1/untis/absences/sync?force=` | pulls WebUntis when the data is older than 30 min (force: now, at most once a minute); returns `sync` |
+| `PUT /api/v1/untis/absences/{date}/reason` | `{reason}`: the own reason of a day (goes into the letter) |
+| `POST /api/v1/untis/absences/letter` | `{dates}` -> the Entschuldigung PDF; every day needs a reason; marks the days exported |
+| `GET /api/v1/untis/absences/attendance?range=s1,s2,year` or `from=&to=` | `{range, total, subjects, groups, allSubjects}`, per subject `held, present, excused, unexcused, percent` |
+| `POST /api/v1/untis/absences/groups`, `DELETE /api/v1/untis/absences/groups/{name}` | subjects counted as one (`{name, subjects}`) |
+| `GET/POST /api/v1/untis/absences/login` | WebUntis login `{server, school, user, password, place}`; the password is never returned, empty keeps it; `server` may be a pasted login URL; `school` is the login name, the real name or empty is looked up; POST does one login at WebUntis when the login changed |
 
 ## Moodle
 
 The school Moodle (`MOODLE_URL`, default moodle.spengergasse.at) through its mobile app web service. Each user's own
 login (in `school.db`), checked once at Moodle before it is stored; a rejected login blocks that user's Moodle calls until
-the login is changed. Reads are cached for 60 s on the server; `POST /api/moodle/refresh` drops the user's cache (the
+the login is changed. Reads are cached for 60 s on the server; `POST /api/v1/moodle/refresh` drops the user's cache (the
 reload button). Times are ISO UTC.
 Errors: 409 `not_connected` (no login, or Moodle rejects it); `bad_request`, `not_found` and `upstream` with Moodle's message.
 
 | Route | What |
 |---|---|
-| `GET /api/moodle` | `{due, courses}`: open to-dos of the timeline, due within 180 days or overdue for 30 (`cmid, name, course, courseId, type, due, overdue, url`) and the courses (`id, name, original, hidden, short, grade, progress, lastAccess`): own order first, the rest last used first |
-| `POST /api/moodle/refresh` | empties the cache, 204 |
-| `GET /api/moodle/courses/{id}` | `{id, name, total, grades, sections}`; a section has `modules[]` with `cmid, name, type, url, description (HTML), files[], link, done, restricted, dates[]`, assignments also `status` (none, draft, submitted, reopened) and `grade`. `total` = course total when graded, `grades` = graded items that are not an assignment row |
-| `GET /api/moodle/courses/{id}/grades` | every grade item, graded or not (the website uses `grades` of the course instead): `name, type, total, cmid, grade, range, percentage, weight, feedback, gradedAt` |
-| `GET /api/moodle/assignments/{cmid}?course=` | the assignment: `description (HTML), attachments, due, cutoff, files, maxFiles, maxBytes, onlineText, submitButton, submission {status, canEdit, needsSubmit, files, text}, feedback` |
-| `GET /api/moodle/choices/{cmid}?course=` | a choice activity: `{name, intro (HTML), multiple, answered, canAnswer, note, options[], unanswered[]}`, an option has `id, text, checked, disabled, count, max, people[]` |
-| `GET /api/moodle/publications/{cmid}` | a publication (student files): `{own[] {id, name, state}, files[] {id, name, modified, by}, canUpload}`. The plugin has no app API: read from the Moodle website with a session logged in with the stored password |
-| `GET /api/moodle/publications/{cmid}/files/{id}?download=` | one of its files, inline like `/file` |
-| `POST /api/moodle/publications/{cmid}` | `{add: [upload ids], remove: [file names]}` changes the own files through Moodle's own Edit/upload form (limits checked first; a new file with a taken name replaces it; visible to everyone) -> the publication afterwards |
-| `GET /api/moodle/publications/{cmid}/zip` | all published files as one zip (Moodle builds it) |
-| `POST /api/moodle/choices/{cmid}?course=` | `{options: [ids]}` picks for real -> the choice afterwards |
-| `POST /api/moodle/uploads?name=` | raw file body (max 100 MB) -> `{id, size}`; waits an hour at most for a submission |
-| `POST /api/moodle/assignments/{cmid}/submission?course=` | `{add: [upload ids], remove: [file names], text}` -> the assignment afterwards. Files already there are kept |
-| `POST /api/moodle/assignments/{cmid}/submit?course=` | submits a draft for grading (assignments with a submit button) -> the assignment afterwards |
-| `GET /api/moodle/file?url=&download=` | a Moodle file (`view` of a file): PDF, images, text, media inline, the rest as download. Only addresses on the Moodle itself |
-| `GET /api/moodle/page?url=` | `{html}` of a page activity (untrusted: sanitize) |
-| `GET/POST /api/moodle/login` | `{configured, url, user, blocked}` / `{user, password, url?}`; the password is never returned, empty keeps it |
-| `PUT /api/mcp/moodle-upload/{id}?exp=&sig=`, `GET /api/mcp/moodle-file?url=&exp=&sig=` | signed 15 min links from the MCP tools `moodle_upload_link` and `moodle_read_file`, no login |
+| `GET /api/v1/moodle` | `{due, courses}`: open to-dos of the timeline, due within 180 days or overdue for 30 (`cmid, name, course, courseId, type, due, overdue, url`) and the courses (`id, name, original, hidden, short, grade, progress, lastAccess`): own order first, the rest last used first |
+| `POST /api/v1/moodle/refresh` | empties the cache, 204 |
+| `GET /api/v1/moodle/courses/{id}` | `{id, name, total, grades, sections}`; a section has `modules[]` with `cmid, name, type, url, description (HTML), files[], link, done, restricted, dates[]`, assignments also `status` (none, draft, submitted, reopened) and `grade`. `total` = course total when graded, `grades` = graded items that are not an assignment row |
+| `GET /api/v1/moodle/courses/{id}/grades` | every grade item, graded or not (the website uses `grades` of the course instead): `name, type, total, cmid, grade, range, percentage, weight, feedback, gradedAt` |
+| `GET /api/v1/moodle/assignments/{cmid}?course=` | the assignment: `description (HTML), attachments, due, cutoff, files, maxFiles, maxBytes, onlineText, submitButton, submission {status, canEdit, needsSubmit, files, text}, feedback` |
+| `GET /api/v1/moodle/choices/{cmid}?course=` | a choice activity: `{name, intro (HTML), multiple, answered, canAnswer, note, options[], unanswered[]}`, an option has `id, text, checked, disabled, count, max, people[]` |
+| `GET /api/v1/moodle/publications/{cmid}` | a publication (student files): `{own[] {id, name, state}, files[] {id, name, modified, by}, canUpload}`. The plugin has no app API: read from the Moodle website with a session logged in with the stored password |
+| `GET /api/v1/moodle/publications/{cmid}/files/{id}?download=` | one of its files, inline like `/file` |
+| `POST /api/v1/moodle/publications/{cmid}` | `{add: [upload ids], remove: [file names]}` changes the own files through Moodle's own Edit/upload form (limits checked first; a new file with a taken name replaces it; visible to everyone) -> the publication afterwards |
+| `GET /api/v1/moodle/publications/{cmid}/zip` | all published files as one zip (Moodle builds it) |
+| `POST /api/v1/moodle/choices/{cmid}?course=` | `{options: [ids]}` picks for real -> the choice afterwards |
+| `POST /api/v1/moodle/uploads?name=` | raw file body (max 100 MB) -> `{id, size}`; waits an hour at most for a submission |
+| `POST /api/v1/moodle/assignments/{cmid}/submission?course=` | `{add: [upload ids], remove: [file names], text}` -> the assignment afterwards. Files already there are kept |
+| `POST /api/v1/moodle/assignments/{cmid}/submit?course=` | submits a draft for grading (assignments with a submit button) -> the assignment afterwards |
+| `GET /api/v1/moodle/file?url=&download=` | a Moodle file (`view` of a file): PDF, images, text, media inline, the rest as download. Only addresses on the Moodle itself |
+| `GET /api/v1/moodle/page?url=` | `{html}` of a page activity (untrusted: sanitize) |
+| `GET/POST /api/v1/moodle/login` | `{configured, url, user, blocked}` / `{user, password, url?}`; the password is never returned, empty keeps it |
 
 ## Books (digi4school)
 
@@ -160,19 +158,19 @@ Errors: 409 `not_connected`; `bad_request`, `not_found` and `upstream` with digi
 
 | Route | What |
 |---|---|
-| `GET /api/books?refresh=` | `{configured, user, blocked, books[]}`: a book has `id, code, title, original, hidden, publisher, state (none, loading, text, partial, ready, error), pages, done, error, cover, text`. Own order first, then digi4school's. The shelf is cached 5 min; `refresh` reads it again |
-| `POST /api/books/{id}/open` | starts the download unless the book is there -> the book: `{id, title, publisher, pages[] {label, w, h}, toc[] {title, page}, state, done, error, text}` (`pages` empty until the text is in) |
-| `GET /api/books/{id}` | the same without starting anything; 404 when never opened |
-| `DELETE /api/books/{id}` | drops the downloaded files and text |
-| `GET /api/books/{id}/pages/{n}.svg` | one page, images inlined, cached for good; 404 while not downloaded |
-| `GET /api/books/{id}/text/{n}` | the page's text runs `[[x, top, width, height, text]]` in the SVG's coordinates; `404` for a book not downloaded or a page it does not have (same for `pages/{n}.svg`) |
-| `GET /api/books/{id}/cover.jpg` | first page thumbnail |
-| `GET /api/books/search?q=&book=` | full text search (word prefixes, all words, accents ignored, ß = ss): `[{book, page, label, snippet, title}]`, `\x02...\x03` marks the words; with `book` that book in page order, else the best over all books (200 max) |
-| `GET/POST /api/books/login` | `{configured, user, blocked}` / `{user (email), password}`, both needed |
+| `GET /api/v1/books?refresh=` | `{configured, user, blocked, books[]}`: a book has `id, code, title, original, hidden, publisher, state (none, loading, text, partial, ready, error), pages, done, error, cover, text`. Own order first, then digi4school's. The shelf is cached 5 min; `refresh` reads it again |
+| `POST /api/v1/books/{id}/open` | starts the download unless the book is there -> the book: `{id, title, publisher, pages[] {label, w, h}, toc[] {title, page}, state, done, error, text}` (`pages` empty until the text is in) |
+| `GET /api/v1/books/{id}` | the same without starting anything; 404 when never opened |
+| `DELETE /api/v1/books/{id}` | drops the downloaded files and text |
+| `GET /api/v1/books/{id}/pages/{n}.svg` | one page, images inlined, cached for good; 404 while not downloaded |
+| `GET /api/v1/books/{id}/text/{n}` | the page's text runs `[[x, top, width, height, text]]` in the SVG's coordinates; `404` for a book not downloaded or a page it does not have (same for `pages/{n}.svg`) |
+| `GET /api/v1/books/{id}/cover.jpg` | first page thumbnail |
+| `GET /api/v1/books/search?q=&book=` | full text search (word prefixes, all words, accents ignored, ß = ss): `[{book, page, label, snippet, title}]`, `\x02...\x03` marks the words; with `book` that book in page order, else the best over all books (200 max) |
+| `GET/POST /api/v1/books/login` | `{configured, user, blocked}` / `{user (email), password}`, both needed |
 
 ## MCP
 
-`POST /api/mcp`: MCP over streamable HTTP (stateless JSON-RPC), bearer token of one user from `POST /api/mcp/token` (app login; a new token replaces the old one). Tools act for that user. Not behind the Pocket ID gate (personal-infra `apps/school-hub/mcp-route.yaml`), tailnet only.
+`POST /api/mcp`: MCP over streamable HTTP (stateless JSON-RPC), bearer token of one user from `POST /api/v1/mcp/token` (app login; a new token replaces the old one). Tools act for that user. Not behind the Pocket ID gate (personal-infra `apps/school-hub/mcp-route.yaml`), tailnet only.
 
 | Area | Tools |
 |---|---|

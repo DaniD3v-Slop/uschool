@@ -14,7 +14,7 @@ export function LoginPage() {
       .me()
       .then((r) => {
         if (r?.authenticated) void navigate({ href: to, replace: true })
-        else window.location.replace(`/api/auth/login?redirect=${encodeURIComponent(to)}`)
+        else window.location.replace(`/auth/login?redirect=${encodeURIComponent(to)}`)
       })
       .catch(() => {})
   }, [redirect]) // eslint-disable-line react-hooks/exhaustive-deps

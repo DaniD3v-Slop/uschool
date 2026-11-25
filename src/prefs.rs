@@ -120,7 +120,7 @@ impl Prefs {
 }
 
 pub fn routes() -> Router<App> {
-    Router::new().route("/api/prefs/{kind}", put(set_order)).route("/api/prefs/{kind}/{item}", put(set_pref))
+    Router::new().route("/api/v1/prefs/{kind}", put(set_order)).route("/api/v1/prefs/{kind}/{item}", put(set_pref))
 }
 
 async fn set_pref(
