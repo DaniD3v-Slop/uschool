@@ -219,13 +219,13 @@ Errors: 409 `not_connected`; `bad_request`, `not_found` and `upstream` with digi
 | `GET /api/v1/books/{id}/pages/{n}.svg` | one page, images inlined, cached for good; 404 while not downloaded |
 | `GET /api/v1/books/{id}/text/{n}` | the page's text runs `[[x, top, width, height, text]]` in the SVG's coordinates; `404` for a book not downloaded or a page it does not have (same for `pages/{n}.svg`) |
 | `GET /api/v1/books/{id}/cover.jpg` | first page thumbnail |
-| `GET /api/v1/books/search?q=&book=` | full text search (word prefixes, all words, accents ignored, ß = ss): `[{book, page, label, snippet, title}]`, `\x02...\x03` marks the words; with `book` that book in page order, else the best over all books (200 max) |
+| `GET /api/v1/books/search?q=&book=` | full text search (the first 12 different words, all of them, as prefixes except single letters; accents ignored, ß = ss, ae/oe/ue = ä/ö/ü): `[{book, page, label, snippet, title}]`, `\x02...\x03` marks the words; with `book` that book in page order, else the best over all books (200 max) |
 | `PUT /api/v1/connections/digi4school` | `{user (email), password}`, both needed |
 
 ## Search
 
 One search over the files and assignments of the user's Teams classes and Moodle courses and their downloaded books. Assignments are found by title and instructions, also old ones. Files are found by name, and text files (text types, and code and data files by name) by their text, and with `EXTRACT_URL` set PDF, Word, PowerPoint, Excel and OpenDocument files too (no OCR: scans have no text). A sync fetches what changed in each class's file library (Graph delta) and every current Moodle course's files, then downloads new versions of those files up to `RAG_FILE_LIMIT` MB (default 50). A file the extractor can't read is kept by name only until it changes; while the extractor is down, files wait for the next sync. It runs every night at 03:00 UTC for users who used the app in the last 14 days, and on the user's first search. A service the user isn't connected to drops out of the index. Opening a hit fetches the file fresh.
-Words match as in the book search (prefixes, all words, accents ignored, ß = ss).
+Words match as in the book search.
 
 | Route | What |
 |---|---|

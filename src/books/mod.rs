@@ -600,8 +600,8 @@ impl Books {
         Ok(())
     }
 
-    /// Hits with the snippet marked by [`MARK_ON`] and [`MARK_OFF`]: in one book by page, else by relevance with
-    /// the book's title.
+    /// Hits with the snippet marked by [`MARK_ON`] and [`MARK_OFF`] and the book's title: in one book by page, else by
+    /// relevance.
     pub async fn search(&self, user: UserId, q: &str, book: Option<i64>, limit: usize) -> Result<Vec<Hit>> {
         let query = fts_query(q);
         if query.is_empty() {
@@ -637,30 +637,43 @@ impl Books {
                 page: n,
                 label,
                 snippet: snippet.split_whitespace().collect::<Vec<_>>().join(" "),
-                title: match (&shelf, book) {
-                    (_, Some(_)) => String::new(),
-                    (Some(s), None) => s.iter().find(|x| x.id == b).map_or(stored_title, |x| x.title.clone()),
-                    (None, None) => stored_title,
+                title: match &shelf {
+                    Some(s) => s.iter().find(|x| x.id == b).map_or(stored_title, |x| x.title.clone()),
+                    None => stored_title,
                 },
             })
             .collect())
     }
 }
 
-/// Every word is a prefix, and ß and ss find each other (Strasse, Straße). AND, OR and NOT are words here, not
-/// operators: every word is quoted.
+/// The first 12 different words, each a prefix except single characters (a prefix of one letter matches nearly
+/// everything, slowly). ß and ss find each other (Strasse, Straße), and ae, oe and ue find ä, ö and ü (gruen, grün).
+/// AND, OR and NOT are words here, not operators: every word is quoted.
 pub(crate) fn fts_query(q: &str) -> String {
     static WORD: std::sync::LazyLock<regex::Regex> =
         std::sync::LazyLock::new(|| regex::Regex::new(r"\w+").expect("static regex"));
-    WORD.find_iter(q)
-        .take(12)
+    // Lowercase first, so STRASSE finds Straße too.
+    let mut words: Vec<String> = vec![];
+    for w in WORD.find_iter(q).map(|w| w.as_str().to_lowercase()) {
+        if words.len() == 12 {
+            break;
+        }
+        if !words.contains(&w) {
+            words.push(w);
+        }
+    }
+    words
+        .into_iter()
         .map(|w| {
-            // Lowercase first, so STRASSE finds Straße too.
-            let w = w.as_str().to_lowercase();
+            let star = if w.chars().nth(1).is_some() { "*" } else { "" };
             let mut variants = vec![w.clone(), w.replace('ß', "ss"), w.replace("ss", "ß")];
+            // The index drops accents: ä is a there.
+            let folded: Vec<String> =
+                variants.iter().map(|v| v.replace("ae", "a").replace("oe", "o").replace("ue", "u")).collect();
+            variants.extend(folded);
             variants.sort();
             variants.dedup();
-            let alt = variants.iter().map(|v| format!("\"{v}\"*")).collect::<Vec<_>>().join(" OR ");
+            let alt = variants.iter().map(|v| format!("\"{v}\"{star}")).collect::<Vec<_>>().join(" OR ");
             if variants.len() > 1 { format!("({alt})") } else { alt }
         })
         .collect::<Vec<_>>()
@@ -675,5 +688,6 @@ mod tests {
     fn queries_are_prefixes_with_both_spellings() {
         assert_eq!(fts_query("Straße and"), r#"("strasse"* OR "straße"*) AND "and"*"#);
         assert_eq!(fts_query("  \"*) "), "");
+        assert_eq!(fts_query("Gruen gruen C"), r#"("gruen"* OR "grun"*) AND "c""#);
     }
 }

@@ -521,3 +521,27 @@ async fn assignments_are_found_by_title_and_instructions() {
     assert_eq!(ids(&search(&s, "q=diffusion").await), ["teams:t1:a1"]);
     assert!(ids(&search(&s, "q=referat").await).is_empty());
 }
+
+#[tokio::test]
+async fn pages_neither_repeat_nor_skip_hits() {
+    let s = common::server(&[]);
+    // The title and text rankings disagree, so a fused rank depends on how deep each was read.
+    for n in 0..40 {
+        let text = format!("{} {}", "Blatt ".repeat(n % 7 + 1), "Wort ".repeat(n * 3));
+        let d = doc(&s, &format!("p{n}"), &[&text]);
+        let title = format!("Blatt {}{}", "x ".repeat(39 - n), n);
+        item(&s, &format!("drive:b!p:{n}"), "teams:p", &title, (n % 3 != 0).then_some(d));
+    }
+    let whole = search(&s, "q=blatt&limit=50").await;
+    let mut paged = vec![];
+    let mut cursor = 0;
+    loop {
+        let found = search(&s, &format!("q=blatt&limit=7&cursor={cursor}")).await;
+        paged.extend(ids(&found).into_iter().map(str::to_owned));
+        match found["next"].as_u64() {
+            Some(next) => cursor = next,
+            None => break,
+        }
+    }
+    assert_eq!(paged, ids(&whole));
+}

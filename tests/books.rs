@@ -260,7 +260,7 @@ async fn a_downloaded_book_has_pages_text_and_search() {
         assert_eq!(found[0]["title"], "Mathe");
     }
     let found = hits(&f, "/api/v1/books/search?q=kapitel&book=1").await;
-    assert_eq!((found[0]["title"].clone(), found[0]["label"].clone()), (json!(""), json!("1")));
+    assert_eq!((found[0]["title"].clone(), found[0]["label"].clone()), (json!("Mathe"), json!("1")));
     assert!(found[0]["snippet"].as_str().unwrap().contains("\u{2}Kapitel\u{3}"));
 }
 

@@ -26,7 +26,7 @@ use crate::{
     prefs::{Kind as PrefKind, Prefs},
 };
 
-/// Ranks past this offset aren't fused; nobody pages that deep.
+/// Hits per ranking, and so in all: every page comes from the same ranking, so pages neither repeat nor skip hits.
 const DEPTH: usize = 200;
 
 /// Book pages rank as if this many files came before them: course files are what a search is mostly for.
@@ -129,18 +129,14 @@ impl Search {
     /// bit lower. Hidden courses and tasks are left out unless their course is asked for.
     pub async fn find(&self, books: &Books, user: UserId, q: Query<'_>) -> Result<Found> {
         let query = fts_query(q.q);
-        // Nobody pages past the fused ranks.
-        let q = Query { offset: q.offset.min(DEPTH), ..q };
-        let depth = (q.offset + q.limit + 1).min(DEPTH);
         let kinds = (q.kinds.contains(&Kind::File), q.kinds.contains(&Kind::Task));
         let items = (kinds.0 || kinds.1) && q.book.is_none() && !query.is_empty();
         let in_books = q.kinds.contains(&Kind::Book) && q.course.is_none();
         // Read first: a sync that ends during the query must not look finished with hits from before it.
         let syncing = self.syncing(user);
 
-        let (text, titles) =
-            if items { self.items(user, query, q.course, kinds, depth).await? } else { (vec![], vec![]) };
-        let pages = if in_books { books.search(user, q.q, q.book, depth).await? } else { vec![] };
+        let (text, titles) = if items { self.items(user, query, q.course, kinds).await? } else { (vec![], vec![]) };
+        let pages = if in_books { books.search(user, q.q, q.book, DEPTH).await? } else { vec![] };
 
         let prefs = Prefs::load(&self.db, user)?;
         let mut fused: HashMap<String, (f64, Hit)> = HashMap::new();
@@ -191,10 +187,14 @@ impl Search {
         }
 
         let mut hits: Vec<(f64, Hit)> = fused.into_values().collect();
-        hits.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.title.cmp(&b.1.title)));
-        let more = hits.len() > q.offset + q.limit && q.offset + q.limit < DEPTH;
+        hits.sort_by(|a, b| {
+            b.0.total_cmp(&a.0).then_with(|| a.1.title.cmp(&b.1.title)).then_with(|| a.1.id.cmp(&b.1.id))
+        });
+        hits.truncate(DEPTH);
+        let end = q.offset.saturating_add(q.limit);
+        let more = hits.len() > end;
         let hits = hits.into_iter().skip(q.offset).take(q.limit).map(|(_, h)| h).collect();
-        Ok(Found { hits, next: more.then_some(q.offset + q.limit), syncing })
+        Ok(Found { hits, next: more.then_some(end), syncing })
     }
 
     /// The files and tasks (`kinds`) whose text matches, best chunk each, and those whose title matches; hidden
@@ -205,7 +205,6 @@ impl Search {
         query: String,
         course: Option<&str>,
         kinds: (bool, bool),
-        depth: usize,
     ) -> Result<(Vec<Row>, Vec<Row>)> {
         let within =
             "i.user_id = ?2 AND (?3 IS NULL OR i.parent = ?3) AND (i.kind = 'file' AND ?5 OR i.kind = 'task' AND ?6)
@@ -247,11 +246,11 @@ impl Search {
                         })?
                         .collect()
                 };
-                let mut text = run(&text_sql, depth)?;
+                let mut text = run(&text_sql, DEPTH)?;
                 for r in &mut text {
                     r.7 = r.7.split_whitespace().collect::<Vec<_>>().join(" ");
                 }
-                Ok((text, run(&title_sql, depth)?))
+                Ok((text, run(&title_sql, DEPTH)?))
             })
         })
         .await
