@@ -139,8 +139,14 @@ async fn concurrent_requests_fetch_the_shelf_once() {
 
     let answers = futures_util::future::join_all((0..8).map(|_| f.s.get("/api/v1/books"))).await;
     assert!(answers.iter().all(|r| r.status() == 200));
-    let seen = f.site.received_requests().await.unwrap();
-    assert_eq!(seen.iter().filter(|r| r.url.path() == "/br/xhr/v2/synch").count(), 1);
+    let synchs = async || {
+        let seen = f.site.received_requests().await.unwrap();
+        seen.iter().filter(|r| r.url.path() == "/br/xhr/v2/synch").count()
+    };
+    assert_eq!(synchs().await, 1);
+
+    assert_eq!(f.s.send(common::fresh("/api/v1/books")).await.status(), 200);
+    assert_eq!(synchs().await, 2, "no-cache reads the shelf again");
 }
 
 #[tokio::test]
@@ -198,7 +204,7 @@ async fn an_ended_session_asks_for_a_new_login() {
     let ended = ResponseTemplate::new(260);
     Mock::given(path("/br/xhr/v2/synch")).respond_with(ended).with_priority(1).mount(&f.site).await;
 
-    let shelf = body_json(f.s.get("/api/v1/books?refresh=true").await).await;
+    let shelf = body_json(f.s.send(common::fresh("/api/v1/books")).await).await;
     assert_eq!((shelf["connected"].clone(), shelf["blocked"].clone()), (json!(true), json!(true)));
     let open = f.s.send(json("POST", "/api/v1/books/1/open", json!({}))).await;
     assert_eq!(open.status(), 409);

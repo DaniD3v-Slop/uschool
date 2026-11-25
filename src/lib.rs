@@ -94,7 +94,7 @@ pub fn router(app: App) -> Router {
         .merge(prefs::routes())
         .merge(microsoft::routes::routes())
         .merge(untis::routes::routes())
-        .merge(moodle::routes::routes())
+        .merge(moodle::routes::routes(&app))
         .merge(books::routes::routes())
         .merge(tasks::routes())
         .merge(courses::routes())

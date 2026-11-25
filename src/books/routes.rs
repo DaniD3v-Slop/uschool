@@ -19,7 +19,7 @@ use crate::{
     App,
     db::UserId,
     error::Result,
-    extract::{Path, Query},
+    extract::{Fresh, Path, Query},
 };
 
 /// Page SVGs come from digi4school: one opened directly must never run script on this origin.
@@ -36,14 +36,8 @@ pub fn routes() -> Router<App> {
         .route("/api/v1/books/{id}/cover.jpg", get(cover))
 }
 
-#[derive(Deserialize)]
-struct ShelfQuery {
-    #[serde(default)]
-    refresh: bool,
-}
-
-async fn shelf(State(app): State<App>, user: UserId, Query(q): Query<ShelfQuery>) -> Result<Json<Shelf>> {
-    Ok(Json(app.books.shelf(user, q.refresh).await?))
+async fn shelf(State(app): State<App>, user: UserId, Fresh(fresh): Fresh) -> Result<Json<Shelf>> {
+    Ok(Json(app.books.shelf(user, fresh).await?))
 }
 
 #[derive(Deserialize)]

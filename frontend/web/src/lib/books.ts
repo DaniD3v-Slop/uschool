@@ -1,6 +1,6 @@
 // Books tab (digi4school): API shapes (docs/API.md), calls and queries.
 import { queryOptions } from '@tanstack/react-query'
-import { post, request } from './api'
+import { fresh, post, request } from './api'
 
 export type BookState = 'none' | 'loading' | 'text' | 'partial' | 'ready' | 'error'
 export type ShelfBook = {
@@ -39,7 +39,7 @@ export type TextRun = [number, number, number, number, string]
 const enc = encodeURIComponent
 
 export const booksApi = {
-  shelf: (refresh = false) => request<Shelf>(`/api/v1/books${refresh ? '?refresh=true' : ''}`),
+  shelf: (reload = false) => request<Shelf>('/api/v1/books', reload ? fresh : undefined),
   open: (id: number) => post<Book>(`/api/v1/books/${id}/open`),
   book: (id: number) => request<Book>(`/api/v1/books/${id}`),
   search: (q: string, book?: number) => request<BookHit[]>(`/api/v1/books/search?q=${enc(q)}${book ? `&book=${book}` : ''}`),

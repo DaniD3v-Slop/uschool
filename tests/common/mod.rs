@@ -60,6 +60,11 @@ pub fn json(method: &str, path: &str, body: serde_json::Value) -> Request<Body> 
         .unwrap()
 }
 
+/// A GET that asks for a fresh answer.
+pub fn fresh(path: &str) -> Request<Body> {
+    Request::get(path).header("cache-control", "no-cache").body(Body::empty()).unwrap()
+}
+
 pub async fn body(res: Response<Body>) -> Vec<u8> {
     res.into_body().collect().await.unwrap().to_bytes().to_vec()
 }

@@ -78,6 +78,9 @@ export function post<T = void>(path: string, body?: unknown): Promise<T> {
 
 const enc = encodeURIComponent
 
+/** Asks for an answer read from the school service instead of the server's cache. */
+export const fresh: RequestInit = { headers: { 'Cache-Control': 'no-cache' } }
+
 /** Opens a file of any service by its file id; `web` goes to its Office page (Teams files only). */
 export const fileUrl = (id: string, open?: 'download' | 'web') => `/api/v1/files/${enc(id)}${open ? `?${open}=true` : ''}`
 

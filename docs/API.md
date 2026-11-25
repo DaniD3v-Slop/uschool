@@ -173,7 +173,7 @@ names the days), `400 login_refused` (detail says why: rejected, school not foun
 
 The school Moodle (`MOODLE_URL`, default moodle.spengergasse.at) through its mobile app web service. Each user's own
 login (in `school.db`), checked once at Moodle before it is stored; a rejected login blocks that user's Moodle calls until
-the login is changed. Reads are cached for 60 s on the server; `POST /api/v1/moodle/refresh` drops the user's cache (the
+the login is changed. Reads are cached for 60 s on the server; any Moodle request with `Cache-Control: no-cache` drops the user's cache (the
 reload button). Times are ISO UTC.
 A file in a listing is `{id, name, mime, size, modified}` with its file id; images and links to the site's files in
 teacher HTML point at the files route.
@@ -182,7 +182,6 @@ Errors: 409 `not_connected` (no login, or Moodle rejects it); `bad_request`, `no
 | Route | What |
 |---|---|
 | `GET /api/v1/moodle` | `{due}`: open to-dos of the timeline, due within 180 days or overdue for 30 (`cmid, name, course, courseId, type, due, overdue, url`). The courses are in `/api/v1/courses` |
-| `POST /api/v1/moodle/refresh` | empties the cache, 204 |
 | `GET /api/v1/moodle/courses/{id}` | `{id, name, total, grades, sections}`; a section has `modules[]` with `cmid, name, type, url, description (HTML), files[], link, done, restricted, dates[]`, assignments also `status` (none, draft, submitted, reopened) and `grade`. `total` = course total when graded, `grades` = graded items that are not an assignment row |
 | `GET /api/v1/moodle/courses/{id}/grades` | every grade item, graded or not (the website uses `grades` of the course instead): `name, type, total, cmid, grade, range, percentage, weight, feedback, gradedAt` |
 | `GET /api/v1/moodle/assignments/{cmid}?course=` | the assignment: `description (HTML), attachments, due, cutoff, files, maxFiles, maxBytes, onlineText, submitButton, submission {status, canEdit, needsSubmit, files, text}, feedback` |
@@ -206,7 +205,7 @@ Errors: 409 `not_connected`; `bad_request`, `not_found` and `upstream` with digi
 
 | Route | What |
 |---|---|
-| `GET /api/v1/books?refresh=` | `{connected, user, blocked, books[]}`: a book has `id, code, name, original, hidden, publisher, state (none, loading, text, partial, ready, error), pages, done, error, cover, text`. Own order first, then digi4school's. The shelf is cached 5 min; `refresh` reads it again |
+| `GET /api/v1/books` | `{connected, user, blocked, books[]}`: a book has `id, code, name, original, hidden, publisher, state (none, loading, text, partial, ready, error), pages, done, error, cover, text`. Own order first, then digi4school's. The shelf is cached 5 min; `Cache-Control: no-cache` reads it again |
 | `POST /api/v1/books/{id}/open` | starts the download unless the book is there -> the book: `{id, title, publisher, pages[] {label, w, h}, toc[] {title, page}, state, done, error, text}` (`pages` empty until the text is in) |
 | `GET /api/v1/books/{id}` | the same without starting anything; 404 when never opened |
 | `DELETE /api/v1/books/{id}` | drops the downloaded files and text |

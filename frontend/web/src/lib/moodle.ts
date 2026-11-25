@@ -1,6 +1,6 @@
 // Moodle tab: API shapes (docs/API.md), calls and queries.
 import { queryOptions } from '@tanstack/react-query'
-import { post, request } from './api'
+import { fresh, post, request } from './api'
 
 export type MoodleFile = { id: string; name: string; mime: string; size: number; modified: string | null }
 export type MoodleDue = {
@@ -104,9 +104,8 @@ const enc = encodeURIComponent
 const base = '/api/v1/moodle'
 
 export const moodleApi = {
-  home: () => request<MoodleHome>(base),
+  home: (reload = false) => request<MoodleHome>(base, reload ? fresh : undefined),
   /** Empties the server's short cache: the next reads ask Moodle again. */
-  refresh: () => post(`${base}/refresh`),
   course: (id: number) => request<MoodleCourseContent>(`${base}/courses/${id}`),
   grades: (id: number) => request<MoodleGrade[]>(`${base}/courses/${id}/grades`),
   assignment: (cmid: number, course: number) => request<MoodleAssignment>(`${base}/assignments/${cmid}?course=${course}`),

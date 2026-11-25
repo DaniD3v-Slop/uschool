@@ -3,8 +3,9 @@
 use axum::{
     Json, Router,
     body::Body,
-    extract::State,
-    http::{HeaderMap, StatusCode, header},
+    extract::{Request, State},
+    http::{HeaderMap, header},
+    middleware::{self, Next},
     response::Response,
     routing::{get, post},
 };
@@ -19,14 +20,13 @@ use crate::{
     App,
     db::UserId,
     error::{Error, Result},
-    extract::{Json as Payload, Path, Query},
+    extract::{self, Json as Payload, Path, Query},
     file::{self, FileId},
 };
 
-pub fn routes() -> Router<App> {
+pub fn routes(app: &App) -> Router<App> {
     Router::new()
         .route("/api/v1/moodle", get(home))
-        .route("/api/v1/moodle/refresh", post(refresh))
         .route("/api/v1/moodle/courses/{id}", get(course))
         .route("/api/v1/moodle/courses/{id}/grades", get(grades))
         .route("/api/v1/moodle/assignments/{cmid}", get(assignment))
@@ -37,15 +37,21 @@ pub fn routes() -> Router<App> {
         .route("/api/v1/moodle/publications/{cmid}/zip", get(publication_zip))
         .route("/api/v1/moodle/uploads", post(upload))
         .route("/api/v1/moodle/page", get(page))
+        .route_layer(middleware::from_fn_with_state(app.clone(), fresh))
+}
+
+/// `Cache-Control: no-cache` drops the user's cached Moodle answers, so this and later reads ask Moodle again.
+async fn fresh(State(app): State<App>, req: Request, next: Next) -> Response {
+    if let Some(&user) = req.extensions().get::<UserId>()
+        && extract::fresh(req.headers())
+    {
+        app.moodle.refresh(user);
+    }
+    next.run(req).await
 }
 
 async fn home(State(app): State<App>, user: UserId) -> Result<Json<Home>> {
     Ok(Json(app.moodle.home(user).await?))
-}
-
-async fn refresh(State(app): State<App>, user: UserId) -> StatusCode {
-    app.moodle.refresh(user);
-    StatusCode::NO_CONTENT
 }
 
 async fn course(State(app): State<App>, user: UserId, Path(id): Path<i64>) -> Result<Json<CourseDetail>> {

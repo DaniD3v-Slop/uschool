@@ -86,6 +86,9 @@ async fn one_token_serves_many_reads_and_is_renewed_once_refused() {
     assert_eq!(logins(&mock).await, 1);
     let timeline = sent(&mock, "wsfunction=core_calendar_get_action_events_by_timesort&").await;
     assert_eq!(timeline.len(), 1, "reads are cached");
+    assert_eq!(s.send(common::fresh("/api/v1/moodle")).await.status(), 200);
+    let timeline = sent(&mock, "wsfunction=core_calendar_get_action_events_by_timesort&").await;
+    assert_eq!(timeline.len(), 2, "no-cache asks Moodle again");
 
     mock.reset().await;
     // The old token is refused once, then the new one works.

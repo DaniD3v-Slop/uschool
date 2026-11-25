@@ -42,13 +42,13 @@ import { ChoiceBody, PublicationBody } from '@/routes/moodle-choice'
 import { cn } from '@/lib/utils'
 import { MoodleAssignmentView } from '@/routes/moodle-assignment'
 
-/** Reload: empties the server cache and reads everything on screen again. */
+/** Reload: a fresh read of Moodle's home empties the server cache, then everything on screen is read again. */
 export function ReloadButton() {
   const qc = useQueryClient()
   const fetching = useIsFetching({ queryKey: ['moodle'] }) > 0
   const reload = async () => {
     try {
-      await moodleApi.refresh()
+      await moodleApi.home(true)
       await Promise.all([qc.invalidateQueries({ queryKey: ['moodle'] }), qc.invalidateQueries({ queryKey: ['courses'] })])
     } catch (e) {
       toast.error(errorText(e))
