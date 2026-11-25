@@ -7,7 +7,7 @@ export type ShelfBook = {
   id: number
   code: string
   /** the own name when one is set */
-  title: string
+  name: string
   original: string
   hidden: boolean
   publisher: string

@@ -44,7 +44,7 @@ function Conversation({
   const teams = useQuery({ ...q.teams(), enabled: !!chats.data && !chats.data.some((c) => c.id === id) })
   const chat = chats.data?.find((c) => c.id === id)
   const channel = teams.data?.flatMap((t) => t.channels.map((c) => ({ ...c, team: t.name }))).find((c) => c.id === id)
-  const title = chat?.title ?? (channel ? `${channel.team} · ${channel.name}` : '')
+  const title = chat?.name ?? (channel ? `${channel.team} · ${channel.name}` : '')
   const kind = chat?.kind ?? (channel ? 'channel' : 'chat')
 
   const latest = useQuery(q.messages(id))

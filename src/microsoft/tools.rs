@@ -115,7 +115,7 @@ impl Mcp {
                 )
             });
             let unread = if c.unread { ", UNREAD" } else { "" };
-            let _ = writeln!(out, "- {} [{}{unread}] id={}\n  last {time} {who}: {text}", c.title, c.kind, c.id);
+            let _ = writeln!(out, "- {} [{}{unread}] id={}\n  last {time} {who}: {text}", c.name, c.kind, c.id);
         }
         Ok(if out.is_empty() { "No chats.".to_owned() } else { out.trim_end().to_owned() })
     }

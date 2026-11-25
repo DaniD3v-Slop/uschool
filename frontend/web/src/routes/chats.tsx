@@ -56,7 +56,7 @@ function ChatList({ className }: { className?: string }) {
     const found = all.filter(
       (c) =>
         (filter === 'all' || (filter === 'unread' ? c.unread : c.kind === filter)) &&
-        (!t || c.title.toLowerCase().includes(t) || c.original.toLowerCase().includes(t)),
+        (!t || c.name.toLowerCase().includes(t) || c.original.toLowerCase().includes(t)),
     )
     return { shown: found.filter((c) => !c.hidden), hidden: found.filter((c) => c.hidden) }
   }, [all, filter, term])
@@ -66,8 +66,8 @@ function ChatList({ className }: { className?: string }) {
   const row = (c: Chat, i?: number) =>
     editing === c.id ? (
       <div key={c.id} className="flex items-center gap-3 px-2 py-2">
-        <Avatar name={c.title} kind={c.kind} />
-        <NameInput kind="chat" item={{ id: c.id, name: c.title, original: c.original }} onDone={() => setEditing(null)} />
+        <Avatar name={c.name} kind={c.kind} />
+        <NameInput kind="chat" item={c} onDone={() => setEditing(null)} />
       </div>
     ) : (
       <RowMenu
@@ -211,10 +211,10 @@ function ChatRow({ c, ...props }: { c: Chat } & React.ComponentProps<'a'>) {
       className="flex items-center gap-3 rounded-lg px-2 py-2 transition-colors hover:bg-white/5"
       activeProps={{ className: 'bg-white/10' }}
     >
-      <Avatar name={c.title} kind={c.kind} />
+      <Avatar name={c.name} kind={c.kind} />
       <span className="min-w-0 flex-1">
         <span className="flex items-baseline gap-2">
-          <span className={cn('flex-1 truncate text-sm', c.unread ? 'font-semibold' : 'font-medium')}>{c.title}</span>
+          <span className={cn('flex-1 truncate text-sm', c.unread ? 'font-semibold' : 'font-medium')}>{c.name}</span>
           <span className="shrink-0 text-xs text-muted-foreground">{shortTime(c.last?.time)}</span>
         </span>
         <span className="flex items-center gap-2">

@@ -88,7 +88,7 @@ function ShelfList({ active, className }: { active: number | null; className?: s
     }
   }
   const searching = q.length >= 2
-  const titleHits = searching ? books.filter((b) => fold(b.title).includes(fold(q)) || fold(b.original).includes(fold(q))) : books
+  const titleHits = searching ? books.filter((b) => fold(b.name).includes(fold(q)) || fold(b.original).includes(fold(q))) : books
   const shown = titleHits.filter((b) => !b.hidden)
   const hidden = titleHits.filter((b) => b.hidden)
   const ids = books.map((b) => String(b.id))
@@ -101,7 +101,7 @@ function ShelfList({ active, className }: { active: number | null; className?: s
       return (
         <div key={b.id} className="flex items-center gap-3 px-3 py-2">
           <Cover book={b} className="h-12 w-9" />
-          <NameInput kind="book" item={{ id, name: b.title, original: b.original }} onDone={() => setEditing(null)} />
+          <NameInput kind="book" item={{ id, name: b.name, original: b.original }} onDone={() => setEditing(null)} />
         </div>
       )
     return (
@@ -171,7 +171,7 @@ function ShelfList({ active, className }: { active: number | null; className?: s
           grouped.map(([id, list]) => (
             <div key={id}>
               <h2 className="truncate px-3 pt-3 pb-1 text-xs font-medium tracking-wide text-muted-foreground uppercase">
-                {books.find((b) => b.id === id)?.title || list[0].title}
+                {books.find((b) => b.id === id)?.name || list[0].title}
               </h2>
               {list.slice(0, 8).map((h) => (
                 <HitRow key={`${h.book}-${h.page}`} hit={h} q={q} />
@@ -195,11 +195,11 @@ function ShelfList({ active, className }: { active: number | null; className?: s
   )
 }
 
-function Cover({ book, className }: { book: Pick<ShelfBook, 'id' | 'title' | 'cover'>; className?: string }) {
+function Cover({ book, className }: { book: Pick<ShelfBook, 'id' | 'name' | 'cover'>; className?: string }) {
   const [failed, setFailed] = useState(false)
   if (book.cover && !failed)
     return <img src={coverUrl(book.id)} alt="" className={cn('shrink-0 rounded object-cover', className)} onError={() => setFailed(true)} />
-  const initials = book.title
+  const initials = book.name
     .split(/\s+/)
     .filter((w) => /^\p{L}/u.test(w))
     .slice(0, 2)
@@ -227,7 +227,7 @@ function ShelfRow({ book, active, ...props }: { book: ShelfBook; active: boolean
     >
       <Cover book={book} className="h-12 w-9" />
       <span className="min-w-0 flex-1">
-        <span className="line-clamp-2 text-sm font-medium">{book.title}</span>
+        <span className="line-clamp-2 text-sm font-medium">{book.name}</span>
         <span className="block truncate text-xs text-muted-foreground">{book.publisher}</span>
       </span>
       {st && <span className={cn('shrink-0 text-xs', book.state === 'error' ? 'text-destructive' : 'text-muted-foreground')}>{st}</span>}
@@ -440,7 +440,7 @@ function Reader({ bookId }: { bookId: string }) {
   const book = useQuery(booksQ.book(id))
   const entry = shelf.data?.books.find((b) => b.id === id)
   const b = book.data
-  const title = entry?.title || b?.title || ''
+  const title = entry?.name || b?.title || ''
   const [current, setCurrent] = useState(1)
   const [panel, setPanel] = useState<'toc' | 'search' | null>(q ? 'search' : null)
   const [term, setTerm] = useState(q ?? '')

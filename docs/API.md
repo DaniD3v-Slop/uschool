@@ -37,7 +37,7 @@ The website does not retry 400, 401, 404 and 409. Types: `frontend/web/src/lib/t
 
 | Method | Path | Returns |
 |---|---|---|
-| GET | `/api/v1/microsoft/chats` | `Chat[]` (chats, meeting chats, channels with activity): own order first, the rest newest first. `title` is the own name, `original` the service's; a hidden chat, or a channel of a hidden team, is never `unread` |
+| GET | `/api/v1/microsoft/chats` | `Chat[]` (chats, meeting chats, channels with activity): own order first, the rest newest first. `name` is the own name, `original` the service's; a hidden chat, or a channel of a hidden team, is never `unread` |
 | GET | `/api/v1/microsoft/chats/{id}/messages?cursor=` | `{messages: Message[] oldest first, cursor}`; cursor = next older page. A finished meeting recording comes as a message with one file of `type: "recording"` (SharePoint link, title with length); interim recording chunks and transcript notices are left out |
 | POST | `/api/v1/microsoft/chats/{id}/messages` | `{text}` -> sends as HTML paragraphs |
 | POST | `/api/v1/microsoft/chats/{id}/read` | `{messageId}` -> sets the read horizon |
@@ -92,7 +92,7 @@ the hub; the school services never see them.
 
 - `kind`: `course`, `channel`, `chat`, `book` or `person`; anything else is `bad_request`. `id` is the item's id from its listing (`teams:{teamId}` or `moodle:{courseId}` for a course, a book id as a string, a person's `id`); a bad one is `bad_request`.
 - Teams and Moodle courses share one order. Channels are ordered within their team: send one team's channels.
-- Listings carry the own name in `name` (`title` for chats and books), the service's in `original`, and `hidden`. Hidden items are still listed; the website folds them away. A hidden team, channel or chat is never `unread`; a hidden team hides and mutes all its channels.
+- Listings carry the own name in `name`, the service's in `original`, and `hidden`. Hidden items are still listed; the website folds them away. A hidden team, channel or chat is never `unread`; a hidden team hides and mutes all its channels.
 - A person's own name also names their chats without a topic and shows as `from` of their messages.
 - The own name also shows in `course.name` of tasks, `className` of Teams assignments, `course` of Moodle's open to-dos and the MCP tools (teams and channels).
 
@@ -198,7 +198,7 @@ Errors: 409 `not_connected`; `bad_request`, `not_found` and `upstream` with digi
 
 | Route | What |
 |---|---|
-| `GET /api/v1/books?refresh=` | `{configured, user, blocked, books[]}`: a book has `id, code, title, original, hidden, publisher, state (none, loading, text, partial, ready, error), pages, done, error, cover, text`. Own order first, then digi4school's. The shelf is cached 5 min; `refresh` reads it again |
+| `GET /api/v1/books?refresh=` | `{configured, user, blocked, books[]}`: a book has `id, code, name, original, hidden, publisher, state (none, loading, text, partial, ready, error), pages, done, error, cover, text`. Own order first, then digi4school's. The shelf is cached 5 min; `refresh` reads it again |
 | `POST /api/v1/books/{id}/open` | starts the download unless the book is there -> the book: `{id, title, publisher, pages[] {label, w, h}, toc[] {title, page}, state, done, error, text}` (`pages` empty until the text is in) |
 | `GET /api/v1/books/{id}` | the same without starting anything; 404 when never opened |
 | `DELETE /api/v1/books/{id}` | drops the downloaded files and text |

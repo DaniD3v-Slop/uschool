@@ -168,7 +168,7 @@ async fn the_session_is_kept_instead_of_the_password() {
     assert_eq!(f.s.send(json("PUT", "/api/v1/prefs/book", json!({"order": ["2"]}))).await.status(), 204);
     let shelf = body_json(f.s.get("/api/v1/books").await).await;
     let first = &shelf["books"][0];
-    assert_eq!((&first["id"], &first["title"], &first["hidden"]), (&json!(2), &json!("Own"), &json!(true)));
+    assert_eq!((&first["id"], &first["name"], &first["hidden"]), (&json!(2), &json!("Own"), &json!(true)));
     assert_ne!(first["original"], "Own");
 
     let stored: String = f.s.app.db.write(|c| c.query_row("SELECT data FROM logins", [], |r| r.get(0))).unwrap();

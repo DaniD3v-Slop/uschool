@@ -113,7 +113,7 @@ function useNotifications(chats: Chat[] | undefined) {
     if (document.visibilityState === 'visible') return
     for (const c of chats) {
       if (!c.unread || !c.last || c.last.mine || prev.get(c.id) === c.last.time) continue
-      const n = new Notification(c.title, { body: `${c.kind === 'chat' ? '' : c.last.from + ': '}${c.last.text}`, tag: c.id })
+      const n = new Notification(c.name, { body: `${c.kind === 'chat' ? '' : c.last.from + ': '}${c.last.text}`, tag: c.id })
       n.onclick = () => {
         window.focus()
         location.assign(`/chats/${encodeURIComponent(c.id)}`)

@@ -190,7 +190,7 @@ pub struct ShelfBook {
     id: i64,
     code: String,
     /// The own name, else digi4school's title.
-    title: String,
+    name: String,
     original: String,
     hidden: bool,
     publisher: String,
@@ -435,7 +435,7 @@ impl Books {
         for b in &mut books {
             let id = b.id.to_string();
             b.hidden = prefs.hidden(Kind::Book, &id);
-            b.title = prefs.name(Kind::Book, &id, &b.original);
+            b.name = prefs.name(Kind::Book, &id, &b.original);
         }
         prefs.sort(Kind::Book, &mut books, |b| b.id.to_string());
         Ok(Shelf { status: self.status(user)?, books })
@@ -456,7 +456,7 @@ impl Books {
             id,
             code,
             original: title.clone(),
-            title,
+            name: title,
             hidden: false,
             publisher,
         }

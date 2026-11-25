@@ -28,7 +28,7 @@ pub struct Chat {
     pub id: String,
     pub kind: &'static str,
     /// The own name, else the chat service's title.
-    pub title: String,
+    pub name: String,
     pub original: String,
     pub hidden: bool,
     pub last: Option<Last>,
@@ -466,7 +466,7 @@ impl Microsoft {
             out.push(Chat {
                 id: show(&c["id"]),
                 kind,
-                title: text(&tp["topic"]).or_else(|| text(&tp["spaceThreadTopic"])).unwrap_or_default().to_owned(),
+                name: text(&tp["topic"]).or_else(|| text(&tp["spaceThreadTopic"])).unwrap_or_default().to_owned(),
                 original: String::new(),
                 hidden: false,
                 last: last.as_object().filter(|o| !o.is_empty()).map(|_| Last {
@@ -492,7 +492,7 @@ impl Microsoft {
 
     /// Untitled chats are named after up to four other members.
     async fn title_from_members(&self, chats: &mut [Chat], my: &str, prefs: &Prefs) -> Result<()> {
-        let untitled: Vec<String> = chats.iter().filter(|c| c.title.is_empty()).map(|c| c.id.clone()).collect();
+        let untitled: Vec<String> = chats.iter().filter(|c| c.name.is_empty()).map(|c| c.id.clone()).collect();
         let members: Vec<(String, Vec<String>)> = stream::iter(untitled)
             .map(|id| async move {
                 let url = |b: &Url| Ok(join(b, &["v1", "threads", &id], Some("view=msnp24Equivalent")));
@@ -528,8 +528,8 @@ impl Microsoft {
                 (id, if shown.is_empty() { "Chat".to_owned() } else { shown.join(", ") })
             })
             .collect();
-        for c in chats.iter_mut().filter(|c| c.title.is_empty()) {
-            c.title = titles.get(&c.id).cloned().unwrap_or_else(|| "Chat".to_owned());
+        for c in chats.iter_mut().filter(|c| c.name.is_empty()) {
+            c.name = titles.get(&c.id).cloned().unwrap_or_else(|| "Chat".to_owned());
         }
         Ok(())
     }
@@ -538,9 +538,9 @@ impl Microsoft {
     /// (or one of a hidden team) is muted: never unread.
     async fn apply_prefs(&self, prefs: &Prefs, chats: &mut [Chat]) -> Result<()> {
         for chat in chats.iter_mut() {
-            chat.original = chat.title.clone();
+            chat.original = chat.name.clone();
             if chat.kind != "channel" {
-                chat.title = prefs.name(Kind::Chat, &chat.id, &chat.title);
+                chat.name = prefs.name(Kind::Chat, &chat.id, &chat.name);
                 chat.hidden = prefs.hidden(Kind::Chat, &chat.id);
                 chat.unread &= !chat.hidden;
             }
@@ -558,10 +558,10 @@ impl Microsoft {
             teams.iter().flat_map(|t| t.channels().iter().map(move |c| (c.id.as_str(), (t, c)))).collect();
         for chat in chats.iter_mut().filter(|c| c.kind == "channel") {
             let Some((t, c)) = by.get(chat.id.as_str()) else { continue };
-            if chat.title == c.original {
-                chat.title = c.name.clone();
-            } else if chat.title == t.original {
-                chat.title = t.name.clone();
+            if chat.name == c.original {
+                chat.name = c.name.clone();
+            } else if chat.name == t.original {
+                chat.name = t.name.clone();
             }
             chat.hidden = t.hidden || c.hidden;
             chat.unread &= !chat.hidden;
