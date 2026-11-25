@@ -6,6 +6,7 @@ use futures_util::{StreamExt, stream};
 use moodle::ws::{self, FileInfo};
 use regex::Regex;
 use serde::Serialize;
+use utoipa::ToSchema;
 
 use super::{
     Moodle,
@@ -48,8 +49,9 @@ fn courses(course: i64) -> Vec<i64> {
     if course == 0 { vec![] } else { vec![course] }
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
+#[schema(as = moodle::FileLink)]
 pub struct FileLink {
     /// The file id for `/api/v1/files/{id}`.
     id: String,
@@ -74,8 +76,9 @@ fn links<'a>(html: &Html, files: impl IntoIterator<Item = &'a FileInfo>) -> Vec<
     files.into_iter().filter_map(link).collect()
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
+#[schema(as = moodle::Deadline)]
 pub struct Deadline {
     cmid: Option<i64>,
     name: String,
@@ -89,12 +92,14 @@ pub struct Deadline {
     url: String,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ToSchema)]
+#[schema(as = moodle::Home)]
 pub struct Home {
     due: Vec<Deadline>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ToSchema)]
+#[schema(as = moodle::Section)]
 pub struct Section {
     id: i64,
     number: i64,
@@ -103,7 +108,8 @@ pub struct Section {
     modules: Vec<Module>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ToSchema)]
+#[schema(as = moodle::Module)]
 pub struct Module {
     cmid: i64,
     name: String,
@@ -130,7 +136,8 @@ impl Module {
     }
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ToSchema)]
+#[schema(as = moodle::ModuleDate)]
 pub struct ModuleDate {
     /// Moodle's name for the date, such as duedate or timeopen; the label is in the site's language.
     id: String,
@@ -138,7 +145,8 @@ pub struct ModuleDate {
     time: Option<String>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ToSchema)]
+#[schema(as = moodle::CourseDetail)]
 pub struct CourseDetail {
     id: i64,
     name: String,
@@ -148,8 +156,9 @@ pub struct CourseDetail {
     sections: Vec<Section>,
 }
 
-#[derive(Serialize, Clone)]
+#[derive(Serialize, Clone, ToSchema)]
 #[serde(rename_all = "camelCase")]
+#[schema(as = moodle::GradeRow)]
 pub struct GradeRow {
     name: String,
     #[serde(rename = "type")]
@@ -164,8 +173,9 @@ pub struct GradeRow {
     graded_at: Option<String>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
+#[schema(as = moodle::Assignment)]
 pub struct Assignment {
     id: i64,
     cmid: i64,
@@ -190,8 +200,9 @@ pub struct Assignment {
     feedback: Option<Feedback>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
+#[schema(as = moodle::Submission)]
 pub struct Submission {
     status: String,
     grading: String,
@@ -204,8 +215,9 @@ pub struct Submission {
     text: String,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
+#[schema(as = moodle::Feedback)]
 pub struct Feedback {
     grade: String,
     graded_at: Option<String>,
@@ -213,8 +225,9 @@ pub struct Feedback {
     files: Vec<FileLink>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
+#[schema(as = moodle::Choice)]
 pub struct Choice {
     id: i64,
     cmid: i64,
@@ -230,7 +243,8 @@ pub struct Choice {
     unanswered: Vec<String>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ToSchema)]
+#[schema(as = moodle::ChoiceOption)]
 pub struct ChoiceOption {
     id: i64,
     text: String,
@@ -242,8 +256,9 @@ pub struct ChoiceOption {
     people: Vec<String>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
+#[schema(as = moodle::Publication)]
 pub struct Publication {
     cmid: i64,
     own: Vec<Own>,
@@ -252,7 +267,8 @@ pub struct Publication {
 }
 
 /// An own file; everyone in the course sees it.
-#[derive(Serialize)]
+#[derive(Serialize, ToSchema)]
+#[schema(as = moodle::Own)]
 pub struct Own {
     /// The file id: `moodle:pub:{cmid}:{id}`.
     id: String,
@@ -262,7 +278,8 @@ pub struct Own {
 }
 
 /// A file everyone in the course sees.
-#[derive(Serialize)]
+#[derive(Serialize, ToSchema)]
+#[schema(as = moodle::Shared)]
 pub struct Shared {
     /// The file id: `moodle:pub:{cmid}:{id}`.
     id: String,

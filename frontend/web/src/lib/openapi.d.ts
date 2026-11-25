@@ -191,6 +191,189 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/moodle": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Upcoming deadlines over all courses. */
+        get: operations["home"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/moodle/assignments/{cmid}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["assignment"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/moodle/assignments/{cmid}/submission": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Changes the draft; files already there are kept. */
+        post: operations["change_submission"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/moodle/assignments/{cmid}/submit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Hands the draft in for grading. */
+        post: operations["submit"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/moodle/choices/{cmid}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["choice"];
+        put?: never;
+        post: operations["answer_choice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/moodle/courses/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["course"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/moodle/courses/{id}/grades": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["grades"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/moodle/page": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** An HTML file of a Moodle course; the website sanitizes the HTML again before showing it. */
+        get: operations["page"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/moodle/publications/{cmid}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["publication"];
+        put?: never;
+        /** Adds and removes own files; `text` is ignored. */
+        post: operations["change_publication"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/moodle/publications/{cmid}/zip": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Every file of the publication as one ZIP. */
+        get: operations["publication_zip"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/moodle/uploads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Takes the raw file as the body and its name in the query. Uploads not used within an hour are deleted. */
+        post: operations["upload"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/prefs/{kind}": {
         parameters: {
             query?: never;
@@ -564,12 +747,195 @@ export interface components {
             page: number;
             title: string;
         };
+        "moodle.Answer": {
+            /** @description Option ids; one unless the choice allows several. */
+            options?: number[];
+        };
+        "moodle.Assignment": {
+            attachments: components["schemas"]["moodle.FileLink"][];
+            /** Format: int64 */
+            cmid: number;
+            course: string;
+            /** Format: int64 */
+            courseId: number;
+            cutoff?: string | null;
+            description: string;
+            due?: string | null;
+            extensionDue?: string | null;
+            feedback?: components["schemas"]["moodle.Feedback"] | null;
+            fileTypes: string;
+            files: boolean;
+            /** Format: int64 */
+            id: number;
+            /** Format: int64 */
+            maxBytes?: number | null;
+            /** Format: int64 */
+            maxFiles?: number | null;
+            name: string;
+            onlineText: boolean;
+            opens?: string | null;
+            submission?: components["schemas"]["moodle.Submission"] | null;
+            submitButton: boolean;
+            team: boolean;
+            url: string;
+        };
+        /**
+         * @description Files to add are ids from the upload route; files to remove are names. Without `text`, the online text
+         *     stays as it is.
+         */
+        "moodle.Change": {
+            add?: string[];
+            remove?: string[];
+            text?: string | null;
+        };
+        "moodle.Choice": {
+            answered: boolean;
+            canAnswer: boolean;
+            /** Format: int64 */
+            cmid: number;
+            /** Format: int64 */
+            id: number;
+            intro: string;
+            multiple: boolean;
+            name: string;
+            /** @description Moodle's reason when the choice is closed or not open yet. */
+            note: string;
+            options: components["schemas"]["moodle.ChoiceOption"][];
+            /** @description Who hasn't answered, if the teacher shows it. */
+            unanswered: string[];
+        };
+        "moodle.ChoiceOption": {
+            checked: boolean;
+            /** Format: int64 */
+            count?: number | null;
+            disabled: boolean;
+            /** Format: int64 */
+            id: number;
+            /** Format: int64 */
+            max?: number | null;
+            /** @description Who picked it, if the teacher shows it. */
+            people: string[];
+            text: string;
+        };
+        "moodle.CourseDetail": {
+            /** @description Graded items that no assignment in `sections` shows already. */
+            grades: components["schemas"]["moodle.GradeRow"][];
+            /** Format: int64 */
+            id: number;
+            name: string;
+            sections: components["schemas"]["moodle.Section"][];
+            total?: string | null;
+        };
+        "moodle.Deadline": {
+            action?: string | null;
+            /** Format: int64 */
+            cmid?: number | null;
+            course: string;
+            /** Format: int64 */
+            courseId?: number | null;
+            due?: string | null;
+            name: string;
+            overdue: boolean;
+            type: string;
+            url: string;
+        };
+        "moodle.Feedback": {
+            comments: string;
+            files: components["schemas"]["moodle.FileLink"][];
+            grade: string;
+            gradedAt?: string | null;
+        };
+        "moodle.FileLink": {
+            /** @description The file id for `/api/v1/files/{id}`. */
+            id: string;
+            mime: string;
+            modified?: string | null;
+            name: string;
+            /** Format: int64 */
+            size: number;
+        };
+        "moodle.GradeRow": {
+            /** Format: int64 */
+            cmid?: number | null;
+            feedback: string;
+            grade: string;
+            gradedAt?: string | null;
+            name: string;
+            percentage: string;
+            range: string;
+            total: boolean;
+            type: string;
+            weight: string;
+        };
+        "moodle.Home": {
+            due: components["schemas"]["moodle.Deadline"][];
+        };
         "moodle.LoginInput": {
             /** @description Left empty, the stored password stays, provided the user name is unchanged. */
             password?: string;
             /** @description The website still sends the site address; anything but the configured site is refused. */
             url?: string;
             user?: string;
+        };
+        "moodle.Module": {
+            /** Format: int64 */
+            cmid: number;
+            dates: components["schemas"]["moodle.ModuleDate"][];
+            description: string;
+            done: boolean;
+            files: components["schemas"]["moodle.FileLink"][];
+            grade?: string | null;
+            /** Format: int64 */
+            instance?: number | null;
+            link?: string | null;
+            name: string;
+            /** @description Why the user can't open it yet; such modules are listed but not filled in. */
+            restricted?: string | null;
+            /** @description For assignments: none, draft, submitted or reopened. */
+            status?: string | null;
+            type: string;
+            url: string;
+        };
+        "moodle.ModuleDate": {
+            /** @description Moodle's name for the date, such as duedate or timeopen; the label is in the site's language. */
+            id: string;
+            label: string;
+            time?: string | null;
+        };
+        /** @description An own file; everyone in the course sees it. */
+        "moodle.Own": {
+            /** @description The file id: `moodle:pub:{cmid}:{id}`. */
+            id: string;
+            name: string;
+            /** @description Moodle's approval note, "" when none. */
+            state: string;
+        };
+        "moodle.Page": {
+            html: string;
+        };
+        "moodle.Publication": {
+            canUpload: boolean;
+            /** Format: int64 */
+            cmid: number;
+            files: components["schemas"]["moodle.Shared"][];
+            own: components["schemas"]["moodle.Own"][];
+        };
+        "moodle.Section": {
+            /** Format: int64 */
+            id: number;
+            modules: components["schemas"]["moodle.Module"][];
+            name: string;
+            /** Format: int64 */
+            number: number;
+            summary: string;
+        };
+        /** @description A file everyone in the course sees. */
+        "moodle.Shared": {
+            by: string;
+            /** @description The file id: `moodle:pub:{cmid}:{id}`. */
+            id: string;
+            modified: string;
+            name: string;
         };
         "moodle.Status": {
             /** @description Moodle rejected the stored login; nothing is sent with it until it changes. */
@@ -578,6 +944,23 @@ export interface components {
             /** @description The configured Moodle site. */
             url: string;
             user: string;
+        };
+        "moodle.Submission": {
+            canEdit: boolean;
+            files: components["schemas"]["moodle.FileLink"][];
+            grading: string;
+            locked: boolean;
+            modified?: string | null;
+            /** @description A draft that still has to be handed in with the submit button. */
+            needsSubmit: boolean;
+            status: string;
+            text: string;
+        };
+        "moodle.Upload": {
+            /** @description For `add` of a submission or publication change. */
+            id: string;
+            /** Format: int64 */
+            size: number;
         };
         "untis.Absence": {
             /** Format: date */
@@ -997,6 +1380,318 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Me"];
+                };
+            };
+            default: components["responses"]["ErrorBody"];
+        };
+    };
+    home: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["moodle.Home"];
+                };
+            };
+            default: components["responses"]["ErrorBody"];
+        };
+    };
+    assignment: {
+        parameters: {
+            query?: {
+                course?: number;
+            };
+            header?: never;
+            path: {
+                cmid: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["moodle.Assignment"];
+                };
+            };
+            default: components["responses"]["ErrorBody"];
+        };
+    };
+    change_submission: {
+        parameters: {
+            query?: {
+                course?: number;
+            };
+            header?: never;
+            path: {
+                cmid: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["moodle.Change"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["moodle.Assignment"];
+                };
+            };
+            default: components["responses"]["ErrorBody"];
+        };
+    };
+    submit: {
+        parameters: {
+            query?: {
+                course?: number;
+            };
+            header?: never;
+            path: {
+                cmid: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["moodle.Assignment"];
+                };
+            };
+            default: components["responses"]["ErrorBody"];
+        };
+    };
+    choice: {
+        parameters: {
+            query?: {
+                course?: number;
+            };
+            header?: never;
+            path: {
+                cmid: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["moodle.Choice"];
+                };
+            };
+            default: components["responses"]["ErrorBody"];
+        };
+    };
+    answer_choice: {
+        parameters: {
+            query?: {
+                course?: number;
+            };
+            header?: never;
+            path: {
+                cmid: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["moodle.Answer"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["moodle.Choice"];
+                };
+            };
+            default: components["responses"]["ErrorBody"];
+        };
+    };
+    course: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["moodle.CourseDetail"];
+                };
+            };
+            default: components["responses"]["ErrorBody"];
+        };
+    };
+    grades: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["moodle.GradeRow"][];
+                };
+            };
+            default: components["responses"]["ErrorBody"];
+        };
+    };
+    page: {
+        parameters: {
+            query: {
+                /** @description A `moodle:file:` id. */
+                file: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["moodle.Page"];
+                };
+            };
+            default: components["responses"]["ErrorBody"];
+        };
+    };
+    publication: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                cmid: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["moodle.Publication"];
+                };
+            };
+            default: components["responses"]["ErrorBody"];
+        };
+    };
+    change_publication: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                cmid: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["moodle.Change"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["moodle.Publication"];
+                };
+            };
+            default: components["responses"]["ErrorBody"];
+        };
+    };
+    publication_zip: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                cmid: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The ZIP */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/zip": unknown;
+                };
+            };
+            default: components["responses"]["ErrorBody"];
+        };
+    };
+    upload: {
+        parameters: {
+            query: {
+                name: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": number[];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["moodle.Upload"];
                 };
             };
             default: components["responses"]["ErrorBody"];

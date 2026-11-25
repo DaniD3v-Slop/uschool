@@ -1,110 +1,25 @@
 // Moodle tab: API shapes (docs/API.md), calls and queries.
 import { queryOptions } from '@tanstack/react-query'
 import { fresh, post, request } from './api'
+import type { Schemas } from './types'
 
-export type MoodleFile = { id: string; name: string; mime: string; size: number; modified: string | null }
-export type MoodleDue = {
-  cmid: number | null
-  name: string
-  course: string
-  courseId: number | null
-  type: string
-  due: string | null
-  overdue: boolean
-  action: string | null
-  url: string
-}
-export type MoodleHome = { due: MoodleDue[] }
-export type MoodleModule = {
-  cmid: number
-  name: string
-  type: string
-  instance: number | null
-  url: string
-  description: string
-  files: MoodleFile[]
-  link: string | null
-  done: boolean
-  restricted: string | null
-  /** assignments only: own submission (none, draft, submitted, reopened) and grade */
-  status: string | null
-  grade: string | null
-  dates: { id: string; label: string; time: string | null }[]
-}
-export type MoodleSection = { id: number; number: number; name: string; summary: string; modules: MoodleModule[] }
-export type MoodleGrade = {
-  name: string
-  type: string
-  total: boolean
-  cmid: number | null
-  grade: string
-  range: string
-  percentage: string
-  weight: string
-  feedback: string
-  gradedAt: string | null
-}
-/** total: the course total when graded; grades: graded items that are not an assignment row */
-export type MoodleCourseContent = { id: number; name: string; total: string | null; grades: MoodleGrade[]; sections: MoodleSection[] }
-export type MoodleSubmission = {
-  status: 'none' | 'draft' | 'submitted' | 'reopened' | string
-  grading: string
-  modified: string | null
-  canEdit: boolean
-  needsSubmit: boolean
-  locked: boolean
-  files: MoodleFile[]
-  text: string
-}
-export type MoodleAssignment = {
-  id: number
-  cmid: number
-  courseId: number
-  course: string
-  name: string
-  url: string
-  opens: string | null
-  due: string | null
-  cutoff: string | null
-  extensionDue: string | null
-  description: string
-  attachments: MoodleFile[]
-  files: boolean
-  maxFiles: number | null
-  maxBytes: number | null
-  fileTypes: string
-  onlineText: boolean
-  submitButton: boolean
-  team: boolean
-  submission: MoodleSubmission | null
-  feedback: { grade: string; gradedAt: string | null; comments: string; files: MoodleFile[] } | null
-}
-export type MoodleChoice = {
-  id: number
-  cmid: number
-  name: string
-  intro: string
-  multiple: boolean
-  answered: boolean
-  canAnswer: boolean
-  /** why it takes no answer (closed, not open yet), in Moodle's words */
-  note: string
-  options: { id: number; text: string; checked: boolean; disabled: boolean; count: number | null; max: number | null; people: string[] }[]
-  unanswered: string[]
-}
-export type MoodlePublication = {
-  cmid: number
-  own: { id: string; name: string; state: string }[]
-  files: { id: string; name: string; modified: string; by: string }[]
-  canUpload: boolean
-}
+export type MoodleFile = Schemas['moodle.FileLink']
+export type MoodleDue = Schemas['moodle.Deadline']
+export type MoodleHome = Schemas['moodle.Home']
+export type MoodleModule = Schemas['moodle.Module']
+export type MoodleSection = Schemas['moodle.Section']
+export type MoodleGrade = Schemas['moodle.GradeRow']
+export type MoodleCourseContent = Schemas['moodle.CourseDetail']
+export type MoodleSubmission = Schemas['moodle.Submission']
+export type MoodleAssignment = Schemas['moodle.Assignment']
+export type MoodleChoice = Schemas['moodle.Choice']
+export type MoodlePublication = Schemas['moodle.Publication']
 
 const enc = encodeURIComponent
 const base = '/api/v1/moodle'
 
 export const moodleApi = {
   home: (reload = false) => request<MoodleHome>(base, reload ? fresh : undefined),
-  /** Empties the server's short cache: the next reads ask Moodle again. */
   course: (id: number) => request<MoodleCourseContent>(`${base}/courses/${id}`),
   grades: (id: number) => request<MoodleGrade[]>(`${base}/courses/${id}/grades`),
   assignment: (cmid: number, course: number) => request<MoodleAssignment>(`${base}/assignments/${cmid}?course=${course}`),
@@ -112,9 +27,9 @@ export const moodleApi = {
   changePublication: (cmid: number, change: { add?: string[]; remove?: string[] }) => post<MoodlePublication>(`${base}/publications/${cmid}`, change),
   choice: (cmid: number, course: number) => request<MoodleChoice>(`${base}/choices/${cmid}?course=${course}`),
   answerChoice: (cmid: number, course: number, options: number[]) => post<MoodleChoice>(`${base}/choices/${cmid}?course=${course}`, { options }),
-  page: (file: string) => request<{ html: string }>(`${base}/page?file=${enc(file)}`),
+  page: (file: string) => request<Schemas['moodle.Page']>(`${base}/page?file=${enc(file)}`),
   upload: (file: File) =>
-    request<{ id: string; size: number }>(`${base}/uploads?name=${enc(file.name)}`, {
+    request<Schemas['moodle.Upload']>(`${base}/uploads?name=${enc(file.name)}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/octet-stream' },
       body: file,
