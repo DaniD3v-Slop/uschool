@@ -2,6 +2,8 @@
 
 mod common;
 
+use std::time::Duration;
+
 use axum::{body::Body, http::Request};
 use common::{
     body, body_json, json,
@@ -296,6 +298,50 @@ async fn messages_page_send_and_read() {
     let put =
         bodies(&mock.received_requests().await.unwrap(), &format!("/chat/v1/users/ME/conversations/{conv}/properties"));
     assert!(put[0]["consumptionhorizon"].as_str().unwrap().starts_with("2;"));
+}
+
+/// A logout while a token exchange or a device login is under way stays a logout.
+#[tokio::test]
+async fn a_logout_is_not_undone_by_a_late_answer() {
+    let mock = MockServer::start().await;
+    let late = |body: Value| ResponseTemplate::new(200).set_body_json(body).set_delay(Duration::from_millis(400));
+    Mock::given(method("POST"))
+        .and(path("/login/token"))
+        .and(body_string_contains("grant_type=refresh_token"))
+        .respond_with(late(json!({"access_token": "at", "refresh_token": "rt2", "expires_in": 3600})))
+        .mount(&mock)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/login/devicecode"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "device_code": "dc", "user_code": "ABCD", "verification_uri": "https://microsoft.com/devicelogin",
+            "expires_in": 900, "interval": 0,
+        })))
+        .mount(&mock)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/login/token"))
+        .and(body_string_contains("device_code=dc"))
+        .respond_with(late(json!({"refresh_token": "rt3", "access_token": "x"})))
+        .mount(&mock)
+        .await;
+    let s = connected(&mock, Some("rt")).await;
+    let logout = async {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        s.send(json("POST", "/api/v1/microsoft/logout", json!({}))).await
+    };
+
+    let (_, out) = tokio::join!(s.get("/api/v1/microsoft/status"), logout);
+    assert_eq!(out.status(), 204);
+    assert_eq!(stored(&s), None);
+    assert_eq!(body_json(s.get("/api/v1/microsoft/status").await).await["connected"], false);
+
+    s.send(json("POST", "/api/v1/microsoft/device", json!({}))).await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    s.send(json("POST", "/api/v1/microsoft/logout", json!({}))).await;
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    assert_eq!(stored(&s), None);
+    assert_eq!(body_json(s.get("/api/v1/microsoft/device").await).await["state"], "none");
 }
 
 #[tokio::test]

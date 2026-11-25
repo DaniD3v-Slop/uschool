@@ -93,8 +93,15 @@ impl Microsoft {
         *self.teams.lock().expect("lock") = None;
     }
 
+    /// Under the device lock: a device login that finishes now is either saved before this or sees it was cancelled.
     pub fn logout(&self) -> Result<()> {
-        *self.refresh.lock().expect("lock") = None;
+        let mut device = self.device.lock().expect("lock");
+        *device = None;
+        self.drop_login(&mut self.refresh.lock().expect("lock"))
+    }
+
+    fn drop_login(&self, refresh: &mut Option<String>) -> Result<()> {
+        *refresh = None;
         self.forget();
         self.db.delete_login(self.user, SERVICE)
     }
@@ -144,12 +151,18 @@ impl Microsoft {
             };
 
             if let Some(refresh) = body["refresh_token"].as_str() {
+                let mut device = self.device.lock().expect("lock");
+                // A logout or a newer device login while this request ran drops its answer.
+                let Some(d) = device.as_mut().filter(|d| d.id == id) else { return };
                 self.forget();
-                if let Err(e) = self.save(refresh) {
-                    tracing::error!("saving the Microsoft token failed: {e}");
-                    return set("failed");
-                }
-                return set("done");
+                d.state = match self.save(refresh) {
+                    Ok(()) => "done",
+                    Err(e) => {
+                        tracing::error!("saving the Microsoft token failed: {e}");
+                        "failed"
+                    }
+                };
+                return;
             }
             match body["error"].as_str() {
                 Some("slow_down") => interval += 5,
@@ -186,10 +199,15 @@ impl Microsoft {
         let body: Value =
             self.http.post(join(&self.up.ms_login, &["token"], None)).form(&form).send().await?.json().await?;
 
+        // A logout or a new sign-in while the exchange ran wins over its answer.
+        let mut current = self.refresh.lock().expect("lock");
+        if current.as_deref() != Some(refresh.as_str()) {
+            return Err(Error::ms_not_connected());
+        }
         let Some(access) = body["access_token"].as_str() else {
             tracing::warn!("token refresh failed: {} {}", body["error"], body["error_codes"]);
             if matches!(body["error"].as_str(), Some("invalid_grant" | "interaction_required")) {
-                self.logout()?;
+                self.drop_login(&mut current)?;
                 return Err(Error::ms_not_connected());
             }
             let detail = body["error_description"].as_str().unwrap_or("token refresh failed");
@@ -197,8 +215,10 @@ impl Microsoft {
         };
 
         if let Some(rotated) = body["refresh_token"].as_str().filter(|r| *r != refresh) {
-            self.save(rotated)?;
+            self.db.set_login(self.user, SERVICE, &Stored { refresh_token: rotated.to_owned() })?;
+            *current = Some(rotated.to_owned());
         }
+        // Still under the lock: a logout after this clears the token again.
         let expires = Instant::now() + Duration::from_secs(seconds(&body["expires_in"]));
         self.access.lock().expect("lock").insert(scope, (access.to_owned(), expires));
         Ok(access.to_owned())
