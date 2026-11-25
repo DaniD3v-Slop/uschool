@@ -1,12 +1,13 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Link, useParams, useSearch } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
-import { ArrowLeft, ClipboardList, ExternalLink, FileText, Loader2, SendHorizontal, Video } from 'lucide-react'
+import { ArrowLeft, Check, ClipboardList, ExternalLink, FileText, Loader2, Pencil, SendHorizontal, Trash2, Video, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Avatar } from '@/components/Avatar'
 import { Lightbox } from '@/components/Lightbox'
 import { ErrorView } from '@/components/ErrorView'
 import { Button } from '@/components/ui/button'
+import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from '@/components/ui/context-menu'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Textarea } from '@/components/ui/textarea'
 import { api, errorText } from '@/lib/api'
@@ -134,6 +135,39 @@ function Conversation({
     return true
   }
 
+  // older pages live here, the newest in the query: a change shows in both before the refetch
+  const change = (messageId: string, f: (m: Message) => Message) => {
+    setOlder((o) => o.map((m) => (m.id === messageId ? f(m) : m)))
+    queryClient.setQueryData(q.messages(id).queryKey, (d) => d && { ...d, messages: d.messages.map((m) => (m.id === messageId ? f(m) : m)) })
+  }
+  const [editing, setEditing] = useState<Message | null>(null)
+
+  const edit = async (text: string) => {
+    const m = editing!
+    try {
+      await api.editMessage(id, m.id, text)
+      change(m.id, (x) => ({ ...x, html: text, format: 'text', edited: true }))
+      setEditing(null)
+      void latest.refetch()
+    } catch (e) {
+      toast.error(errorText(e))
+      return false
+    }
+    return true
+  }
+
+  const remove = async (m: Message) => {
+    try {
+      await api.deleteMessage(id, m.id)
+      change(m.id, (x) => ({ ...x, deleted: true }))
+      if (editing?.id === m.id) setEditing(null)
+      void latest.refetch()
+      void queryClient.invalidateQueries({ queryKey: ['chats'] })
+    } catch (e) {
+      toast.error(errorText(e))
+    }
+  }
+
   const [zoom, setZoom] = useState<string | null>(null)
 
   return (
@@ -217,14 +251,21 @@ function Conversation({
             ))}
           {latest.isError && <ErrorView error={latest.error} retry={() => void latest.refetch()} />}
           {messages.map((m, i) => (
-            <Bubble key={m.id} m={m} grouped={i > 0 && messages[i - 1].fromId === m.fromId && sameBlock(messages[i - 1], m)} showName={kind !== 'chat' || title.includes(',')} />
+            <Bubble
+              key={m.id}
+              m={m}
+              grouped={i > 0 && messages[i - 1].fromId === m.fromId && sameBlock(messages[i - 1], m)}
+              showName={kind !== 'chat' || title.includes(',')}
+              onEdit={() => setEditing(m)}
+              onDelete={() => void remove(m)}
+            />
           ))}
           {pending.map((m) => (
             <Bubble key={m.id} m={m} grouped={false} showName={false} pending />
           ))}
         </div>
       </div>
-      <Composer onSend={send} key={id} />
+      <Composer onSend={editing ? edit : send} editing={editing} onCancel={() => setEditing(null)} key={id} />
         </>
       )}
       </div>
@@ -240,17 +281,24 @@ function Conversation({
 
 const sameBlock = (a: Message, b: Message) => new Date(b.time).getTime() - new Date(a.time).getTime() < 5 * 60_000
 
-function Bubble({ m, grouped, showName, pending }: { m: Message; grouped: boolean; showName: boolean; pending?: boolean }) {
+function Bubble({
+  m,
+  grouped,
+  showName,
+  pending,
+  onEdit,
+  onDelete,
+}: {
+  m: Message
+  grouped: boolean
+  showName: boolean
+  pending?: boolean
+  onEdit?: () => void
+  onDelete?: () => void
+}) {
   const html = useMemo(() => (m.format === 'html' ? safeHtml(m.html) : ''), [m.html, m.format])
-  return (
-    <div className={cn('flex flex-col', m.mine ? 'items-end' : 'items-start', grouped ? 'mt-0.5' : 'mt-3')}>
-      {!grouped && (
-        <div className="mb-1 flex gap-2 px-1 text-xs text-muted-foreground" title={longTime(m.time)}>
-          {!m.mine && showName && <span className="font-medium text-foreground/80">{m.from}</span>}
-          <span>{shortTime(m.time)}</span>
-          {m.edited && <span>edited</span>}
-        </div>
-      )}
+  const [sure, setSure] = useState(false)
+  const bubble = (
       <div
         className={cn(
           'max-w-[85%] rounded-2xl px-3.5 py-2 text-[15px] leading-relaxed break-words md:max-w-[70%]',
@@ -269,6 +317,41 @@ function Bubble({ m, grouped, showName, pending }: { m: Message; grouped: boolea
         ))}
         {m.files.length > 0 && <Files files={m.files} />}
       </div>
+  )
+  // own messages: text only is editable (the text replaces the whole message), every one deletable
+  return (
+    <div className={cn('flex flex-col', m.mine ? 'items-end' : 'items-start', grouped ? 'mt-0.5' : 'mt-3')}>
+      {!grouped && (
+        <div className="mb-1 flex gap-2 px-1 text-xs text-muted-foreground" title={longTime(m.time)}>
+          {!m.mine && showName && <span className="font-medium text-foreground/80">{m.from}</span>}
+          <span>{shortTime(m.time)}</span>
+          {m.edited && <span>edited</span>}
+        </div>
+      )}
+      {m.mine && !pending && onDelete ? (
+        <ContextMenu onOpenChange={() => setSure(false)}>
+          <ContextMenuTrigger asChild>{bubble}</ContextMenuTrigger>
+          <ContextMenuContent>
+            {onEdit && !m.cards.length && !m.files.length && (
+              <ContextMenuItem onSelect={onEdit}>
+                <Pencil /> Edit
+              </ContextMenuItem>
+            )}
+            <ContextMenuItem
+              className="text-destructive focus:text-destructive"
+              onSelect={(e) => {
+                if (sure) return onDelete()
+                e.preventDefault()
+                setSure(true)
+              }}
+            >
+              <Trash2 className="text-destructive" /> {sure ? 'Delete for everyone?' : 'Delete'}
+            </ContextMenuItem>
+          </ContextMenuContent>
+        </ContextMenu>
+      ) : (
+        bubble
+      )}
     </div>
   )
 }
@@ -352,12 +435,44 @@ function Files({ files }: { files: MessageFile[] }) {
   )
 }
 
-function Composer({ onSend }: { onSend: (text: string) => Promise<boolean> }) {
+/** A message's text as typed: one line per paragraph or line break. */
+function textOf(m: Message) {
+  if (m.format !== 'html') return m.html
+  const doc = new DOMParser().parseFromString(m.html.replace(/<br\s*\/?>/gi, '\n'), 'text/html')
+  const blocks = [...doc.body.querySelectorAll('p, div')].filter((b) => !b.querySelector('p, div'))
+  const lines = blocks.length ? blocks.map((b) => b.textContent ?? '') : [doc.body.textContent ?? '']
+  return lines.map((l) => l.replace(/\u00a0/g, ' ').trimEnd()).join('\n').trim()
+}
+
+/** Writes a new message, or the new text of `editing` (Escape cancels). */
+function Composer({
+  onSend,
+  editing,
+  onCancel,
+}: {
+  onSend: (text: string) => Promise<boolean>
+  editing: Message | null
+  onCancel: () => void
+}) {
   const [text, setText] = useState('')
+  const draft = useRef('')
   const ref = useRef<HTMLTextAreaElement>(null)
   useEffect(() => {
     if (matchMedia('(pointer: fine)').matches) ref.current?.focus()
   }, [])
+
+  // editing borrows the field: the unsent draft comes back afterwards
+  const typed = useRef(text)
+  typed.current = text
+  const wasEditing = useRef(false)
+  useLayoutEffect(() => {
+    if (editing) {
+      if (!wasEditing.current) draft.current = typed.current
+      setText(textOf(editing))
+      ref.current?.focus()
+    } else if (wasEditing.current) setText(draft.current)
+    wasEditing.current = !!editing
+  }, [editing])
 
   const submit = async () => {
     const t = text.trim()
@@ -367,8 +482,18 @@ function Composer({ onSend }: { onSend: (text: string) => Promise<boolean> }) {
   }
 
   return (
+    <>
+    {editing && (
+      <div className="flex shrink-0 items-center gap-2 border-t px-3 pt-2 text-sm text-muted-foreground">
+        <Pencil className="size-4 text-primary" />
+        <span className="flex-1">Editing message</span>
+        <button type="button" onClick={onCancel} className="rounded-md p-1 hover:bg-white/10 hover:text-foreground" aria-label="Cancel editing">
+          <X className="size-4" />
+        </button>
+      </div>
+    )}
     <form
-      className="flex shrink-0 items-end gap-2 border-t p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] md:p-3"
+      className={cn('flex shrink-0 items-end gap-2 p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] md:p-3', !editing && 'border-t')}
       onSubmit={(e) => {
         e.preventDefault()
         void submit()
@@ -382,15 +507,16 @@ function Composer({ onSend }: { onSend: (text: string) => Promise<boolean> }) {
           if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
             e.preventDefault()
             void submit()
-          }
+          } else if (e.key === 'Escape' && editing) onCancel()
         }}
         rows={1}
         placeholder="Message"
         className="max-h-40 min-h-10 resize-none"
       />
-      <Button type="submit" size="icon" className="size-10 shrink-0" disabled={!text.trim()} aria-label="Send">
-        <SendHorizontal />
+      <Button type="submit" size="icon" className="size-10 shrink-0" disabled={!text.trim()} aria-label={editing ? 'Save' : 'Send'}>
+        {editing ? <Check /> : <SendHorizontal />}
       </Button>
     </form>
+    </>
   )
 }

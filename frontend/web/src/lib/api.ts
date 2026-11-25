@@ -78,6 +78,10 @@ export const api = {
   messages: (id: string, cursor?: string) =>
     request<MessagePage>(`/api/v1/microsoft/chats/${enc(id)}/messages${cursor ? `?cursor=${enc(cursor)}` : ''}`),
   send: (id: string, text: string) => post<{ id: string; clientId: string }>(`/api/v1/microsoft/chats/${enc(id)}/messages`, { text }),
+  editMessage: (id: string, messageId: string, text: string) =>
+    put(`/api/v1/microsoft/chats/${enc(id)}/messages/${enc(messageId)}`, { text }),
+  deleteMessage: (id: string, messageId: string) =>
+    request<void>(`/api/v1/microsoft/chats/${enc(id)}/messages/${enc(messageId)}`, { method: 'DELETE' }),
   markRead: (id: string, messageId: string) => post(`/api/v1/microsoft/chats/${enc(id)}/read`, { messageId }),
   /** The one-to-one chat with one person (the existing one if there is), else a new group chat. */
   openChat: (members: string[]) => post<{ id: string }>('/api/v1/microsoft/chats', { members }),
