@@ -498,7 +498,9 @@ async fn inline_images(viewer: &Viewer, svg: &str, svg_path: &str) -> Result<Str
         out.push_str(&svg[last..all.start()]);
         out.push_str(&c[1]);
         if let Some(f) = image {
-            let mime = if f.mime.starts_with("image/") { f.mime.as_str() } else { "image/png" };
+            // the type comes from the book's server and goes into an attribute: only known types
+            let mime = crate::file::essence(&f.mime);
+            let mime = if crate::file::RASTER.contains(&mime.as_str()) { &mime } else { "image/png" };
             out.push_str(&format!("data:{mime};base64,"));
             base64::engine::general_purpose::STANDARD.encode_string(&f.bytes, &mut out);
         }

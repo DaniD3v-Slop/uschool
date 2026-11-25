@@ -68,7 +68,8 @@ async fn fake() -> Fake {
         ("assets/content.xml", CONTENT.into(), "text/xml"),
         ("1.svg", svg(true).into(), "image/svg+xml"),
         ("2.svg", svg(false).into(), "image/svg+xml"),
-        ("img/a.png", b"PNG".to_vec(), "image/png"),
+        // a type that would close the attribute it is written into
+        ("img/a.png", b"PNG".to_vec(), r#"image/png" onload="x"#),
         (
             "bookmarks/bookmarks.js",
             br#"var bookmarks = [{"title": "Kapitel", "page": 2}];"#.to_vec(),
