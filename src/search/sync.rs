@@ -1,12 +1,13 @@
 //! Keeps a user's index in step with their classes and courses (AI-written). Teams libraries come as Graph delta
 //! pages, so a sync after the first fetches only what changed; Moodle lists each course whole. Only new versions of
-//! text files are downloaded, one at a time.
+//! files with text are downloaded, one at a time.
 
 use std::{collections::HashSet, time::Duration};
 
 use rusqlite::{Connection, OptionalExtension};
 use sha2::{Digest, Sha256};
 
+use super::extract::{self, Format};
 use crate::{
     App,
     db::{Db, UserId, now},
@@ -259,8 +260,14 @@ fn forget(db: &Db, user: UserId, prefix: &str) -> Result<()> {
     drop_others(db, user, prefix, &[])
 }
 
-/// Reads the text of new text file versions. Another user's copy of the same file version is reused; the same
-/// content under another name is stored once.
+/// How a file's text is read.
+enum How {
+    Text(Text),
+    Extract(&'static Format),
+}
+
+/// Reads the text of new file versions: text files here, PDF and Office files through the extractor. Another user's
+/// copy of the same file version is reused; the same content under another name is stored once.
 async fn index(app: &App, user: UserId) -> Result<()> {
     let sql = "SELECT ref, version, title, mime FROM items WHERE user_id = ?1 AND doc_id IS NULL AND kind = 'file'
                AND (size IS NULL OR size <= ?2)";
@@ -269,22 +276,46 @@ async fn index(app: &App, user: UserId) -> Result<()> {
         c.prepare(sql)?.query_map((user, limit as i64), |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?.collect()
     })?;
     for (id, version, title, mime) in todo {
-        let Some(kind) = file::text(&mime, &title) else { continue };
+        let how = match (file::text(&mime, &title), &app.search.extractor) {
+            (Some(kind), _) => How::Text(kind),
+            (None, Some(_)) => match extract::format(&mime, &title) {
+                Some(f) => How::Extract(f),
+                None => continue,
+            },
+            (None, None) => continue,
+        };
         let link = "UPDATE items SET doc_id = (SELECT doc_id FROM items WHERE ref = ?2 AND version = ?3 AND doc_id IS NOT NULL LIMIT 1)
                     WHERE user_id = ?1 AND ref = ?2 AND version = ?3
                     AND EXISTS (SELECT 1 FROM items WHERE ref = ?2 AND version = ?3 AND doc_id IS NOT NULL)";
         if app.db.write(|c| c.execute(link, (user, &id, &version)))? > 0 {
             continue;
         }
-        match read(app, user, &id, limit).await {
-            Ok(data) => {
-                let doc = tokio::task::spawn_blocking(move || Doc::new(data, kind)).await.expect("chunking panicked");
-                app.db.write(|c| store(c, user, &id, &version, &doc))?;
-            }
+        let data = match read(app, user, &id, limit).await {
+            Ok(data) => data,
             // Graph asks to slow down: the rest waits for the next sync.
             Err(e @ Error::Upstream { status: 429, .. }) => return Err(e),
-            Err(e) => tracing::debug!("search index of user {}: {e}", user.0),
-        }
+            Err(e) => {
+                tracing::debug!("search index of user {}: {e}", user.0);
+                continue;
+            }
+        };
+        let doc = match how {
+            How::Text(kind) => {
+                tokio::task::spawn_blocking(move || Doc::new(data, kind)).await.expect("chunking panicked")
+            }
+            How::Extract(f) => {
+                let hash = Sha256::digest(&data).to_vec();
+                let sql = "SELECT 1 FROM docs WHERE hash = ?1";
+                let known = app.db.read(|c| c.query_row(sql, [&hash], |_| Ok(())).optional())?;
+                // An unreadable file is stored without text, so it isn't sent again until it changes.
+                let parts = match known {
+                    Some(()) => None,
+                    None => app.search.extractor.as_ref().expect("checked above").read(data, f).await?,
+                };
+                Doc::parts(hash, parts.unwrap_or_default(), f)
+            }
+        };
+        app.db.write(|c| store(c, user, &id, &version, &doc))?;
     }
     Ok(())
 }
@@ -305,7 +336,15 @@ async fn read(app: &App, user: UserId, id: &str, limit: usize) -> Result<Vec<u8>
 /// A file's content as the index stores it.
 struct Doc {
     hash: Vec<u8>,
-    chunks: Vec<(usize, String)>,
+    chunks: Vec<Chunk>,
+}
+
+struct Chunk {
+    /// Where it starts, as the reader sees it: `line 12`, `p. 3`, or empty.
+    at: String,
+    /// The PDF page.
+    page: Option<u32>,
+    text: String,
 }
 
 impl Doc {
@@ -313,7 +352,23 @@ impl Doc {
     fn new(data: Vec<u8>, kind: Text) -> Self {
         let hash = Sha256::digest(&data).to_vec();
         let text = String::from_utf8(data).ok().map(|t| if kind == Text::Html { plain(&t) } else { t });
-        Self { hash, chunks: chunks(text.as_deref().unwrap_or_default()) }
+        let chunks = chunks(text.as_deref().unwrap_or_default());
+        let chunks = chunks.into_iter().map(|(line, text)| Chunk { at: format!("line {line}"), page: None, text });
+        Self { hash, chunks: chunks.collect() }
+    }
+
+    /// The extractor's parts, each cut into chunks named after the part.
+    fn parts(hash: Vec<u8>, parts: Vec<extract::Part>, f: &Format) -> Self {
+        let mut out = vec![];
+        for p in parts {
+            let at = match (f.part, p.page) {
+                (Some(name), Some(n)) => format!("{name} {n}"),
+                _ => String::new(),
+            };
+            let page = p.page.filter(|_| f.mime == "application/pdf");
+            out.extend(chunks(&p.text).into_iter().map(|(_, text)| Chunk { at: at.clone(), page, text }));
+        }
+        Self { hash, chunks: out }
     }
 }
 
@@ -327,9 +382,10 @@ fn store(c: &Connection, user: UserId, id: &str, version: &str, new: &Doc) -> ru
         None => {
             tx.execute("INSERT INTO docs (hash) VALUES (?1)", [&new.hash])?;
             let doc = tx.last_insert_rowid();
-            let mut insert = tx.prepare_cached("INSERT INTO chunks (doc_id, n, at, text) VALUES (?1, ?2, ?3, ?4)")?;
-            for (n, (line, text)) in new.chunks.iter().enumerate() {
-                insert.execute((doc, n as i64, format!("line {line}"), text))?;
+            let sql = "INSERT INTO chunks (doc_id, n, at, page, text) VALUES (?1, ?2, ?3, ?4, ?5)";
+            let mut insert = tx.prepare_cached(sql)?;
+            for (n, c) in new.chunks.iter().enumerate() {
+                insert.execute((doc, n as i64, &c.at, c.page, &c.text))?;
             }
             doc
         }

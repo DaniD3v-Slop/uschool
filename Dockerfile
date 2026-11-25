@@ -13,11 +13,11 @@ COPY crates crates
 COPY migrations migrations
 COPY src src
 RUN --mount=type=cache,target=/usr/local/cargo/registry --mount=type=cache,target=/src/target \
-    cargo build --release --locked && cp target/release/school /school && mkdir /data
+    cargo build --release --locked -p school -p school-extract && cp target/release/school target/release/school-extract / && mkdir /data
 
 # Only glibc and libgcc at run time: rustls and the bundled SQLite need nothing else (AI-written).
 FROM gcr.io/distroless/cc-debian13
-COPY --from=server /school /school
+COPY --from=server /school /school-extract /
 COPY --from=web /web/dist /app/web
 # The Python image's uid, so an existing data volume stays writable.
 COPY --from=server --chown=1000:1000 /data /data

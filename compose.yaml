@@ -15,6 +15,8 @@ services:
       MOODLE_URL: ${MOODLE_URL:-https://moodle.spengergasse.at/}
       BOOK_QUOTA_GB: ${BOOK_QUOTA_GB:-10}
       RAG_FILE_LIMIT: ${RAG_FILE_LIMIT:-50}
+      EXTRACT_URL: http://extract:8001
+    networks: [default, extract]
     ports:
       - ${SCHOOL_BIND:-127.0.0.1}:8788:8000
     volumes:
@@ -29,6 +31,26 @@ services:
     pids_limit: 256
     logging:
       driver: local
+
+  # Reads PDF and Office files for the search, without internet or disk.
+  extract:
+    build: .
+    entrypoint: [/school-extract]
+    restart: unless-stopped
+    environment:
+      RAG_FILE_LIMIT: ${RAG_FILE_LIMIT:-50}
+    networks: [extract]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 256m
+    pids_limit: 64
+    logging:
+      driver: local
+
+networks:
+  extract:
+    internal: true
 
 volumes:
   data:

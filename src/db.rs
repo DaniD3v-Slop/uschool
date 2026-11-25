@@ -35,6 +35,7 @@ static MIGRATIONS: LazyLock<Migrations> = LazyLock::new(|| {
         M::up(include_str!("../migrations/0012_moodle_web_refused.sql")),
         M::up(include_str!("../migrations/0013_search.sql")),
         M::up(include_str!("../migrations/0014_task_prefs.sql")),
+        M::up(include_str!("../migrations/0015_chunk_page.sql")),
     ])
 });
 

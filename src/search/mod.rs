@@ -1,6 +1,8 @@
 //! One search over the user's course files and books (AI-written). A sync keeps an index of the files of their
-//! Teams classes and Moodle courses with the text of text files; books are searched in their own pages.
+//! Teams classes and Moodle courses with the text of text files, and of PDF and Office files through the extractor;
+//! books are searched in their own pages.
 
+mod extract;
 mod routes;
 mod sync;
 
@@ -13,6 +15,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::Semaphore;
 use utoipa::ToSchema;
 
+pub use extract::Extractor;
 pub use routes::routes;
 pub use sync::{nightly, start};
 
@@ -35,6 +38,7 @@ pub struct Search {
     syncs: Semaphore,
     queries: Semaphore,
     running: Mutex<HashSet<UserId>>,
+    extractor: Option<Extractor>,
 }
 
 #[derive(Serialize, Deserialize, ToSchema, Clone, Copy, PartialEq, Eq, Debug)]
@@ -66,9 +70,9 @@ pub struct Hit {
     pub course: Option<String>,
     /// The course's name as the user named it.
     pub place: String,
-    /// Where in the file or book: `line 12`, or the page label.
+    /// Where in the file or book: `line 12`, `p. 3`, `slide 2`, `sheet 1`, the book's page label, or empty.
     pub at: String,
-    /// The book page, from 1.
+    /// The book page or PDF page, from 1.
     pub page: Option<i64>,
     /// Text around the match, marked with U+0002 and U+0003; empty when only the title matched.
     pub snippet: String,
@@ -85,12 +89,12 @@ pub struct Found {
     pub syncing: bool,
 }
 
-/// A file row: ref, title, course, place, modified, at, snippet.
-type Row = (String, String, String, String, Option<String>, String, String);
+/// A file row: ref, title, course, place, modified, at, page, snippet.
+type Row = (String, String, String, String, Option<String>, String, Option<i64>, String);
 
 impl Search {
-    pub fn new(db: Arc<Db>) -> Self {
-        Self { db, syncs: Semaphore::new(2), queries: Semaphore::new(2), running: Mutex::default() }
+    pub fn new(db: Arc<Db>, extractor: Option<Extractor>) -> Self {
+        Self { db, syncs: Semaphore::new(2), queries: Semaphore::new(2), running: Mutex::default(), extractor }
     }
 
     pub fn syncing(&self, user: UserId) -> bool {
@@ -117,7 +121,7 @@ impl Search {
         let file_lists = [(text, true), (titles, false)];
         for (rows, with_text) in file_lists {
             let rows = rows.into_iter().filter(|r| shown(&r.2));
-            for (r, (id, title, course, place, modified, at, snippet)) in rows.enumerate() {
+            for (r, (id, title, course, place, modified, at, page, snippet)) in rows.enumerate() {
                 let e = fused.entry(id.clone()).or_insert_with(|| {
                     let place = prefs.name(PrefKind::Course, &course, &place);
                     let hit = Hit {
@@ -136,6 +140,7 @@ impl Search {
                 e.0 += rank(r);
                 if with_text {
                     e.1.at = at;
+                    e.1.page = page;
                     e.1.snippet = snippet;
                 }
             }
@@ -171,13 +176,13 @@ impl Search {
         depth: usize,
     ) -> Result<(Vec<Row>, Vec<Row>)> {
         let text_sql = format!(
-            "SELECT i.ref, i.title, i.parent, i.place, i.modified, c.at,
+            "SELECT i.ref, i.title, i.parent, i.place, i.modified, c.at, c.page,
                  snippet(chunks_fts, 0, '{MARK_ON}', '{MARK_OFF}', '…', 14)
              FROM chunks_fts JOIN chunks c ON c.rowid = chunks_fts.rowid JOIN items i ON i.doc_id = c.doc_id
              WHERE chunks_fts MATCH ?1 AND i.user_id = ?2 AND (?3 IS NULL OR i.parent = ?3)
              ORDER BY bm25(chunks_fts) LIMIT ?4"
         );
-        let title_sql = "SELECT i.ref, i.title, i.parent, i.place, i.modified, '', ''
+        let title_sql = "SELECT i.ref, i.title, i.parent, i.place, i.modified, '', NULL, ''
              FROM items_fts JOIN items i ON i.rowid = items_fts.rowid
              WHERE items_fts MATCH ?1 AND i.user_id = ?2 AND (?3 IS NULL OR i.parent = ?3)
              ORDER BY bm25(items_fts) LIMIT ?4";
@@ -190,7 +195,7 @@ impl Search {
                 let run = |sql: &str, limit: usize| -> rusqlite::Result<Vec<Row>> {
                     c.prepare_cached(sql)?
                         .query_map((&query, user, &course, limit as i64), |r| {
-                            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?))
+                            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?))
                         })?
                         .collect()
                 };
@@ -200,7 +205,7 @@ impl Search {
                 text.retain(|r| seen.insert(r.0.clone()));
                 text.truncate(depth);
                 for r in &mut text {
-                    r.6 = r.6.split_whitespace().collect::<Vec<_>>().join(" ");
+                    r.7 = r.7.split_whitespace().collect::<Vec<_>>().join(" ");
                 }
                 Ok((text, run(title_sql, depth)?))
             })

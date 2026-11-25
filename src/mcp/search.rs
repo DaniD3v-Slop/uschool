@@ -88,7 +88,8 @@ impl Mcp {
                     Kind::Book => format!("- {} p. {} ref=book:{} page={}", h.title, h.at, h.id, h.page.unwrap_or(1)),
                 };
                 if !h.snippet.is_empty() {
-                    let at = if h.kind == Kind::File { format!("{}: ", h.at) } else { String::new() };
+                    let at =
+                        if h.kind == Kind::File && !h.at.is_empty() { format!("{}: ", h.at) } else { String::new() };
                     line += &format!("\n  {at}{}", h.snippet.replace([MARK_ON, MARK_OFF], "**"));
                 }
                 line

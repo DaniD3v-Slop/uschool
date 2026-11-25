@@ -13,13 +13,25 @@ use serde_json::{Value, json};
 use url::Url;
 use wiremock::{
     Mock, MockServer, ResponseTemplate,
-    matchers::{body_string_contains, method, path, query_param},
+    matchers::{body_string, body_string_contains, header, method, path, query_param},
 };
 
 const DRIVE: &str = "/graph/drives/b!d";
 
 /// Graph and Moodle on one mock server, the user connected to Teams with one class.
 async fn both() -> (MockServer, common::Server) {
+    let (mock, s) = with_extractor(None).await;
+    // Not text: listed by name, never downloaded.
+    Mock::given(path(format!("{DRIVE}/items/f2/content")))
+        .respond_with(ResponseTemplate::new(200))
+        .expect(0)
+        .mount(&mock)
+        .await;
+    (mock, s)
+}
+
+/// The same with the extractor at `extract`, a path on the mock server or another address.
+async fn with_extractor(extract: Option<&str>) -> (MockServer, common::Server) {
     let mock = MockServer::start().await;
     let base = mock.uri();
     let s = server_with(&["--public-url", "https://school.example"], |c| {
@@ -28,6 +40,7 @@ async fn both() -> (MockServer, common::Server) {
         c.upstreams.teams_authz = url("/authz");
         c.upstreams.graph = url("/graph/");
         c.moodle_url = url("/");
+        c.extract_url = extract.map(|e| if e.starts_with('/') { url(e) } else { Url::parse(e).unwrap() });
     });
     s.app.db.set_login(common::local_user(&s), "microsoft", &json!({"refresh_token": "rt"})).unwrap();
     tokens(&mock).await;
@@ -37,12 +50,6 @@ async fn both() -> (MockServer, common::Server) {
     graph(&mock, &format!("{DRIVE}/items/f1"), json!({"name": "notes.txt", "file": {"mimeType": "text/plain"}})).await;
     Mock::given(path(format!("{DRIVE}/items/f1/content")))
         .respond_with(ResponseTemplate::new(200).set_body_string("Zellen\nDas Chlorophyll fängt Licht.\n"))
-        .mount(&mock)
-        .await;
-    // Not text: listed by name, never downloaded.
-    Mock::given(path(format!("{DRIVE}/items/f2/content")))
-        .respond_with(ResponseTemplate::new(200))
-        .expect(0)
         .mount(&mock)
         .await;
     (mock, s)
@@ -206,6 +213,74 @@ async fn course_files_rank_before_equally_good_book_pages() {
     let found = search(&s, "q=chlorophyll").await;
     let kinds: Vec<&str> = found["hits"].as_array().unwrap().iter().map(|h| h["kind"].as_str().unwrap()).collect();
     assert_eq!(kinds, ["file", "book"]);
+}
+
+/// A PDF and the slides of `first_delta`, and the extractor's answers: the PDF's pages, and 422 for the slides.
+async fn pdf_and_slides(mock: &MockServer) {
+    let items = json!([
+        {"id": "root", "name": "root", "folder": {}, "root": {}},
+        file("f2", "Zellatmung slides.pptx", "application/vnd.ms-powerpoint", "h2"),
+        file("f3", "Skript.pdf", "application/pdf", "h3"),
+    ]);
+    Mock::given(path(format!("{DRIVE}/root/delta")))
+        .respond_with(ResponseTemplate::new(200).set_body_json(page(mock, items, "t2")))
+        .mount(mock)
+        .await;
+    for (id, name, body) in [("f2", "Zellatmung slides.pptx", "PK slides"), ("f3", "Skript.pdf", "%PDF-1.7 skript")] {
+        graph(
+            mock,
+            &format!("{DRIVE}/items/{id}"),
+            json!({"name": name, "file": {"mimeType": "application/octet-stream"}}),
+        )
+        .await;
+        Mock::given(path(format!("{DRIVE}/items/{id}/content")))
+            .respond_with(ResponseTemplate::new(200).set_body_string(body))
+            .mount(mock)
+            .await;
+    }
+}
+
+#[tokio::test]
+async fn pdf_text_is_found_on_its_page_and_unreadable_files_are_not_sent_again() {
+    let (mock, s) = with_extractor(Some("/extract")).await;
+    pdf_and_slides(&mock).await;
+    let pages = json!([{"page": 1, "text": "Einleitung"}, {"page": 2, "text": "Die Photosynthese braucht Licht."}]);
+    Mock::given(method("POST"))
+        .and(path("/extract"))
+        .and(header("content-type", "application/pdf"))
+        .and(body_string("%PDF-1.7 skript"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(pages))
+        .expect(1)
+        .mount(&mock)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/extract"))
+        .and(body_string("PK slides"))
+        .respond_with(ResponseTemplate::new(422))
+        .expect(1)
+        .mount(&mock)
+        .await;
+
+    let found = search(&s, "q=photosynthese").await;
+    assert_eq!(
+        (&found["hits"][0]["id"], &found["hits"][0]["at"], &found["hits"][0]["page"]),
+        (&json!("drive:b!d:f3"), &json!("p. 2"), &json!(2))
+    );
+    // The slides are stored without text: the next sync leaves them be.
+    resync(&s).await;
+    assert_eq!(ids(&search(&s, "q=zellatmung").await), ["drive:b!d:f2"]);
+}
+
+#[tokio::test]
+async fn files_wait_for_the_next_sync_while_the_extractor_is_down() {
+    // Nothing listens on port 9.
+    let (mock, s) = with_extractor(Some("http://127.0.0.1:9/")).await;
+    pdf_and_slides(&mock).await;
+
+    search(&s, "q=x").await;
+    let waiting: i64 =
+        s.app.db.read(|c| c.query_row("SELECT count(*) FROM items WHERE doc_id IS NULL", [], |r| r.get(0))).unwrap();
+    assert_eq!(waiting, 2);
 }
 
 #[tokio::test]

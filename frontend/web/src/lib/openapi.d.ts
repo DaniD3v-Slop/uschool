@@ -1789,7 +1789,7 @@ export interface components {
             syncing: boolean;
         };
         "search.Hit": {
-            /** @description Where in the file or book: `line 12`, or the page label. */
+            /** @description Where in the file or book: `line 12`, `p. 3`, `slide 2`, `sheet 1`, the book's page label, or empty. */
             at: string;
             /** @description The file's course id. */
             course?: string | null;
@@ -1799,7 +1799,7 @@ export interface components {
             modified?: string | null;
             /**
              * Format: int64
-             * @description The book page, from 1.
+             * @description The book page or PDF page, from 1.
              */
             page?: number | null;
             /** @description The course's name as the user named it. */

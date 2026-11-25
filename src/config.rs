@@ -55,6 +55,10 @@ pub struct Config {
     #[arg(long, env = "RAG_FILE_LIMIT", default_value_t = 50)]
     pub rag_file_limit: usize,
 
+    /// The `school-extract` service that reads PDF and Office files for the search; without it, only text files.
+    #[arg(long, env = "EXTRACT_URL")]
+    pub extract_url: Option<Url>,
+
     #[arg(skip)]
     pub upstreams: Upstreams,
 }

@@ -58,5 +58,9 @@ backup:
 
 # Rebuilds the local instance at http://127.0.0.1:8788 on the same data, after a backup.
 local: (container local_image) backup
-    podman rm -f school-local
-    podman run -d --name school-local --read-only --cap-drop ALL --security-opt no-new-privileges --memory 512m -p 127.0.0.1:8788:8000 -v school-local-data:/data -e APP_AUTH=none -e SECURE_COOKIES=0 -e PUBLIC_URL=http://127.0.0.1:8788 {{local_image}}
+    podman rm -f school-local school-local-extract
+    # The default podman network has no DNS; the internal one alone resolves no outside names.
+    podman network exists school-local || podman network create school-local
+    podman network exists school-local-extract || podman network create --internal school-local-extract
+    podman run -d --name school-local-extract --network school-local-extract --read-only --cap-drop ALL --security-opt no-new-privileges --memory 256m --entrypoint /school-extract {{local_image}}
+    podman run -d --name school-local --network school-local,school-local-extract --read-only --cap-drop ALL --security-opt no-new-privileges --memory 512m -p 127.0.0.1:8788:8000 -v school-local-data:/data -e APP_AUTH=none -e SECURE_COOKIES=0 -e PUBLIC_URL=http://127.0.0.1:8788 -e EXTRACT_URL=http://school-local-extract:8001 {{local_image}}

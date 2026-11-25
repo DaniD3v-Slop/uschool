@@ -95,7 +95,10 @@ impl App {
             moodle: moodle::Moodle::new(&config, db.clone(), uploads.clone())?,
             // Its own connection: storing a book's text is one long write that must not hold up every request.
             books: books::Books::new(&config, Arc::new(Db::open(&config.data_dir.join("school.db"))?)),
-            search: search::Search::new(db.clone()),
+            search: search::Search::new(
+                db.clone(),
+                config.extract_url.clone().map(search::Extractor::new).transpose()?,
+            ),
             uploads,
             oauth: oauth::Oauth::new(&config, db.clone())?,
             db,

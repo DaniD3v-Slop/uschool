@@ -94,7 +94,7 @@ function HitRow({ hit, term }: { hit: Hit; term: string }) {
       {body}
     </Link>
   ) : (
-    <a href={fileUrl(hit.id)} target="_blank" rel="noopener noreferrer" className={cls}>
+    <a href={fileUrl(hit.id) + (hit.page ? `#page=${hit.page}` : '')} target="_blank" rel="noopener noreferrer" className={cls}>
       {body}
     </a>
   )
