@@ -108,6 +108,7 @@ export const api = {
   logout: () => post<{ to: string }>('/auth/logout'),
   deleteAccount: () => request<void>('/api/v1/me', { method: 'DELETE' }),
   sessions: () => request<Schemas['SessionInfo'][]>('/api/v1/sessions'),
+  schools: (q: string) => request<Schemas['untis.Schools']>(`/api/v1/untis/schools?q=${enc(q)}`),
   endSession: (id: number) => request<void>(`/api/v1/sessions/${id}`, { method: 'DELETE' }),
   endOtherSessions: () => request<void>('/api/v1/sessions', { method: 'DELETE' }),
   /** Stores a login once the service accepted it. */

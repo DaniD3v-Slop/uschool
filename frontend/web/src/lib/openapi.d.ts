@@ -1002,6 +1002,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/untis/schools": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Finds a school for the WebUntis login. */
+        get: operations["schools"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/uploads": {
         parameters: {
             query?: never;
@@ -1799,6 +1816,19 @@ export interface components {
         };
         "untis.Reason": {
             reason?: string;
+        };
+        /** @description A school of the public WebUntis school search, as the login form takes it. */
+        "untis.School": {
+            address: string;
+            name: string;
+            /** @description The login name for `school`. */
+            school: string;
+            server: string;
+        };
+        "untis.Schools": {
+            schools: components["schemas"]["untis.School"][];
+            /** @description More schools match than WebUntis lists: the search needs more of the name. */
+            tooMany: boolean;
         };
         "untis.Semester": {
             /** Format: date */
@@ -3474,6 +3504,29 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            default: components["responses"]["ErrorBody"];
+        };
+    };
+    schools: {
+        parameters: {
+            query: {
+                /** @description Part of the school's name or place, at least 3 letters. */
+                q: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["untis.Schools"];
+                };
             };
             default: components["responses"]["ErrorBody"];
         };

@@ -2251,6 +2251,37 @@
         }
       }
     },
+    "/api/v1/untis/schools": {
+      "get": {
+        "summary": "Finds a school for the WebUntis login.",
+        "operationId": "schools",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Part of the school's name or place, at least 3 letters.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/untis.Schools"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ErrorBody"
+          }
+        }
+      }
+    },
     "/api/v1/uploads": {
       "post": {
         "summary": "Takes the raw file as the body, its type as the Content-Type and its name in the query. Uploads not used within\nan hour are deleted.",
@@ -5256,6 +5287,50 @@
         "properties": {
           "reason": {
             "type": "string"
+          }
+        }
+      },
+      "untis.School": {
+        "type": "object",
+        "description": "A school of the public WebUntis school search, as the login form takes it.",
+        "required": [
+          "name",
+          "address",
+          "server",
+          "school"
+        ],
+        "properties": {
+          "address": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "school": {
+            "type": "string",
+            "description": "The login name for `school`."
+          },
+          "server": {
+            "type": "string"
+          }
+        }
+      },
+      "untis.Schools": {
+        "type": "object",
+        "required": [
+          "schools",
+          "tooMany"
+        ],
+        "properties": {
+          "schools": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/untis.School"
+            }
+          },
+          "tooMany": {
+            "type": "boolean",
+            "description": "More schools match than WebUntis lists: the search needs more of the name."
           }
         }
       },

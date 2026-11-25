@@ -172,6 +172,7 @@ names the days), `400 login_refused` (detail says why: rejected, school not foun
 | `POST /api/v1/untis/absences/letter` | `{dates}` -> the Entschuldigung PDF; every day needs a reason; marks the days exported |
 | `GET /api/v1/untis/absences/attendance?range=s1,s2,year` or `from=&to=` | `{range, total, subjects, groups, allSubjects}`, per subject `held, present, excused, unexcused, percent` |
 | `POST /api/v1/untis/absences/groups`, `DELETE /api/v1/untis/absences/groups/{name}` | subjects counted as one (`{name, subjects}`), 204 |
+| `GET /api/v1/untis/schools?q=` | WebUntis' public school search by name or place (3 to 100 letters): `{schools: [{name, address, server, school}], tooMany}`, `school` being the login name; each query is kept for a day; `502 upstream` when the search does not answer |
 | `PUT /api/v1/connections/untis` | WebUntis login `{server, school, user, password, place}`; empty password keeps it; `server` may be a pasted login URL; `school` is the login name, the real name or empty is looked up; one login at WebUntis when the login changed |
 
 ## Moodle

@@ -133,6 +133,36 @@ async fn synced() -> (MockServer, common::Server) {
 }
 
 #[tokio::test]
+async fn the_school_search_finds_schools_once_per_query() {
+    let (mock, s) = untis().await;
+    let found = json!({"result": {"schools": [
+        {"displayName": "HTL Spengergasse", "address": "Wien", "server": "spengergasse.webuntis.com",
+         "loginName": "spengergasse"},
+        {"displayName": "Without login", "server": "x.webuntis.com", "loginName": ""},
+    ]}});
+    Mock::given(path("/schoolquery2"))
+        .and(body_partial_json(json!({"method": "searchSchool", "params": [{"search": "spenger"}]})))
+        .respond_with(ResponseTemplate::new(200).set_body_json(found))
+        .expect(1)
+        .mount(&mock)
+        .await;
+    let too_many = json!({"error": {"code": -6003, "message": "too many results"}});
+    Mock::given(path("/schoolquery2"))
+        .and(body_partial_json(json!({"params": [{"search": "htl"}]})))
+        .respond_with(ResponseTemplate::new(200).set_body_json(too_many))
+        .mount(&mock)
+        .await;
+
+    let want = json!({"schools": [{"name": "HTL Spengergasse", "address": "Wien",
+                      "server": "spengergasse.webuntis.com", "school": "spengergasse"}], "tooMany": false});
+    for q in ["spenger", "Spenger%20"] {
+        assert_eq!(body_json(s.get(&format!("/api/v1/untis/schools?q={q}")).await).await, want);
+    }
+    assert_eq!(body_json(s.get("/api/v1/untis/schools?q=htl").await).await["tooMany"], true);
+    assert_eq!(s.get("/api/v1/untis/schools?q=ab").await.status(), StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
 async fn the_login_looks_up_the_schools_login_name() {
     let (mock, s) = untis().await;
     Mock::given(path(RPC))

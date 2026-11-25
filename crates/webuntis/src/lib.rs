@@ -263,19 +263,49 @@ fn chunks(mut start: Date, end: Date, days: i64) -> Vec<(Date, Date)> {
     out
 }
 
+/// A school of the public WebUntis school search.
+#[derive(Debug, Clone)]
+pub struct School {
+    pub name: String,
+    pub address: String,
+    /// Its WebUntis host, such as `spengergasse.webuntis.com`.
+    pub server: String,
+    /// The `?school=` value of its logins.
+    pub login_name: String,
+}
+
+/// What the school search found.
+#[derive(Debug, Clone)]
+pub enum Found {
+    Schools(Vec<School>),
+    /// More schools match than WebUntis lists.
+    TooMany,
+}
+
+/// Schools whose name or place matches `query`; `None` when the search failed.
+pub async fn search_schools(http: &reqwest::Client, search: &Url, query: &str) -> Option<Found> {
+    let body = json!({"id": "1", "method": "searchSchool", "params": [{"search": query}], "jsonrpc": "2.0"});
+    let res: Value = http.post(search.clone()).json(&body).send().await.ok()?.json().await.ok()?;
+    if res["error"]["code"] == -6003 {
+        return Some(Found::TooMany);
+    }
+    let text = |s: &Value, key: &str| s[key].as_str().unwrap_or_default().to_owned();
+    let schools = res["result"]["schools"].as_array()?.iter().map(|s| School {
+        name: text(s, "displayName"),
+        address: text(s, "address"),
+        server: text(s, "server"),
+        login_name: text(s, "loginName"),
+    });
+    Some(Found::Schools(schools.filter(|s| !s.server.is_empty() && !s.login_name.is_empty()).collect()))
+}
+
 /// The login name of the one school on this WebUntis host (the `?school=` value), from the public school search.
 pub async fn find_school(http: &reqwest::Client, search: &Url, server: &str) -> Option<String> {
     let name = server.split('.').next().unwrap_or(server);
-    let body = json!({"id": "1", "method": "searchSchool", "params": [{"search": name}], "jsonrpc": "2.0"});
-    let res: Value = http.post(search.clone()).json(&body).send().await.ok()?.json().await.ok()?;
-    let names: Vec<&str> = res["result"]["schools"]
-        .as_array()?
-        .iter()
-        .filter(|s| s["server"].as_str().is_some_and(|h| h.eq_ignore_ascii_case(server)))
-        .filter_map(|s| s["loginName"].as_str().filter(|n| !n.is_empty()))
-        .collect();
-    match names[..] {
-        [one] => Some(one.to_owned()),
+    let Found::Schools(schools) = search_schools(http, search, name).await? else { return None };
+    let mut names = schools.into_iter().filter(|s| s.server.eq_ignore_ascii_case(server)).map(|s| s.login_name);
+    match (names.next(), names.next()) {
+        (Some(one), None) => Some(one),
         _ => None,
     }
 }

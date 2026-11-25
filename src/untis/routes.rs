@@ -1,4 +1,7 @@
-//! HTTP routes of the absence pages under /api/v1/untis/absences (AI-written); shapes in docs/API.md.
+//! HTTP routes of the absence pages under /api/v1/untis/absences and the school search (AI-written); shapes in
+//! docs/API.md.
+
+use std::sync::Arc;
 
 use axum::{
     Json,
@@ -11,7 +14,7 @@ use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::{router::OpenApiRouter, routes};
 
 use super::{
-    DayView, Range, SyncStatus, iso_date,
+    DayView, Range, Schools, SyncStatus, iso_date,
     model::{Group, Semester, Stats},
     pick_range, today,
 };
@@ -32,6 +35,20 @@ pub fn routes() -> OpenApiRouter<App> {
         .routes(routes!(attendance))
         .routes(routes!(save_group))
         .routes(routes!(delete_group))
+        .routes(routes!(schools))
+}
+
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+struct Search {
+    /// Part of the school's name or place, at least 3 letters.
+    q: String,
+}
+
+/// Finds a school for the WebUntis login.
+#[utoipa::path(get, path = "/api/v1/untis/schools", params(Search), responses((status = 200, body = Schools)))]
+async fn schools(State(app): State<App>, _: UserId, Query(s): Query<Search>) -> Result<Json<Arc<Schools>>> {
+    Ok(Json(app.untis.search_schools(&s.q).await?))
 }
 
 #[derive(Serialize, ToSchema)]

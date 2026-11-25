@@ -9,6 +9,7 @@ import { api, errorText, SCOPE_TEXT, type Service } from '@/lib/api'
 import { shortTime } from '@/lib/format'
 import { forgetMoodle } from '@/lib/moodle'
 import { q, queryClient } from '@/lib/query'
+import { useDebounced } from '@/lib/utils'
 
 export function SettingsPage() {
   const connected = useQuery({ ...q.me(), select: (m) => m.connections.microsoft.connected }).data
@@ -150,6 +151,7 @@ function LoginCard({ service, title, fields, keepsPassword, cached }: (typeof LO
             void change(() => api.connect(service, form))
           }}
         >
+          {service === 'untis' && <SchoolSearch pick={(server, school) => setForm({ ...form, server, school })} />}
           {fields.map((f) => (
             <Input
               key={f.key}
@@ -177,6 +179,45 @@ function LoginCard({ service, title, fields, keepsPassword, cached }: (typeof LO
         </form>
       )}
     </section>
+  )
+}
+
+/** Finds the school in WebUntis' public search and fills in its server and login name. */
+function SchoolSearch({ pick }: { pick: (server: string, school: string) => void }) {
+  const [term, setTerm] = useState('')
+  const query = useDebounced(term.trim(), 400)
+  const found = useQuery({
+    queryKey: ['schools', query.toLowerCase()],
+    queryFn: () => api.schools(query),
+    enabled: query.length >= 3,
+    staleTime: Infinity,
+  })
+
+  return (
+    <div>
+      <Input aria-label="Find your school" placeholder="Find your school (name or place)" value={term} onChange={(e) => setTerm(e.target.value)} />
+      {query.length >= 3 && found.data && (
+        <div className="mt-1 max-h-60 overflow-y-auto rounded-lg border">
+          {found.data.tooMany && <p className="p-2 text-sm text-muted-foreground">Too many schools match, type more of the name.</p>}
+          {!found.data.tooMany && !found.data.schools.length && <p className="p-2 text-sm text-muted-foreground">No school found.</p>}
+          {found.data.schools.map((s) => (
+            <button
+              key={`${s.server}/${s.school}`}
+              type="button"
+              className="block w-full px-2 py-1.5 text-left hover:bg-muted"
+              onClick={() => {
+                pick(s.server, s.school)
+                setTerm('')
+              }}
+            >
+              <span className="block truncate text-sm">{s.name}</span>
+              <span className="block truncate text-xs text-muted-foreground">{s.address}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      {found.error && <p className="mt-1 text-sm text-destructive">{errorText(found.error)}</p>}
+    </div>
   )
 }
 

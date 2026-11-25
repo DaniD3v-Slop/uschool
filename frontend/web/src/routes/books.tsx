@@ -24,6 +24,7 @@ import {
   type ShelfBook,
 } from '@/lib/books'
 import { cn } from '@/lib/utils'
+import { useDebounced } from '@/lib/utils'
 
 const activeBook = (path: string) => {
   const m = path.match(/^\/books\/(\d+)/)
@@ -33,15 +34,6 @@ const activeBook = (path: string) => {
 const notConnected = (e: unknown) => e instanceof ApiError && e.code === 'not_connected'
 const LAST = 'books:last'
 const lastPageKey = (id: number) => `books:page:${id}`
-
-function useDebounced<T>(value: T, ms: number) {
-  const [v, setV] = useState(value)
-  useEffect(() => {
-    const t = setTimeout(() => setV(value), ms)
-    return () => clearTimeout(t)
-  }, [value, ms])
-  return v
-}
 
 export function BooksLayout() {
   const active = useRouterState({ select: (s) => activeBook(s.location.pathname) })

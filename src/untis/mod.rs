@@ -139,6 +139,26 @@ pub struct SyncStatus {
     stale: bool,
 }
 
+/// A school of the public WebUntis school search, as the login form takes it.
+#[derive(Serialize, ToSchema)]
+#[schema(as = untis::School)]
+pub struct School {
+    name: String,
+    address: String,
+    server: String,
+    /// The login name for `school`.
+    school: String,
+}
+
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = untis::Schools)]
+pub struct Schools {
+    schools: Vec<School>,
+    /// More schools match than WebUntis lists: the search needs more of the name.
+    too_many: bool,
+}
+
 /// A day with absences as the pages show it.
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -201,6 +221,8 @@ pub struct Untis {
     users: Arc<Mutex<HashMap<UserId, Arc<UserState>>>>,
     /// The model of each user's last pull.
     models: moka::sync::Cache<UserId, Arc<Snapshot>>,
+    /// School searches by query: schools rarely change, and typing must not reach WebUntis on every letter.
+    schools: moka::future::Cache<String, Arc<Schools>>,
 }
 
 impl Untis {
@@ -216,6 +238,7 @@ impl Untis {
             db,
             users: Arc::default(),
             models: moka::sync::Cache::builder().max_capacity(256).time_to_idle(Duration::from_secs(3600)).build(),
+            schools: moka::future::Cache::builder().max_capacity(2000).time_to_live(Duration::from_secs(86400)).build(),
         })
     }
 
@@ -242,6 +265,33 @@ impl Untis {
 
     async fn find_school(&self, server: &str) -> Option<String> {
         webuntis::find_school(&self.http, &self.up.untis_schools, server).await
+    }
+
+    /// Schools whose name or place matches, from WebUntis' public school search.
+    pub async fn search_schools(&self, query: &str) -> Result<Arc<Schools>> {
+        let query = query.trim().to_lowercase();
+        if !(3..=100).contains(&query.chars().count()) {
+            return Err(Error::bad("Search with 3 to 100 letters"));
+        }
+        if let Some(hit) = self.schools.get(&query).await {
+            return Ok(hit);
+        }
+
+        let found = webuntis::search_schools(&self.http, &self.up.untis_schools, &query)
+            .await
+            .ok_or_else(|| Error::upstream(Service::Untis, 502, "The school search did not answer"))?;
+        let found = Arc::new(match found {
+            webuntis::Found::TooMany => Schools { schools: vec![], too_many: true },
+            webuntis::Found::Schools(list) => Schools {
+                schools: list
+                    .into_iter()
+                    .map(|s| School { name: s.name, address: s.address, server: s.server, school: s.login_name })
+                    .collect(),
+                too_many: false,
+            },
+        });
+        self.schools.insert(query, found.clone()).await;
+        Ok(found)
     }
 
     fn login(&self, user: UserId) -> Result<Option<Login>> {
