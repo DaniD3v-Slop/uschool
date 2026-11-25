@@ -322,3 +322,35 @@ async fn a_sync_follows_the_delta_and_drops_gone_files_and_their_text() {
     assert!(ids(&search(&s, "q=zellatmung").await).is_empty());
     assert_eq!(count(&s, "items"), 0);
 }
+
+#[tokio::test]
+async fn status_counts_the_files_by_how_far_they_are() {
+    let (mock, s) = with_extractor(Some("/extract")).await;
+    pdf_and_slides(&mock).await;
+    Mock::given(path("/extract"))
+        .and(body_string("%PDF-1.7 skript"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([{"page": 1, "text": "Atmung"}])))
+        .mount(&mock)
+        .await;
+    Mock::given(path("/extract")).respond_with(ResponseTemplate::new(422)).mount(&mock).await;
+    search(&s, "q=x").await;
+    // Found by a sync that hasn't read them yet.
+    let user = common::local_user(&s);
+    let found = "INSERT INTO items (user_id, kind, ref, parent, place, title, mime, version, size)
+                 VALUES (?1, 'file', ?2, 'teams:t1', 'Bio 3A', ?3, ?4, 'v', ?5)";
+    s.app
+        .db
+        .write(|c| {
+            c.execute(found, (user, "drive:b!d:f4", "Foto.jpg", "image/jpeg", 9))?;
+            c.execute(found, (user, "drive:b!d:f5", "Film.pdf", "application/pdf", 1_i64 << 40))?;
+            c.execute(found, (user, "drive:b!d:f6", "Neu.pdf", "application/pdf", 9))
+        })
+        .unwrap();
+
+    let status = body_json(s.get("/api/v1/search/status").await).await;
+    assert_eq!(
+        (&status["read"], &status["empty"], &status["waiting"], &status["names"], &status["syncing"]),
+        (&json!(1), &json!(1), &json!(1), &json!(2), &json!(false))
+    );
+    assert!(status["synced_at"].is_i64());
+}

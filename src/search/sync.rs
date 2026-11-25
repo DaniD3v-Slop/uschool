@@ -7,7 +7,10 @@ use std::{collections::HashSet, time::Duration};
 use rusqlite::{Connection, OptionalExtension};
 use sha2::{Digest, Sha256};
 
-use super::extract::{self, Format};
+use super::{
+    Status,
+    extract::{self, Format},
+};
 use crate::{
     App,
     db::{Db, UserId, now},
@@ -266,6 +269,44 @@ enum How {
     Extract(&'static Format),
 }
 
+/// How the index reads a file of this type, or None when it keeps only the name.
+fn how(app: &App, mime: &str, title: &str) -> Option<How> {
+    match (file::text(mime, title), &app.search.extractor) {
+        (Some(kind), _) => Some(How::Text(kind)),
+        (None, Some(_)) => extract::format(mime, title).map(How::Extract),
+        (None, None) => None,
+    }
+}
+
+/// How far the index of the user's files is.
+pub fn status(app: &App, user: UserId) -> Result<Status> {
+    let sql = "SELECT i.title, i.mime, i.size, i.doc_id IS NOT NULL, EXISTS (SELECT 1 FROM chunks c WHERE c.doc_id = i.doc_id)
+               FROM items i WHERE i.user_id = ?1 AND i.kind = 'file'";
+    let files: Vec<(String, String, Option<i64>, bool, bool)> = app.db.read(|c| {
+        c.prepare(sql)?.query_map([user], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?.collect()
+    })?;
+    let limit = (app.config.rag_file_limit << 20) as i64;
+    let sql = "SELECT synced_at FROM cursors WHERE user_id = ?1 AND source = 'sync'";
+    let mut status = Status {
+        read: 0,
+        empty: 0,
+        waiting: 0,
+        names: 0,
+        syncing: app.search.syncing(user),
+        synced_at: app.db.read(|c| c.query_row(sql, [user], |r| r.get(0)).optional())?,
+    };
+    for (title, mime, size, stored, text) in files {
+        let n = match (stored, text) {
+            (true, true) => &mut status.read,
+            (true, false) => &mut status.empty,
+            _ if size.is_none_or(|s| s <= limit) && how(app, &mime, &title).is_some() => &mut status.waiting,
+            _ => &mut status.names,
+        };
+        *n += 1;
+    }
+    Ok(status)
+}
+
 /// Reads the text of new file versions: text files here, PDF and Office files through the extractor. Another user's
 /// copy of the same file version is reused; the same content under another name is stored once.
 async fn index(app: &App, user: UserId) -> Result<()> {
@@ -276,14 +317,7 @@ async fn index(app: &App, user: UserId) -> Result<()> {
         c.prepare(sql)?.query_map((user, limit as i64), |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?.collect()
     })?;
     for (id, version, title, mime) in todo {
-        let how = match (file::text(&mime, &title), &app.search.extractor) {
-            (Some(kind), _) => How::Text(kind),
-            (None, Some(_)) => match extract::format(&mime, &title) {
-                Some(f) => How::Extract(f),
-                None => continue,
-            },
-            (None, None) => continue,
-        };
+        let Some(how) = how(app, &mime, &title) else { continue };
         let link = "UPDATE items SET doc_id = (SELECT doc_id FROM items WHERE ref = ?2 AND version = ?3 AND doc_id IS NOT NULL LIMIT 1)
                     WHERE user_id = ?1 AND ref = ?2 AND version = ?3
                     AND EXISTS (SELECT 1 FROM items WHERE ref = ?2 AND version = ?3 AND doc_id IS NOT NULL)";

@@ -5,11 +5,11 @@ use serde::Deserialize;
 use utoipa::IntoParams;
 use utoipa_axum::{router::OpenApiRouter, routes};
 
-use super::{Found, Kind, Query as Find, sync};
+use super::{Found, Kind, Query as Find, Status, sync};
 use crate::{App, db::UserId, error::Result, extract::Query};
 
 pub fn routes() -> OpenApiRouter<App> {
-    OpenApiRouter::new().routes(routes!(search)).routes(routes!(resync))
+    OpenApiRouter::new().routes(routes!(search)).routes(routes!(resync)).routes(routes!(status))
 }
 
 #[derive(Deserialize, IntoParams)]
@@ -48,4 +48,10 @@ async fn search(State(app): State<App>, user: UserId, Query(q): Query<SearchQuer
 async fn resync(State(app): State<App>, user: UserId) -> Result<StatusCode> {
     sync::start(&app, user, false)?;
     Ok(StatusCode::ACCEPTED)
+}
+
+/// How far the index of the user's files is.
+#[utoipa::path(get, path = "/api/v1/search/status", responses((status = 200, body = Status)))]
+async fn status(State(app): State<App>, user: UserId) -> Result<Json<Status>> {
+    Ok(Json(sync::status(&app, user)?))
 }

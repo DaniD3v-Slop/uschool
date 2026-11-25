@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
-import { useInfiniteQuery } from '@tanstack/react-query'
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { BookOpen, FileText, Loader2, Search } from 'lucide-react'
 import { ErrorView } from '@/components/ErrorView'
 import { Snippet } from '@/components/Snippet'
@@ -26,7 +26,6 @@ export function SearchPage() {
   const found = useInfiniteQuery(q.search(term))
   const pages = found.data?.pages ?? []
   const hits = pages.flatMap((p) => p.hits)
-  const syncing = pages.at(-1)?.syncing
 
   return (
     <div className="tm-scroll mx-auto flex h-full max-w-3xl flex-col overflow-y-auto p-3 md:p-6">
@@ -40,11 +39,7 @@ export function SearchPage() {
           className="h-11 pl-9 text-base"
         />
       </div>
-      {syncing && (
-        <p className="mt-3 flex items-center gap-2 text-sm text-muted-foreground">
-          <Loader2 className="size-4 animate-spin" /> Reading your course files, more hits may follow
-        </p>
-      )}
+      <IndexStatus />
       {found.error ? (
         <ErrorView error={found.error} retry={() => void found.refetch()} />
       ) : term.trim().length < 2 ? (
@@ -68,6 +63,21 @@ export function SearchPage() {
         </Button>
       )}
     </div>
+  )
+}
+
+/** How many course files the search can read, and how far a running sync is. */
+function IndexStatus() {
+  const { data: s } = useQuery(q.searchStatus())
+  if (!s) return null
+  const readable = s.read + s.empty + s.waiting
+  return (
+    <p className="mt-3 flex items-center gap-2 text-sm text-muted-foreground">
+      {s.syncing && <Loader2 className="size-4 shrink-0 animate-spin" />}
+      {s.syncing
+        ? `Reading course files: ${s.read + s.empty} of ${readable}, more hits may follow`
+        : `${s.read} files searchable by text, ${s.names + s.empty} by name only${s.waiting ? `, ${s.waiting} wait for the next sync` : ''}`}
+    </p>
   )
 }
 

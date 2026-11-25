@@ -125,6 +125,7 @@ export const api = {
   oauthRequest: (id: string) => request<Schemas['oauth.Request']>(`/api/v1/oauth/requests/${enc(id)}`),
   oauthAllow: (id: string, scopes: Scope[]) => post<Schemas['oauth.Answer']>(`/api/v1/oauth/requests/${enc(id)}`, { scopes }),
   oauthDeny: (id: string) => request<Schemas['oauth.Answer']>(`/api/v1/oauth/requests/${enc(id)}`, { method: 'DELETE' }),
+  searchStatus: () => request<Schemas['search.Status']>('/api/v1/search/status'),
   search: (q: string, cursor?: number) =>
     request<Schemas['search.Found']>(`/api/v1/search?q=${enc(q)}${cursor ? `&cursor=${cursor}` : ''}`),
   grants: () => request<Schemas['oauth.Grant'][]>('/api/v1/oauth/grants'),

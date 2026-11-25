@@ -2076,6 +2076,26 @@
         }
       }
     },
+    "/api/v1/search/status": {
+      "get": {
+        "summary": "How far the index of the user's files is.",
+        "operationId": "status",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/search.Status"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ErrorBody"
+          }
+        }
+      }
+    },
     "/api/v1/search/sync": {
       "post": {
         "summary": "Syncs the user's files now, unless a sync ran in the last 10 minutes.",
@@ -5217,6 +5237,55 @@
           "file",
           "book"
         ]
+      },
+      "search.Status": {
+        "type": "object",
+        "description": "How far the index of the user's files is.",
+        "required": [
+          "read",
+          "empty",
+          "waiting",
+          "names",
+          "syncing"
+        ],
+        "properties": {
+          "empty": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Files read without text: scans, images in a PDF, broken files.",
+            "minimum": 0
+          },
+          "names": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Files found by name only: a type the index doesn't read, or too large.",
+            "minimum": 0
+          },
+          "read": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Files whose text is in the index.",
+            "minimum": 0
+          },
+          "synced_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "When the last sync began, in Unix seconds; null before the first."
+          },
+          "syncing": {
+            "type": "boolean",
+            "description": "A sync runs."
+          },
+          "waiting": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Files the next sync reads.",
+            "minimum": 0
+          }
+        }
       },
       "untis.Absence": {
         "type": "object",

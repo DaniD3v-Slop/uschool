@@ -231,6 +231,7 @@ Words match as in the book search (prefixes, all words, accents ignored, ß = ss
 |---|---|
 | `GET /api/v1/search?q=&kind=&course=&book=&limit=&cursor=` | `{hits[], next, syncing}`, best first (the text, name and book page rankings fused, course files a bit ahead of book pages). A hit is `{kind (file, book), id, title, course, place, at, page, snippet, modified}`: `id` a file id or book id, `course` and `place` the file's course id and own course name, `at` where (`line 12`, `p. 3`, `slide 2`, `sheet 1`, or empty; for a book the printed page), `page` the PDF page or book viewer page, `snippet` with `\x02...\x03` around the words, empty for a name match. `kind` and `course` (`teams:{team}`, `moodle:{course}`) or `book` narrow it; hidden courses show only when asked for by `course`. `limit` 20, at most 50; `next` is the `cursor` of the next page, up to 200 hits. `syncing`: a sync runs and more hits may follow |
 | `POST /api/v1/search/sync` | syncs now unless a sync started in the last 10 minutes: 202 |
+| `GET /api/v1/search/status` | `{read, empty, waiting, names, syncing, synced_at}`: counts of the user's files with text in the index, read without text (scans, broken files), waiting for the next sync, and found by name only (a type the index doesn't read, or larger than `RAG_FILE_LIMIT`); `synced_at` the start of the last sync in Unix seconds, null before the first |
 
 ## MCP
 

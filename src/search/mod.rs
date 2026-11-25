@@ -79,6 +79,24 @@ pub struct Hit {
     pub modified: Option<String>,
 }
 
+/// How far the index of the user's files is.
+#[derive(Serialize, ToSchema)]
+#[schema(as = search::Status)]
+pub struct Status {
+    /// Files whose text is in the index.
+    pub read: u32,
+    /// Files read without text: scans, images in a PDF, broken files.
+    pub empty: u32,
+    /// Files the next sync reads.
+    pub waiting: u32,
+    /// Files found by name only: a type the index doesn't read, or too large.
+    pub names: u32,
+    /// A sync runs.
+    pub syncing: bool,
+    /// When the last sync began, in Unix seconds; null before the first.
+    pub synced_at: Option<i64>,
+}
+
 #[derive(Serialize, ToSchema)]
 #[schema(as = search::Found)]
 pub struct Found {

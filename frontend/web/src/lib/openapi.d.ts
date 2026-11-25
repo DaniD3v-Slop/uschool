@@ -853,6 +853,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/search/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** How far the index of the user's files is. */
+        get: operations["status"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/search/sync": {
         parameters: {
             query?: never;
@@ -1810,6 +1827,36 @@ export interface components {
         };
         /** @enum {string} */
         "search.Kind": "file" | "book";
+        /** @description How far the index of the user's files is. */
+        "search.Status": {
+            /**
+             * Format: int32
+             * @description Files read without text: scans, images in a PDF, broken files.
+             */
+            empty: number;
+            /**
+             * Format: int32
+             * @description Files found by name only: a type the index doesn't read, or too large.
+             */
+            names: number;
+            /**
+             * Format: int32
+             * @description Files whose text is in the index.
+             */
+            read: number;
+            /**
+             * Format: int64
+             * @description When the last sync began, in Unix seconds; null before the first.
+             */
+            synced_at?: number | null;
+            /** @description A sync runs. */
+            syncing: boolean;
+            /**
+             * Format: int32
+             * @description Files the next sync reads.
+             */
+            waiting: number;
+        };
         "untis.Absence": {
             /** Format: date */
             date: string;
@@ -3392,6 +3439,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["search.Found"];
+                };
+            };
+            default: components["responses"]["ErrorBody"];
+        };
+    };
+    status: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["search.Status"];
                 };
             };
             default: components["responses"]["ErrorBody"];
