@@ -208,6 +208,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/mcp/token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** A new MCP token; the previous one stops working. */
+        post: operations["new_token"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me": {
         parameters: {
             query?: never;
@@ -1122,6 +1139,10 @@ export interface components {
             page: number;
             title: string;
         };
+        "mcp.Token": {
+            /** @description The bearer token for `/api/mcp`, shown once. */
+            token: string;
+        };
         "microsoft.Action": {
             assignment?: components["schemas"]["microsoft.AssignmentLink"] | null;
             title: string;
@@ -2022,6 +2043,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["microsoft.Folder"];
+                };
+            };
+            default: components["responses"]["ErrorBody"];
+        };
+    };
+    new_token: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["mcp.Token"];
                 };
             };
             default: components["responses"]["ErrorBody"];

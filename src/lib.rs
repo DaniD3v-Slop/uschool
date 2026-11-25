@@ -103,7 +103,7 @@ pub fn router(app: App) -> Router {
         .merge(tasks::routes())
         .merge(courses::routes())
         .merge(file::routes())
-        .merge(mcp::token_routes().into())
+        .merge(mcp::token_routes())
         .split_for_parts();
     let api = Bytes::from(openapi::finish(api).to_pretty_json().expect("the API description serializes"));
     let guarded = guarded

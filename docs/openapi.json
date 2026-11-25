@@ -444,6 +444,26 @@
         }
       }
     },
+    "/api/v1/mcp/token": {
+      "post": {
+        "summary": "A new MCP token; the previous one stops working.",
+        "operationId": "new_token",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/mcp.Token"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ErrorBody"
+          }
+        }
+      }
+    },
     "/api/v1/me": {
       "get": {
         "summary": "Every connection's state from the app's own records: it never waits on a school service.",
@@ -2791,6 +2811,18 @@
           },
           "title": {
             "type": "string"
+          }
+        }
+      },
+      "mcp.Token": {
+        "type": "object",
+        "required": [
+          "token"
+        ],
+        "properties": {
+          "token": {
+            "type": "string",
+            "description": "The bearer token for `/api/mcp`, shown once."
           }
         }
       },

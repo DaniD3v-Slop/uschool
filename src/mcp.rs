@@ -10,7 +10,6 @@ use axum::{
     http::{HeaderMap, StatusCode, header, request::Parts},
     middleware::{self, Next},
     response::{IntoResponse, Response},
-    routing::post,
 };
 use rmcp::{
     ServerHandler,
@@ -21,7 +20,10 @@ use rmcp::{
     },
 };
 use rusqlite::OptionalExtension;
+use serde::Serialize;
 use serde_json::json;
+use utoipa::ToSchema;
+use utoipa_axum::{router::OpenApiRouter, routes};
 
 use crate::{
     App,
@@ -107,11 +109,20 @@ async fn bearer(State(app): State<App>, headers: HeaderMap, mut req: Request, ne
 }
 
 /// `POST /api/v1/mcp/token` (app login): a new token for the user; the old one stops working.
-pub fn token_routes() -> Router<App> {
-    Router::new().route("/api/v1/mcp/token", post(new_token))
+pub fn token_routes() -> OpenApiRouter<App> {
+    OpenApiRouter::new().routes(routes!(new_token))
 }
 
-async fn new_token(State(app): State<App>, user: UserId) -> Result<Json<serde_json::Value>> {
+#[derive(Serialize, ToSchema)]
+#[schema(as = mcp::Token)]
+struct Token {
+    /// The bearer token for `/api/mcp`, shown once.
+    token: String,
+}
+
+/// A new MCP token; the previous one stops working.
+#[utoipa::path(post, path = "/api/v1/mcp/token", responses((status = 200, body = Token)))]
+async fn new_token(State(app): State<App>, user: UserId) -> Result<Json<Token>> {
     let token = store::token(36);
     app.db.write(|c| {
         c.execute(
@@ -120,5 +131,5 @@ async fn new_token(State(app): State<App>, user: UserId) -> Result<Json<serde_js
             (store::hash(&token), user),
         )
     })?;
-    Ok(Json(json!({"token": token})))
+    Ok(Json(Token { token }))
 }
