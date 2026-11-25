@@ -593,7 +593,9 @@ mod tests {
     #[test]
     fn params_flatten_the_way_moodle_reads_them() {
         let params = json!({"assignmentid": 3, "plugindata": {"files_filemanager": 9, "onlinetext_editor": {"text": "x", "format": 1}}, "ids": [4, 5], "on": true, "none": null});
-        let got = flatten(&params);
+        // In any order: another crate in the build may turn on serde_json's `preserve_order`.
+        let mut got = flatten(&params);
+        got.sort();
         let want = [
             ("assignmentid", "3"),
             ("ids[0]", "4"),

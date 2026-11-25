@@ -1,0 +1,16 @@
+[package]
+name = "school-extract"
+description = "The text of PDF and Office files, as a service without network or disk for the school hub (AI-written)"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+axum = "0.8.9"
+clap = { version = "4.6.9", features = ["derive", "env"] }
+serde = { workspace = true, features = ["derive"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "signal", "sync", "time"] }
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
+# Pinned exactly: it releases several times a week. No OCR, no pdfium: pure Rust.
+xberg = { version = "=1.5.2", default-features = false, features = ["pdf", "office", "excel"] }
