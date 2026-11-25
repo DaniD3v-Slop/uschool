@@ -7,7 +7,7 @@ use regex::Regex;
 use scraper::{CaseSensitivity, ElementRef, Html, Selector};
 use serde::Serialize;
 
-use crate::{Error, File, Result, files::mime, web::WebSession};
+use crate::{Error, File, Result, files::mime, read, read_text, web::WebSession};
 
 const MAX_PAGES: u32 = 20;
 
@@ -172,7 +172,7 @@ impl WebSession {
     }
 
     async fn page(&self, path: &str) -> Result<String> {
-        self.get(path).await?.text().await.map_err(|e| Error::transport("Moodle website", e))
+        read_text("Moodle website", self.get(path).await?).await
     }
 
     /// Opens the own Edit/upload form of a publication.
@@ -181,7 +181,7 @@ impl WebSession {
         let fields = upload_button(&view)
             .ok_or_else(|| Error::Refused("You cannot upload here (closed or not allowed)".into()))?;
         let res = self.post("mod/publication/view.php", &fields).await?;
-        let html = res.text().await.map_err(|e| Error::transport("Moodle website", e))?;
+        let html = read_text("Moodle website", res).await?;
         parse_upload_form(&html).ok_or_else(|| Error::Http("Moodle did not open the upload form".into()))
     }
 
@@ -195,7 +195,8 @@ impl WebSession {
         ];
         let res =
             self.post("repository/draftfiles_ajax.php?action=delete", &data.map(|(k, v)| (k.to_owned(), v))).await?;
-        let ok: serde_json::Value = res.json().await.unwrap_or_default();
+        let ok: serde_json::Value =
+            read("Moodle website", res).await.ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
         let failed = ok.is_null() || ok == false || ok.get("error").is_some_and(|e| !e.is_null() && *e != false);
         if failed { Err(Error::Http(format!("Could not remove {name}"))) } else { Ok(()) }
     }
@@ -208,7 +209,7 @@ impl WebSession {
         if !res.url().path().ends_with("/mod/publication/upload.php") {
             return Ok(());
         }
-        let html = res.text().await.unwrap_or_default();
+        let html = read_text("Moodle website", res).await.unwrap_or_default();
         let doc = Html::parse_document(&html);
         let message =
             doc.select(&selector(".invalid-feedback, .alert-danger, .error")).map(text).find(|t| !t.is_empty());

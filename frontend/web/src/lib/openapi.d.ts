@@ -1339,7 +1339,7 @@ export interface components {
             items: components["schemas"]["microsoft.Item"][];
         };
         /**
-         * @description How a message's `html` is meant: sanitized HTML or plain text.
+         * @description How a message's `html` is meant: HTML as Teams sent it, to sanitize before showing (the web UI does), or plain text.
          * @enum {string}
          */
         "microsoft.Format": "html" | "text";
@@ -1693,7 +1693,7 @@ export interface components {
         };
         "oauth.Choice": {
             scope: components["schemas"]["oauth.Scope"];
-            /** @description Ticked at first: the read scopes and what the client asked for. */
+            /** @description Ticked at first: what the client asked for, or every read scope when it asked for none. */
             ticked: boolean;
             /** @description Acts on the school account. */
             write: boolean;

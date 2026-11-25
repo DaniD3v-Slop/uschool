@@ -58,7 +58,7 @@ impl std::fmt::Display for ChatKind {
     }
 }
 
-/// How a message's `html` is meant: sanitized HTML or plain text.
+/// How a message's `html` is meant: HTML as Teams sent it, to sanitize before showing (the web UI does), or plain text.
 #[derive(Serialize, ToSchema, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 #[schema(as = microsoft::Format)]

@@ -8,7 +8,7 @@ use reqwest::{
 use serde::Deserialize;
 use url::Url;
 
-use crate::{Client, Error, Result, exception};
+use crate::{Client, Error, Result, exception, read};
 
 /// An open download: stream `response` for the body.
 pub struct File {
@@ -92,7 +92,7 @@ impl Client {
         if status == 200 && mime(res.headers()) != "application/json" {
             return Ok(File::new(res, &fallback));
         }
-        let body = res.bytes().await.unwrap_or_default();
+        let body = read("File", res).await.unwrap_or_default();
         if let Some(e) = exception(&body) {
             return Err(e);
         }
@@ -113,7 +113,7 @@ impl Client {
             .part("file_1", part.expect("valid media type"));
         let res = self.http.post(self.url("webservice/upload.php")).multipart(form).send().await;
         let res = res.map_err(|e| Error::transport("Upload", e))?;
-        let body = res.bytes().await.map_err(|e| Error::transport("Upload", e))?;
+        let body = read("Upload", res).await?;
         if let Some(e) = exception(&body) {
             return Err(e);
         }

@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use reqwest::{Method, Response, cookie::Jar, header, redirect};
 
-use crate::{Client, Error, Result};
+use crate::{Client, Error, Result, read_text};
 
 const MAX_REDIRECTS: usize = 10;
 
@@ -30,8 +30,7 @@ impl WebSession {
         });
         let http = http.cookie_provider(Arc::new(Jar::default())).redirect(policy).build();
         let s = Self { client: client.clone(), http: http.map_err(|e| Error::transport("Moodle website", e))? };
-        let page = s.send(Method::GET, "login/index.php", None).await?.text().await;
-        let page = page.map_err(|e| Error::transport("Moodle website", e))?;
+        let page = read_text("Moodle website", s.send(Method::GET, "login/index.php", None).await?).await?;
         let token = scraper::Html::parse_document(&page)
             .select(&scraper::Selector::parse("input[name=logintoken]").expect("selector"))
             .find_map(|i| i.attr("value").map(str::to_owned))

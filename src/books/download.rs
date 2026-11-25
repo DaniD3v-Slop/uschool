@@ -35,6 +35,8 @@ const PARALLEL: usize = 4;
 /// Pages per volume loaded before the text, to place it with.
 const FIRST_PAGES: usize = 12;
 const MAX_IMAGE: usize = 20 << 20;
+/// A page with its images inlined; images past it are left out.
+const MAX_PAGE: usize = 48 << 20;
 const FALLBACK_SIZE: (f64, f64) = (900.0, 1270.0);
 
 #[derive(Default)]
@@ -476,7 +478,7 @@ fn with_size(svg: &str, (w, h): (f64, f64)) -> String {
 }
 
 /// Images become data: addresses, since a page shown in an `<img>` loads nothing else. An image that is missing,
-/// too large or outside the book is left out.
+/// too large, outside the book or past [`MAX_PAGE`] is left out.
 async fn inline_images(viewer: &Viewer, svg: &str, svg_path: &str) -> Result<String> {
     static IMAGE: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r#"(<image\b[^>]*?\b(?:xlink:)?href\s*=\s*")([^"]+)(")"#).expect("static regex"));
@@ -490,7 +492,7 @@ async fn inline_images(viewer: &Viewer, svg: &str, svg_path: &str) -> Result<Str
         }
         let path = if dir.is_empty() { href.into_owned() } else { format!("{dir}/{href}") };
         let image = match viewer.get(&path).await {
-            Ok(Some(f)) if f.bytes.len() <= MAX_IMAGE => Some(f),
+            Ok(Some(f)) if f.bytes.len() <= MAX_IMAGE && out.len() + f.bytes.len() / 3 * 4 <= MAX_PAGE => Some(f),
             Ok(_) | Err(digi4school::Error::BadPath(_)) => None,
             Err(e) => return Err(e.into()),
         };

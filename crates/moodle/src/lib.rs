@@ -15,6 +15,8 @@ pub use files::{File, file_path};
 pub use ws::Function;
 
 const SERVICE: &str = "moodle_mobile_app";
+/// The largest answer or page read into memory; files stream instead.
+const MAX_ANSWER: usize = 32 << 20;
 
 pub type Result<T, E = Error> = std::result::Result<T, E>;
 
@@ -60,6 +62,26 @@ impl Error {
     fn transport(what: &str, e: reqwest::Error) -> Self {
         Self::Http(format!("{what}: {}", reason(&e.without_url())))
     }
+}
+
+/// A whole answer, at most [`MAX_ANSWER`] bytes after decompression.
+async fn read(what: &str, mut res: reqwest::Response) -> Result<Bytes> {
+    let too_large = || Error::Http(format!("{what}: the answer is larger than {} MB", MAX_ANSWER >> 20));
+    if res.content_length().is_some_and(|n| n > MAX_ANSWER as u64) {
+        return Err(too_large());
+    }
+    let mut out = Vec::new();
+    while let Some(chunk) = res.chunk().await.map_err(|e| Error::transport(what, e))? {
+        if out.len() + chunk.len() > MAX_ANSWER {
+            return Err(too_large());
+        }
+        out.extend_from_slice(&chunk);
+    }
+    Ok(out.into())
+}
+
+async fn read_text(what: &str, res: reqwest::Response) -> Result<String> {
+    Ok(String::from_utf8_lossy(&read(what, res).await?).into_owned())
 }
 
 /// What went wrong on the way, in words a user can act on; reqwest's own text is "error sending request".
@@ -134,7 +156,7 @@ impl Client {
         let form = [("username", user), ("password", password), ("service", SERVICE)];
         let res = self.http.post(self.url("login/token.php")).form(&form).send().await;
         let res = res.map_err(|e| Error::transport("Moodle login", e))?;
-        let body = res.bytes().await.map_err(|e| Error::transport("Moodle login", e))?;
+        let body = read("Moodle login", res).await?;
         let out: TokenAnswer =
             serde_json::from_slice(&body).map_err(|_| Error::Http("Moodle login: no JSON answer".into()))?;
         if let Some(token) = out.token.filter(|t| !t.is_empty()) {
@@ -160,7 +182,7 @@ impl Client {
         if res.status() != 200 {
             return Err(Error::Http(format!("{function}: HTTP {}", res.status().as_u16())));
         }
-        let body = res.bytes().await.map_err(|e| Error::transport(function, e))?;
+        let body = read(function, res).await?;
         match exception(&body) {
             Some(e) => Err(e),
             None => Ok(body),
