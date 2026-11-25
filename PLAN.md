@@ -199,7 +199,7 @@ AI-written (fullslop mode).
     searched in `book_pages_fts` directly, not copied into `chunks`. Hidden courses are left out unless asked for.
   - Extractor (fullslop): a second binary, `school-extract`, in the same image rather than a `school extract`
     subcommand, so Xberg stays out of the server's build and tests. It runs as a second compose service on an
-    internal network without internet, read-only, 256 MB; the server posts a file and gets `[{page, text}]` back.
+    internal network without internet, read-only, 512 MB; the server posts a file and gets `[{page, text}]` back.
     No container socket for the server. Without `EXTRACT_URL` only text files are read.
   - Slices: (1) schema, reconciler for Teams class files and Moodle course files, books linked from `book_pages`,
     FTS5 search behind `GET /api/v1/search` and the MCP `search`; (2) the extractor service; (3) the embedder in
