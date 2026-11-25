@@ -460,13 +460,30 @@ async fn work(mock: &MockServer, items: Value, priority: u8) {
         .await;
 }
 
+/// The instructions of one assignment, read `times` times: the list of all leaves them out.
+async fn instructions(mock: &MockServer, class: &str, id: &str, content: &str, priority: u8, times: u64) {
+    Mock::given(path(format!("/edu/classes/{class}/assignments/{id}")))
+        .and(query_param("$select", "instructions"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"instructions": {"content": content}})))
+        .with_priority(priority)
+        .expect(times)
+        .mount(mock)
+        .await;
+}
+
 #[tokio::test]
 async fn assignments_are_found_by_title_and_instructions() {
     let (mock, s) = both().await;
     first_delta(&mock).await;
-    let osmose = json!({"id": "a1", "classId": "t1", "displayName": "Protokoll",
-        "instructions": {"content": "<p>Beschreibe die <b>Osmose</b> im Versuch.</p>"}, "lastModifiedDateTime": "2026-11-03T08:00:00Z"});
-    work(&mock, json!([osmose, {"id": "a2", "classId": "old", "displayName": "Altes Referat"}]), 5).await;
+    let osmose = json!({"id": "a1", "classId": "t1", "displayName": "Protokoll", "lastModifiedDateTime": "2026-11-03T08:00:00Z"});
+    let lab =
+        json!({"id": "a3", "classId": "t1", "displayName": "Labor", "lastModifiedDateTime": "2026-11-01T08:00:00Z"});
+    let old = json!({"id": "a2", "classId": "old", "displayName": "Altes Referat", "lastModifiedDateTime": "2026-10-01T08:00:00Z"});
+    work(&mock, json!([osmose, lab, old]), 5).await;
+    instructions(&mock, "t1", "a1", "<p>Beschreibe die <b>Osmose</b> im Versuch.</p>", 5, 1).await;
+    // Unchanged instructions are read once.
+    instructions(&mock, "t1", "a3", "Pipette", 5, 1).await;
+    instructions(&mock, "old", "a2", "", 5, 1).await;
     connect_moodle(&mock, &s).await;
     ws(&mock, "core_enrol_get_users_courses", json!([{"id": 7, "fullname": "Biologie", "shortname": "B"}])).await;
     ws(&mock, "core_course_get_contents", json!([])).await;
@@ -510,15 +527,13 @@ async fn assignments_are_found_by_title_and_instructions() {
     );
 
     // Changed instructions are read again; a gone assignment leaves the index.
-    work(
-        &mock,
-        json!([{"id": "a1", "classId": "t1", "displayName": "Protokoll", "instructions": {"content": "Diffusion"}}]),
-        1,
-    )
-    .await;
+    let changed = json!({"id": "a1", "classId": "t1", "displayName": "Protokoll", "lastModifiedDateTime": "2026-11-04T08:00:00Z"});
+    work(&mock, json!([changed, lab]), 1).await;
+    instructions(&mock, "t1", "a1", "Diffusion", 1, 1).await;
     resync(&s).await;
     assert!(ids(&search(&s, "q=osmose").await).is_empty());
     assert_eq!(ids(&search(&s, "q=diffusion").await), ["teams:t1:a1"]);
+    assert_eq!(ids(&search(&s, "q=pipette").await), ["teams:t1:a3"]);
     assert!(ids(&search(&s, "q=referat").await).is_empty());
 }
 

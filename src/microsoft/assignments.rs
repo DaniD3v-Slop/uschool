@@ -155,6 +155,7 @@ impl Microsoft {
     }
 
     /// The own assignments with their instructions as text.
+    /// Every own assignment, without instructions: the list leaves them out.
     pub async fn task_texts(&self) -> Result<Vec<TaskText>> {
         let (teams, work) = tokio::try_join!(self.teams(), self.edu_json(&["me", "work"], "$top=200"))?;
         let classes: HashMap<String, String> = teams.into_iter().map(|t| (t.id, t.original)).collect();
@@ -167,11 +168,18 @@ impl Microsoft {
                     course: t.course.id,
                     course_name: t.course.name,
                     title: t.original,
-                    text: plain(a["instructions"]["content"].as_str().unwrap_or_default()),
+                    text: None,
                     modified: string(&a["lastModifiedDateTime"]),
                 }
             })
             .collect())
+    }
+
+    /// The instructions of an assignment of [`Self::task_texts`].
+    pub async fn instructions(&self, task: &str) -> Result<String> {
+        let (class, id) = task.strip_prefix("teams:").and_then(|t| t.split_once(':')).ok_or_else(Error::bad_id)?;
+        let a = self.edu_json(&["classes", class, "assignments", id], "$select=instructions").await?;
+        Ok(plain(a["instructions"]["content"].as_str().unwrap_or_default()))
     }
 
     pub async fn assignment(&self, class: &str, id: &str) -> Result<Detail> {

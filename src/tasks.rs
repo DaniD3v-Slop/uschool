@@ -40,8 +40,8 @@ pub struct TaskText {
     /// The service's name of the course.
     pub course_name: String,
     pub title: String,
-    /// The instructions.
-    pub text: String,
+    /// The instructions; none when the list leaves them out, so they're read one by one when `modified` changed.
+    pub text: Option<String>,
     pub modified: Option<String>,
 }
 

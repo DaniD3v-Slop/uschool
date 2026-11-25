@@ -122,7 +122,22 @@ async fn sync(app: &App, user: UserId) -> Result<()> {
     let teams = match app.ms.get(user) {
         Ok(ms) => {
             let files = teams(&app.db, user, &ms).await;
-            files.and(ms.task_texts().await.and_then(|t| assignments(&app.db, user, "teams:", &t)))
+            let tasks = async {
+                let tasks = ms.task_texts().await?;
+                // One that fails is read again next time; the others are read now.
+                let mut failed = Ok(());
+                for t in assignments(&app.db, user, "teams:", &tasks)? {
+                    match ms.instructions(&t.id).await {
+                        Ok(text) => {
+                            let doc = instructions(&text);
+                            app.db.write(|c| store(c, user, &t.id, t.modified.as_deref().unwrap_or_default(), &doc))?;
+                        }
+                        Err(e) => failed = failed.and(Err(e)),
+                    }
+                }
+                failed
+            };
+            files.and(tasks.await)
         }
         Err(e) if e.is(Code::NotConnected) => forget(&app.db, user, "teams:"),
         Err(e) => Err(e),
@@ -131,7 +146,7 @@ async fn sync(app: &App, user: UserId) -> Result<()> {
         Ok(courses) => {
             let files = moodle(&app.db, user, courses);
             let tasks = app.moodle.task_texts(user).await;
-            files.and(tasks.and_then(|t| assignments(&app.db, user, "moodle:", &t)))
+            files.and(tasks.and_then(|t| assignments(&app.db, user, "moodle:", &t).map(drop)))
         }
         Err(e) if e.is(Code::NotConnected) => forget(&app.db, user, "moodle:"),
         Err(e) => Err(e),
@@ -254,16 +269,25 @@ fn moodle(db: &Db, user: UserId, courses: Vec<(i64, String, Result<Vec<FileLink>
     drop_others(db, user, "moodle:", &kept)
 }
 
-/// Replaces the user's assignments with ids of `prefix`; their text is the instructions.
-fn assignments(db: &Db, user: UserId, prefix: &str, tasks: &[TaskText]) -> Result<()> {
-    let docs: Vec<(&TaskText, String, Doc)> = tasks
+/// An assignment's text.
+fn instructions(text: &str) -> Doc {
+    let mut doc = Doc::new(text.as_bytes().to_vec(), Text::Plain);
+    // Instructions are short: lines tell nothing.
+    doc.chunks.iter_mut().for_each(|c| c.at.clear());
+    doc
+}
+
+/// Replaces the user's assignments with ids of `prefix`; their text is the instructions. Answers the ones without
+/// instructions whose text is to be read, by their `modified` version.
+fn assignments<'a>(db: &Db, user: UserId, prefix: &str, tasks: &'a [TaskText]) -> Result<Vec<&'a TaskText>> {
+    let docs: Vec<(&TaskText, String, Option<Doc>)> = tasks
         .iter()
-        .map(|t| {
-            let mut doc = Doc::new(t.text.clone().into_bytes(), Text::Plain);
-            // Instructions are short: lines tell nothing.
-            doc.chunks.iter_mut().for_each(|c| c.at.clear());
-            let version = doc.hash.iter().map(|b| format!("{b:02x}")).collect();
-            (t, version, doc)
+        .map(|t| match &t.text {
+            Some(text) => {
+                let doc = instructions(text);
+                (t, doc.hash.iter().map(|b| format!("{b:02x}")).collect(), Some(doc))
+            }
+            None => (t, t.modified.clone().unwrap_or_default(), None),
         })
         .collect();
     db.write(|c| {
@@ -278,7 +302,7 @@ fn assignments(db: &Db, user: UserId, prefix: &str, tasks: &[TaskText]) -> Resul
                 place: &t.course_name,
                 modified: t.modified.as_deref(),
                 version,
-                size: Some(t.text.len() as u64),
+                size: t.text.as_ref().map(|x| x.len() as u64),
             };
             put(&tx, user, &entry)?;
         }
@@ -291,13 +315,17 @@ fn assignments(db: &Db, user: UserId, prefix: &str, tasks: &[TaskText]) -> Resul
         tx.commit()
     })?;
     let sql = "SELECT 1 FROM items WHERE user_id = ?1 AND ref = ?2 AND doc_id IS NULL";
+    let mut unread = vec![];
     for (t, version, doc) in &docs {
-        db.write(|c| match c.query_row(sql, (user, &t.id), |_| Ok(())).optional()? {
-            Some(()) => store(c, user, &t.id, version, doc),
-            None => Ok(()),
+        let unlinked = db.write(|c| match (c.query_row(sql, (user, &t.id), |_| Ok(())).optional()?, doc) {
+            (Some(()), Some(doc)) => store(c, user, &t.id, version, doc).map(|()| false),
+            (unlinked, _) => Ok(unlinked.is_some()),
         })?;
+        if unlinked {
+            unread.push(*t);
+        }
     }
-    Ok(())
+    Ok(unread)
 }
 
 /// Adds or updates a file or an assignment; a new version drops the old text.
@@ -366,7 +394,7 @@ fn drop_others(db: &Db, user: UserId, prefix: &str, kept: &[String]) -> Result<(
 /// Removes everything of a service the user isn't connected to.
 fn forget(db: &Db, user: UserId, prefix: &str) -> Result<()> {
     drop_others(db, user, prefix, &[])?;
-    assignments(db, user, prefix, &[])
+    assignments(db, user, prefix, &[]).map(drop)
 }
 
 /// How a file's text is read.

@@ -456,7 +456,7 @@ impl Moodle {
                     course: course.clone(),
                     course_name: plain(&c.fullname),
                     title: plain(&a.name),
-                    text: text(&a.intro),
+                    text: Some(text(&a.intro)),
                     modified: None,
                 })
             })
