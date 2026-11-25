@@ -35,8 +35,12 @@ pub struct Person {
 }
 
 impl Microsoft {
-    /// People matching `q`, best first.
+    /// People matching `q`, best first; none for less than two characters.
     pub async fn people(&self, q: &str) -> Result<Vec<Person>> {
+        if q.trim().chars().count() < 2 {
+            return Ok(Vec::new());
+        }
+
         // One quoted phrase: Graph reads hyphens and quotes as search syntax otherwise.
         let phrase = truncate(q.replace(['"', '\\'], " ").split_whitespace().collect::<Vec<_>>().join(" "), 60);
         let q = utf8_percent_encode(&format!("\"{phrase}\""), NON_ALPHANUMERIC).to_string();

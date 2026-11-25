@@ -244,11 +244,7 @@ struct Search {
 }
 
 async fn people(Ms(ms): Ms, Query(q): Query<Search>) -> Result<Json<Vec<people::Person>>> {
-    let q = q.q.trim();
-    if q.chars().count() < 2 {
-        return Ok(Json(Vec::new()));
-    }
-    Ok(Json(ms.people(q).await?))
+    Ok(Json(ms.people(&q.q).await?))
 }
 
 #[derive(Deserialize)]

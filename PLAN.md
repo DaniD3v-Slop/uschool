@@ -85,6 +85,8 @@ AI-written (fullslop mode).
       one. Own names and hidden flags for people are prefs of kind `person`.
 
 - MCP tools (2026-11-25):
+  - The website's API and the MCP are two thin wrappers around the same service methods; rules such as
+    validation, limits and own names live in the services, not in either wrapper (2026-11-25).
   - Few tools that each do more, organized like API v1 and taking its opaque ids; one-line descriptions, compact
     text answers (one line per item with its id, lists capped with a cursor), no outputSchema. A test fails when the
     `tools/list` answer grows past a fixed size.
