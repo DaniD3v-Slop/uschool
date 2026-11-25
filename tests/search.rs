@@ -139,7 +139,11 @@ async fn files_are_found_by_name_and_text_in_teams_and_moodle() {
     )
     .await;
     Mock::given(path("/webservice/pluginfile.php/5/mod_resource/content/1/zelle.txt"))
-        .respond_with(ResponseTemplate::new(200).set_body_raw("Die Mitochondrien atmen.", "text/plain"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_raw("Die Mitochondrien atmen.", "text/plain")
+                .insert_header("content-disposition", "inline"),
+        )
         .mount(&mock)
         .await;
 

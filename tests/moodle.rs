@@ -265,7 +265,11 @@ async fn adding_a_file_keeps_the_files_already_handed_in() {
     assignment(&mock, json!([file(&mock, "a.pdf")])).await;
     Mock::given(method("GET"))
         .and(path("/webservice/pluginfile.php/1/assignsubmission_file/submission_files/9/a.pdf"))
-        .respond_with(ResponseTemplate::new(200).set_body_raw("old", "application/pdf"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_raw("old", "application/pdf")
+                .insert_header("content-disposition", "inline"),
+        )
         .mount(&mock)
         .await;
     ws(&mock, "core_files_get_unused_draft_itemid", json!({"itemid": 77})).await;
@@ -391,7 +395,11 @@ async fn files_stream_from_the_site_only() {
     Mock::given(path("/pluginfile.php/1/a.html")).respond_with(ResponseTemplate::new(200)).expect(0).mount(&mock).await;
     Mock::given(method("GET"))
         .and(path("/webservice/pluginfile.php/1/a.html"))
-        .respond_with(ResponseTemplate::new(200).set_body_raw("<script>x</script>", "text/html"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_raw("<script>x</script>", "text/html")
+                .insert_header("content-disposition", "inline"),
+        )
         .mount(&mock)
         .await;
 
@@ -405,6 +413,31 @@ async fn files_stream_from_the_site_only() {
     let seen = mock.received_requests().await.unwrap();
     let get = seen.iter().find(|r| r.url.path().ends_with("a.html")).unwrap();
     assert!(get.url.query().unwrap().contains("token=TK1"));
+}
+
+/// Moodle answers file errors as JSON, but a course's own JSON file is a file.
+#[tokio::test]
+async fn a_json_file_is_a_file() {
+    let (mock, s) = moodle().await;
+    accepts(&mock).await;
+    connect(&s).await;
+    Mock::given(path("/webservice/pluginfile.php/1/data.json"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_raw(r#"{"cells": 3}"#, "application/json")
+                .insert_header("content-disposition", "inline"),
+        )
+        .mount(&mock)
+        .await;
+    Mock::given(path("/webservice/pluginfile.php/1/gone.json"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"error": "x", "errorcode": "filenotfound"})))
+        .mount(&mock)
+        .await;
+
+    let res = s.get(&FileId::href("moodle:file:1/data.json")).await;
+    assert_eq!(res.status(), 200);
+    assert_eq!(common::body(res).await, r#"{"cells": 3}"#.as_bytes());
+    assert_ne!(s.get(&FileId::href("moodle:file:1/gone.json")).await.status(), 200);
 }
 
 /// A login the website refuses stays refused across restarts, until the user saves it again.

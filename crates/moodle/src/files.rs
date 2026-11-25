@@ -83,13 +83,13 @@ impl Client {
         Ok(url)
     }
 
-    /// Opens a file of the site; Moodle answers file errors with a JSON exception and HTTP 200 or 404.
+    /// Opens a file of the site. Moodle's `send_file` names every file it sends; its errors carry no name.
     pub async fn open_file(&self, raw: &str, token: &str) -> Result<File> {
         let url = self.file_url(raw, token)?;
         let fallback = url.path_segments().and_then(|mut s| s.next_back()).map(percent_decode).unwrap_or_default();
         let res = self.http.get(url).send().await.map_err(|e| Error::transport("File", e))?;
         let status = res.status().as_u16();
-        if status == 200 && mime(res.headers()) != "application/json" {
+        if status == 200 && res.headers().contains_key(CONTENT_DISPOSITION) {
             return Ok(File::new(res, &fallback));
         }
         let body = read("File", res).await.unwrap_or_default();
