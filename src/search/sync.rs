@@ -510,7 +510,7 @@ async fn index(app: &App, user: UserId) -> Result<()> {
                     Some(_) => None,
                     None => Some(extractor.turn().await),
                 };
-                let hash = Sha256::digest(&data).to_vec();
+                let hash = key(f.mime, &data);
                 // The same content under another name. A doc gone since stays gone: the file waits for the next sync.
                 let known = "UPDATE items SET doc_id = (SELECT id FROM docs WHERE hash = ?4)
                              WHERE user_id = ?1 AND ref = ?2 AND version = ?3 AND EXISTS (SELECT 1 FROM docs WHERE hash = ?4)";
@@ -573,7 +573,7 @@ struct Chunk {
 impl Doc {
     /// Text that isn't UTF-8 gets no chunks.
     fn new(data: Vec<u8>, kind: Text) -> Self {
-        let hash = Sha256::digest(&data).to_vec();
+        let hash = key(if kind == Text::Html { "html" } else { "plain" }, &data);
         let text = String::from_utf8(data).ok().map(|t| if kind == Text::Html { plain(&t) } else { t });
         let chunks = chunks(text.as_deref().unwrap_or_default());
         let chunks = chunks.into_iter().map(|(line, text)| Chunk { at: format!("line {line}"), page: None, text });
@@ -595,6 +595,11 @@ impl Doc {
         }
         Self { hash, chunks: out }
     }
+}
+
+/// A doc's key: the same bytes read another way are another text.
+fn key(reader: &str, data: &[u8]) -> Vec<u8> {
+    Sha256::new().chain_update(reader).chain_update([0]).chain_update(data).finalize().to_vec()
 }
 
 /// Links the item to the doc of this content, storing it first when new.

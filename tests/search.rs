@@ -560,3 +560,30 @@ async fn pages_neither_repeat_nor_skip_hits() {
     }
     assert_eq!(paged, ids(&whole));
 }
+
+#[tokio::test]
+async fn the_same_bytes_read_two_ways_are_two_texts() {
+    let (mock, s) = with_extractor(Some("/extract")).await;
+    let items = json!([{"id": "root", "name": "root", "folder": {}, "root": {}},
+        file("f5", "Notiz.txt", "text/plain", "h5"), file("f6", "Scan.pdf", "application/pdf", "h6")]);
+    Mock::given(path(format!("{DRIVE}/root/delta")))
+        .respond_with(ResponseTemplate::new(200).set_body_json(page(&mock, items, "t2")))
+        .mount(&mock)
+        .await;
+    // Not UTF-8, so as text it has none.
+    let bytes = b"%PDF-1.4 \xff\xfe obj".to_vec();
+    for (id, name, mime) in [("f5", "Notiz.txt", "text/plain"), ("f6", "Scan.pdf", "application/pdf")] {
+        graph(&mock, &format!("{DRIVE}/items/{id}"), json!({"name": name, "file": {"mimeType": mime}})).await;
+        Mock::given(path(format!("{DRIVE}/items/{id}/content")))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(bytes.clone()))
+            .mount(&mock)
+            .await;
+    }
+    Mock::given(path("/extract"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([{"page": 1, "text": "Sehr geehrte Eltern"}])))
+        .expect(1)
+        .mount(&mock)
+        .await;
+
+    assert_eq!(ids(&search(&s, "q=eltern").await), ["drive:b!d:f6"]);
+}
