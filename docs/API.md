@@ -248,6 +248,7 @@ Tools (written by an AI) answer compact text, one line per item. Items are named
 | `chat:{chat}`, `message:{chat}:{message}` | a chat, one of the user's own messages |
 | `file:{file id}` | a file or Teams folder (`/api/v1/files/{id}` ids) |
 | `mail:{id}`, `person:{id}`, `book:{id}`, `choice:{course}:{cmid}` | a mail, a person, a school book, a Moodle choice |
+| `publication:{cmid}` | a Moodle publication: own and shared files |
 
 | Tool | Scope | Does |
 |---|---|---|
@@ -256,7 +257,8 @@ Tools (written by an AI) answer compact text, one line per item. Items are named
 | `send(to, text)` | `send` | a Teams message to a chat, channel or person (opens the chat) |
 | `mail_send(to, subject, text, reply_to?)` | `mail_send` | a plain text mail; `reply_to` a mail ref |
 | `edit(message, text)`, `delete(message)` | `edit`, `delete` | one of the user's own messages |
-| `remove_file(target, file)` | `remove_file` | a file of the own work on a task (the `file=` that `read` shows) |
+| `upload(target, name, text \| from)` | `upload` | a file into the own work on a task or a publication (`target`), from `text` or copied from a file ref (`from`, which also needs `files`); Moodle replaces a file of the same name |
+| `remove_file(target, file)` | `remove_file` | a file of the own work on a task or publication (the `file=` that `read` shows) |
 | `toggle_turn_in(task)` | `toggle_turn_in` | turns in, or undoes a Teams turn in; Moodle can't undo |
 | `excuse(day, reason)` | `excuse` | the reason for an absence day in the excuse letter; stays local |
 | `vote(choice, options)` | `vote` | answers a Moodle choice with `option=` ids |

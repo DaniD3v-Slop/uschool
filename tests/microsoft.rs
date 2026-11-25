@@ -678,6 +678,57 @@ async fn upload_goes_in_chunks_to_the_upload_session() {
 }
 
 #[tokio::test]
+async fn mcp_upload_sends_text_to_the_upload_session() {
+    let mock = MockServer::start().await;
+    tokens(&mock).await;
+    assignment_mocks(&mock).await;
+    Mock::given(method("POST"))
+        .and(path("/graph/drives/b!sub/items/folder:/notes.txt:/createUploadSession"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(json!({"uploadUrl": format!("{}/upload/2", mock.uri())})),
+        )
+        .mount(&mock)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/upload/2"))
+        .and(header("content-range", "bytes 0-4/5"))
+        .respond_with(
+            ResponseTemplate::new(201)
+                .set_body_json(json!({"id": "new", "name": "notes.txt", "parentReference": {"driveId": "b!sub"}})),
+        )
+        .mount(&mock)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/edu/classes/t1/assignments/a2/submissions/s1/resources"))
+        .respond_with(ResponseTemplate::new(201).set_body_json(json!({"id": "r9"})))
+        .mount(&mock)
+        .await;
+    let s = connected(&mock, Some("rt")).await;
+    let token = mcp_tokens(&s, &["upload"]).await;
+    let token = token["access_token"].as_str().unwrap();
+    let call = |args: Value| {
+        mcp(
+            token,
+            json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "upload", "arguments": args}}),
+        )
+    };
+
+    let both = json!({"target": "task:teams:t1:a2", "name": "notes.txt", "text": "x", "from": "file:drive:b!sub:i1"});
+    assert_eq!(body_json(s.send(call(both)).await).await["result"]["content"][0]["text"], "Give either text or from");
+    // Copying a file needs the files scope as well.
+    let from = json!({"target": "task:teams:t1:a2", "name": "notes.txt", "from": "file:drive:b!sub:i1"});
+    let res = body_json(s.send(call(from)).await).await;
+    assert!(res["result"]["content"][0]["text"].as_str().unwrap().ends_with("allow files"), "{res}");
+
+    let text = json!({"target": "task:teams:t1:a2", "name": "notes.txt", "text": "hello"});
+    let res = body_json(s.send(call(text)).await).await;
+    assert_eq!(res["result"]["content"][0]["text"], "Uploaded.", "{res}");
+    let seen = mock.received_requests().await.unwrap();
+    let put = seen.iter().find(|r| r.method.as_str() == "PUT").unwrap();
+    assert_eq!(put.body, b"hello");
+}
+
+#[tokio::test]
 async fn mcp_lists_courses_and_checks_ids() {
     let mock = MockServer::start().await;
     tokens(&mock).await;

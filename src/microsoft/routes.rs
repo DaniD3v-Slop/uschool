@@ -27,7 +27,7 @@ use crate::{
     error::{Error, Result},
     extract::{Json as Payload, Path, Query},
     file,
-    uploads::Uploads,
+    uploads::{Uploads, file_name},
 };
 
 /// The largest file the own work takes through the server.
@@ -288,9 +288,9 @@ async fn upload(
     body: Body,
 ) -> Result<Json<Resource>> {
     let size = headers.get(header::CONTENT_LENGTH).and_then(|v| v.to_str().ok()?.parse::<u64>().ok()).unwrap_or(0);
-    let name: String = q.name.trim().replace(['/', '\\'], "_").chars().take(200).collect();
-    if name.is_empty() || !(1..=MAX_UPLOAD).contains(&size) {
-        return Err(Error::bad("Empty, too big or no name"));
+    let name = file_name(&q.name)?;
+    if !(1..=MAX_UPLOAD).contains(&size) {
+        return Err(Error::bad("Empty or too big"));
     }
     Ok(Json(ms.upload(&class, &id, &name, size, body.into_data_stream()).await?))
 }

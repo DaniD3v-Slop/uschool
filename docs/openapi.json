@@ -4819,6 +4819,7 @@
           "mail_send",
           "edit",
           "delete",
+          "upload",
           "remove_file",
           "toggle_turn_in",
           "excuse",

@@ -37,6 +37,7 @@ export const SCOPE_TEXT: Record<Scope, string> = {
   mail_send: 'Send mail',
   edit: 'Edit your chat messages',
   delete: 'Delete your chat messages',
+  upload: 'Upload files to your assignments and Moodle publications',
   remove_file: 'Remove files from your assignments',
   toggle_turn_in: 'Turn assignments in and take them back',
   excuse: 'Write reasons into your excuse letter',

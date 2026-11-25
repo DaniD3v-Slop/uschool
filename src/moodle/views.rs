@@ -261,9 +261,9 @@ pub struct ChoiceOption {
 #[schema(as = moodle::Publication)]
 pub struct Publication {
     cmid: i64,
-    own: Vec<Own>,
-    files: Vec<Shared>,
-    can_upload: bool,
+    pub own: Vec<Own>,
+    pub files: Vec<Shared>,
+    pub can_upload: bool,
 }
 
 /// An own file; everyone in the course sees it.
@@ -271,10 +271,10 @@ pub struct Publication {
 #[schema(as = moodle::Own)]
 pub struct Own {
     /// The file id: `moodle:pub:{cmid}:{id}`.
-    id: String,
-    name: String,
+    pub id: String,
+    pub name: String,
     /// Moodle's approval note, "" when none.
-    state: String,
+    pub state: String,
 }
 
 /// A file everyone in the course sees.
@@ -282,10 +282,10 @@ pub struct Own {
 #[schema(as = moodle::Shared)]
 pub struct Shared {
     /// The file id: `moodle:pub:{cmid}:{id}`.
-    id: String,
-    name: String,
-    modified: String,
-    by: String,
+    pub id: String,
+    pub name: String,
+    pub modified: String,
+    pub by: String,
 }
 
 impl Moodle {

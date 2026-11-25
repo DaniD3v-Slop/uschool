@@ -2,20 +2,27 @@
 //! scope.
 
 use axum::http::request::Parts;
+use bytes::Bytes;
+use futures_util::stream;
 use rmcp::{
     handler::server::{common::Extension, wrapper::Parameters},
     schemars::JsonSchema,
     tool, tool_router,
 };
 use serde::Deserialize;
+use tokio_util::io::ReaderStream;
 
 use super::{
     Mcp, ToolResult, fail,
     refs::{Ref, Task},
 };
 use crate::{
+    db::UserId,
+    file,
     microsoft::mail::{Draft, Mode, paragraphs},
+    oauth::Scope,
     untis::iso_date,
+    uploads::{Taken, Uploads, file_name},
 };
 
 #[derive(Deserialize, JsonSchema)]
@@ -33,7 +40,7 @@ pub struct MailSend {
     #[serde(default)]
     subject: String,
     text: String,
-    /// A mail ref to reply to; the reply quotes it.
+    /// A mail ref to reply to.
     reply_to: Option<String>,
 }
 
@@ -50,10 +57,20 @@ pub struct Delete {
 }
 
 #[derive(Deserialize, JsonSchema)]
-pub struct RemoveFile {
-    /// The task.
+pub struct Upload {
+    /// A task or publication ref.
     target: String,
-    /// The file= that read shows under the own work.
+    name: String,
+    text: Option<String>,
+    /// Or a file ref to copy.
+    from: Option<String>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+pub struct RemoveFile {
+    /// A task or publication ref.
+    target: String,
+    /// A file= from read.
     file: String,
 }
 
@@ -80,6 +97,20 @@ fn message(r: &str) -> Result<(String, String), String> {
     match r.parse()? {
         Ref::Message { chat, id } => Ok((chat, id)),
         _ => Err("message: give a message ref".into()),
+    }
+}
+
+/// Where a file goes: a task's own work or a Moodle publication.
+enum Target {
+    Task(Task),
+    Publication(i64),
+}
+
+fn target(r: &str) -> Result<Target, String> {
+    match r.parse()? {
+        Ref::Task(t) => Ok(Target::Task(t)),
+        Ref::Publication(cmid) => Ok(Target::Publication(cmid)),
+        _ => Err("target: give a task or publication ref".into()),
     }
 }
 
@@ -144,7 +175,39 @@ impl Mcp {
     }
 
     #[tool(
-        description = "Remove a file from the user's own work on a task.",
+        description = "Add a file to the user's work on a task or a Moodle publication; Moodle replaces a same-named one.",
+        annotations(read_only_hint = false, destructive_hint = false, open_world_hint = true)
+    )]
+    async fn upload(&self, Extension(parts): Extension<Parts>, Parameters(p): Parameters<Upload>) -> ToolResult {
+        let user = self.user(&parts)?;
+        let to = target(&p.target)?;
+        let name = file_name(&p.name).map_err(fail)?;
+        let uploads = &self.app.uploads;
+        let taken = match (p.text, p.from) {
+            (Some(text), None) => {
+                let mut t = uploads.spool(user, &name, stream::iter([Ok::<_, String>(Bytes::from(text))])).await;
+                if let Ok(t) = &mut t {
+                    t.kind = "text/plain; charset=utf-8".into();
+                }
+                t
+            }
+            (None, Some(from)) => {
+                let Ref::File(id) = from.parse()? else { return Err("from: give a file ref".into()) };
+                self.need(&parts, Scope::Files)?;
+                let opened = file::open_file(&self.app, user, id).await.map_err(fail)?;
+                uploads.spool(user, &name, opened.body.bytes_stream()).await
+            }
+            _ => return Err("Give either text or from".into()),
+        }
+        .map_err(fail)?;
+        let done = self.put(user, &parts, to, &taken).await;
+        Uploads::remove(std::slice::from_ref(&taken)).await;
+        done?;
+        Ok("Uploaded.".into())
+    }
+
+    #[tool(
+        description = "Remove one of the user's files from a task or publication.",
         annotations(read_only_hint = false, destructive_hint = true, open_world_hint = true)
     )]
     async fn remove_file(
@@ -152,14 +215,17 @@ impl Mcp {
         Extension(parts): Extension<Parts>,
         Parameters(p): Parameters<RemoveFile>,
     ) -> ToolResult {
-        match task(&p.target)? {
-            Task::Teams { class, id } => self.ms(&parts)?.remove_file(&class, &id, &p.file).await.map_err(fail)?,
-            Task::Moodle { course, cmid } => {
-                let user = self.user(&parts)?;
-                let m = &self.app.moodle;
+        let user = self.user(&parts)?;
+        let m = &self.app.moodle;
+        match target(&p.target)? {
+            Target::Task(Task::Teams { class, id }) => {
+                self.ms(&parts)?.remove_file(&class, &id, &p.file).await.map_err(fail)?;
+            }
+            Target::Task(Task::Moodle { course, cmid }) => {
                 let (a, _) = m.find_assignment(user, cmid, course).await.map_err(fail)?;
                 m.save_submission(user, &a, &[], &[p.file], None).await.map_err(fail)?;
             }
+            Target::Publication(cmid) => m.change_publication(user, cmid, &[], &[p.file]).await.map_err(fail)?,
         }
         Ok("Removed.".into())
     }
@@ -208,5 +274,25 @@ impl Mcp {
         let Ref::Choice { course, cmid } = p.choice.parse()? else { return Err("choice: give a choice ref".into()) };
         self.app.moodle.answer_choice(self.user(&parts)?, cmid, course, p.options).await.map_err(fail)?;
         Ok("Voted.".into())
+    }
+}
+
+impl Mcp {
+    async fn put(&self, user: UserId, parts: &Parts, to: Target, file: &Taken) -> Result<(), String> {
+        let m = &self.app.moodle;
+        match to {
+            Target::Task(Task::Teams { class, id }) => {
+                let body = ReaderStream::new(tokio::fs::File::open(&file.path).await.map_err(|e| e.to_string())?);
+                self.ms(parts)?.upload(&class, &id, &file.name, file.size, body).await.map_err(fail)?;
+            }
+            Target::Task(Task::Moodle { course, cmid }) => {
+                let (a, _) = m.find_assignment(user, cmid, course).await.map_err(fail)?;
+                m.save_submission(user, &a, std::slice::from_ref(file), &[], None).await.map_err(fail)?;
+            }
+            Target::Publication(cmid) => {
+                m.change_publication(user, cmid, std::slice::from_ref(file), &[]).await.map_err(fail)?
+            }
+        }
+        Ok(())
     }
 }

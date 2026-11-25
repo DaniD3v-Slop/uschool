@@ -64,6 +64,7 @@ pub enum Scope {
     MailSend,
     Edit,
     Delete,
+    Upload,
     RemoveFile,
     ToggleTurnIn,
     Excuse,
@@ -71,7 +72,7 @@ pub enum Scope {
 }
 
 impl Scope {
-    const ALL: [Self; 18] = [
+    const ALL: [Self; 19] = [
         Self::Tasks,
         Self::Courses,
         Self::Chats,
@@ -86,6 +87,7 @@ impl Scope {
         Self::MailSend,
         Self::Edit,
         Self::Delete,
+        Self::Upload,
         Self::RemoveFile,
         Self::ToggleTurnIn,
         Self::Excuse,
@@ -108,6 +110,7 @@ impl Scope {
             Self::MailSend => "mail_send",
             Self::Edit => "edit",
             Self::Delete => "delete",
+            Self::Upload => "upload",
             Self::RemoveFile => "remove_file",
             Self::ToggleTurnIn => "toggle_turn_in",
             Self::Excuse => "excuse",
@@ -128,6 +131,7 @@ impl Scope {
                 | Self::MailSend
                 | Self::Edit
                 | Self::Delete
+                | Self::Upload
                 | Self::RemoveFile
                 | Self::ToggleTurnIn
                 | Self::Excuse

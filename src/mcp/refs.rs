@@ -30,6 +30,8 @@ pub enum Ref {
         course: i64,
         cmid: i64,
     },
+    /// `publication:{cmid}`: a Moodle folder the whole course shares.
+    Publication(i64),
 }
 
 pub enum Task {
@@ -47,7 +49,7 @@ impl Ref {
     pub fn scope(&self) -> Scope {
         match self {
             Self::Task(_) => Scope::Tasks,
-            Self::Course(_) => Scope::Courses,
+            Self::Course(_) | Self::Publication(_) => Scope::Courses,
             Self::Chat(_) | Self::Channel { .. } | Self::Message { .. } => Scope::Messages,
             Self::File(_) => Scope::Files,
             Self::Mail(_) => Scope::Mail,
@@ -97,6 +99,7 @@ impl FromStr for Ref {
             "person" => Some(Self::Person(rest.into())),
             "book" => rest.parse().ok().map(Self::Book),
             "choice" => numbers(rest).map(|(course, cmid)| Self::Choice { course, cmid }),
+            "publication" => rest.parse().ok().map(Self::Publication),
             _ => None,
         };
         parsed.ok_or_else(bad)

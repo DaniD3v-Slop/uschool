@@ -65,6 +65,15 @@ fn too_big(limit: u64) -> Error {
     }
 }
 
+/// A name safe to save and to send on: no path separators, at most 200 characters.
+pub fn file_name(name: &str) -> Result<String> {
+    let name: String = name.trim().replace(['/', '\\'], "_").chars().take(200).collect();
+    if name.is_empty() {
+        return Err(Error::bad("A file name is needed"));
+    }
+    Ok(name)
+}
+
 impl Uploads {
     pub fn new(dir: PathBuf) -> Self {
         Self { dir, quota: QUOTA, busy: Arc::default() }
@@ -85,10 +94,7 @@ impl Uploads {
         declared: Option<u64>,
         body: impl Stream<Item = Result<Bytes, E>>,
     ) -> Result<(String, u64)> {
-        let name: String = name.trim().replace(['/', '\\'], "_").chars().take(200).collect();
-        if name.is_empty() {
-            return Err(Error::bad("A file name is needed"));
-        }
+        let name = file_name(name)?;
         if declared.is_some_and(|n| n > MAX_UPLOAD) {
             return Err(too_big(MAX_UPLOAD));
         }

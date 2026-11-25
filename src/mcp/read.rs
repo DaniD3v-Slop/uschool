@@ -104,6 +104,7 @@ impl Mcp {
                         let r = match &*m.kind {
                             "assign" => format!(" ref=task:moodle:{id}:{}", m.cmid),
                             "choice" => format!(" ref=choice:{id}:{}", m.cmid),
+                            "publication" => format!(" ref=publication:{}", m.cmid),
                             _ => String::new(),
                         };
                         let done = if m.done { " (done)" } else { "" };
@@ -157,6 +158,24 @@ impl Mcp {
                 let text = self.app.books.page_text(user, id, n).map_err(fail)?;
                 let label = book.pages.get(n.wrapping_sub(1)).map_or("", |p| p.label.as_str());
                 Ok(format!("# {} page {n} ({label})\n{}", book.title, if text.is_empty() { "No text." } else { &text }))
+            }
+            Ref::Publication(cmid) => {
+                let p = self.app.moodle.publication(user, cmid).await.map_err(fail)?;
+                let mut lines = vec![if p.can_upload { "Takes uploads." } else { "Closed for uploads." }.to_owned()];
+                if !p.own.is_empty() {
+                    lines.push("## Mine".into());
+                }
+                for f in &p.own {
+                    let state = if f.state.is_empty() { String::new() } else { format!(" ({})", f.state) };
+                    lines.push(format!("- {}{state} (file={} for remove_file) ref=file:{}", f.name, f.name, f.id));
+                }
+                if !p.files.is_empty() {
+                    lines.push("## Shared".into());
+                }
+                lines.extend(
+                    p.files.iter().map(|f| format!("- {} by {} {} ref=file:{}", f.name, f.by, f.modified, f.id)),
+                );
+                Ok(lines.join("\n"))
             }
             Ref::Choice { course, cmid } => {
                 let c = self.app.moodle.choice(user, cmid, course).await.map_err(fail)?;
