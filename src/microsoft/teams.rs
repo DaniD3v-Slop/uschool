@@ -13,7 +13,7 @@ use serde_json::Value;
 
 use super::{Microsoft, check};
 use crate::{
-    error::{Error, Result},
+    error::{Error, Result, Service},
     prefs::{Kind, Prefs},
 };
 
@@ -192,7 +192,7 @@ impl Microsoft {
     pub async fn channel_folder(&self, team: &str, channel: &str) -> Result<ChannelFolder> {
         let f: Value = self.graph(self.graph_url(&["teams", team, "channels", channel, "filesFolder"], None)).await?;
         let (Some(drive), Some(id)) = (f["parentReference"]["driveId"].as_str(), f["id"].as_str()) else {
-            return Err(Error::upstream(502, "channel has no files folder"));
+            return Err(Error::upstream(Service::Microsoft, 502, "channel has no files folder"));
         };
         Ok(ChannelFolder {
             items: self.folder(drive, id).await?.items,
@@ -235,7 +235,7 @@ impl Microsoft {
         let url = self.graph_url(&["drives", drive, "items", item, "content"], query);
         let req = self.bearer(Method::GET, url).await?;
         let body = check(req.send().await?).await.map_err(|e| match e {
-            Error::Upstream { status, .. } => Error::upstream(status, "download failed"),
+            Error::Upstream { status, .. } => Error::upstream(Service::Microsoft, status, "download failed"),
             e => e,
         })?;
         // SVG can carry scripts: never rendered on our origin.

@@ -20,7 +20,7 @@ use url::Url;
 use super::{COMPONENT, Microsoft, chats::escape, check, show, text};
 use crate::{
     db::UserId,
-    error::{Error, Result, truncate},
+    error::{Error, Result, Service, truncate},
 };
 
 /// All attachments of one mail together; Outlook's limit for school accounts is about this.
@@ -217,7 +217,7 @@ fn recipients(addrs: &[String]) -> Result<Vec<Value>> {
         .map(|a| {
             let a = a.trim();
             if !ADDRESS.is_match(a) {
-                return Err(Error::bad("bad_mail", format!("Bad address: {a}")));
+                return Err(Error::bad(format!("Bad address: {a}")));
             }
             Ok(json!({"emailAddress": {"address": a}}))
         })
@@ -282,7 +282,7 @@ impl Microsoft {
                 Url::parse(cursor)
                     .ok()
                     .filter(|u| u.as_str().starts_with(&own))
-                    .ok_or_else(|| Error::bad("bad_url", "Bad cursor"))?
+                    .ok_or_else(|| Error::bad("Bad cursor"))?
             }
             None => {
                 let mut query = format!("$top=50&$select={LIST_FIELDS}");
@@ -325,7 +325,7 @@ impl Microsoft {
         let parts = tokio::task::spawn_blocking(move || signed_leaves(&data))
             .await
             .map_err(|e| Error::Internal(std::io::Error::other(e)))?
-            .ok_or_else(|| Error::upstream(502, "Unreadable signed mail"))?;
+            .ok_or_else(|| Error::upstream(Service::Microsoft, 502, "Unreadable signed mail"))?;
         let parts = Arc::new(parts);
         self.signed.insert(key, parts.clone());
         Ok(parts)
@@ -462,13 +462,13 @@ impl Microsoft {
         let (action, mid) = match (mode.action(), id.as_deref()) {
             (None, None) => (None, ""),
             (Some(action), Some(mid)) => (Some(action), mid),
-            _ => return Err(Error::bad("bad_mail", "Bad mode")),
+            _ => return Err(Error::bad("Bad mode")),
         };
         if to.is_empty() {
-            return Err(Error::bad("bad_mail", "No recipient"));
+            return Err(Error::bad("No recipient"));
         }
         if files.iter().map(|f| f.data.len()).sum::<usize>() > MAX_FILES {
-            return Err(Error::bad("bad_file", format!("Attachments larger than {} MB", MAX_FILES >> 20)));
+            return Err(Error::bad(format!("Attachments larger than {} MB", MAX_FILES >> 20)));
         }
 
         let rcpt = json!({"toRecipients": recipients(&to)?, "ccRecipients": recipients(&cc)?});
@@ -486,7 +486,7 @@ impl Microsoft {
                     .await?
             }
         };
-        let id = text(&draft["id"]).ok_or_else(|| Error::upstream(502, "No draft id"))?;
+        let id = text(&draft["id"]).ok_or_else(|| Error::upstream(Service::Microsoft, 502, "No draft id"))?;
 
         let sent = async {
             if action.is_some() {
@@ -532,7 +532,7 @@ impl Microsoft {
         let segments = ["me", "messages", draft, "attachments", "createUploadSession"];
         let session: Value = self.outlook(Method::POST, &segments, None, Some(&item)).await?.json().await?;
         let Some(upload) = session["uploadUrl"].as_str().and_then(|u| Url::parse(u).ok()) else {
-            return Err(Error::upstream(502, "No upload URL"));
+            return Err(Error::upstream(Service::Microsoft, 502, "No upload URL"));
         };
 
         let data = Bytes::from(f.data);
@@ -564,7 +564,7 @@ impl Microsoft {
 
 /// The whole body, refused past `max` bytes whatever the upstream announced.
 async fn capped(res: Response, max: usize) -> Result<Vec<u8>> {
-    let too_large = || Error::upstream(502, format!("Signed mail larger than {} MB", max >> 20));
+    let too_large = || Error::upstream(Service::Microsoft, 502, format!("Signed mail larger than {} MB", max >> 20));
     if res.content_length().is_some_and(|n| n > max as u64) {
         return Err(too_large());
     }

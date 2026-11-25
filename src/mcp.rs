@@ -36,7 +36,7 @@ pub type ToolResult = Result<String, String>;
 /// The text a tool answers with on failure.
 pub fn fail(e: Error) -> String {
     match e {
-        Error::Upstream { status, detail } => format!("Microsoft error {status}: {detail}"),
+        Error::Upstream { service: Some(s), status, detail } => format!("{s:?} error {status}: {detail}"),
         e => e.to_string(),
     }
 }

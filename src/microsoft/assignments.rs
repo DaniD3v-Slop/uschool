@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use url::Url;
 
 use super::{COMPONENT, Microsoft, check, show, teams::DRIVE_ID, text};
-use crate::error::{Error, Result};
+use crate::error::{Error, Result, Service};
 
 const FILE_RESOURCE: &str = "#microsoft.education.assignments.api.educationFileResource";
 /// Upload session chunks have to be multiples of 320 KiB.
@@ -171,7 +171,7 @@ impl Microsoft {
     async fn my_submission(&self, class: &str, id: &str) -> Result<Value> {
         let subs: Value =
             self.edu(Method::GET, &["classes", class, "assignments", id, "submissions"], None).await?.json().await?;
-        values(&subs).first().cloned().ok_or_else(|| Error::upstream(404, "no submission"))
+        values(&subs).first().cloned().ok_or_else(|| Error::upstream(Service::Microsoft, 404, "no submission"))
     }
 
     /// Streams a file into the submission folder (a Graph upload session) and attaches it to the own work.
@@ -189,17 +189,18 @@ impl Microsoft {
             folder = string(&self.my_submission(class, id).await?["resourcesFolderUrl"]);
         }
         let Some(folder) = folder.filter(|f| f.starts_with(&self.drives_prefix())) else {
-            return Err(Error::upstream(502, "no submission folder"));
+            return Err(Error::upstream(Service::Microsoft, 502, "no submission folder"));
         };
 
         let session = format!("{folder}:/{}:/createUploadSession", utf8_percent_encode(name, COMPONENT));
-        let session = Url::parse(&session).map_err(|_| Error::upstream(502, "bad submission folder"))?;
+        let session =
+            Url::parse(&session).map_err(|_| Error::upstream(Service::Microsoft, 502, "bad submission folder"))?;
         let res = self.bearer(Method::POST, session).await?;
         let res =
             check(res.json(&json!({"item": {"@microsoft.graph.conflictBehavior": "rename"}})).send().await?).await?;
         let upload: Value = res.json().await?;
         let Some(upload_url) = upload["uploadUrl"].as_str().and_then(|u| Url::parse(u).ok()) else {
-            return Err(Error::upstream(502, "no upload URL"));
+            return Err(Error::upstream(Service::Microsoft, 502, "no upload URL"));
         };
 
         // The upload URL is pre-authenticated: no bearer token goes there.
@@ -212,9 +213,9 @@ impl Microsoft {
             let mut buf = BytesMut::with_capacity(CHUNK);
             let mut last = None;
             while let Some(part) = body.next().await {
-                let part = part.map_err(|e| Error::bad("bad_file", format!("upload aborted: {e}")))?;
+                let part = part.map_err(|e| Error::bad(format!("upload aborted: {e}")))?;
                 if sent + (buf.len() + part.len()) as u64 > size {
-                    return Err(Error::upstream(400, "size mismatch"));
+                    return Err(Error::upstream(Service::Microsoft, 400, "size mismatch"));
                 }
                 buf.extend_from_slice(&part);
                 while buf.len() >= CHUNK {
@@ -225,7 +226,7 @@ impl Microsoft {
                 }
             }
             if sent + buf.len() as u64 != size {
-                return Err(Error::upstream(400, "size mismatch"));
+                return Err(Error::upstream(Service::Microsoft, 400, "size mismatch"));
             }
             if !buf.is_empty() {
                 last = Some(check(put(buf.freeze(), sent).await?).await?);
@@ -241,9 +242,9 @@ impl Microsoft {
             }
         };
 
-        let item: Value = last.ok_or_else(|| Error::bad("bad_file", "Empty file"))?.json().await?;
+        let item: Value = last.ok_or_else(|| Error::bad("Empty file"))?.json().await?;
         let (Some(drive), Some(item_id)) = (item["parentReference"]["driveId"].as_str(), item["id"].as_str()) else {
-            return Err(Error::upstream(502, "upload answered without an item"));
+            return Err(Error::upstream(Service::Microsoft, 502, "upload answered without an item"));
         };
         let resource = json!({"resource": {
             "@odata.type": FILE_RESOURCE,
@@ -281,7 +282,7 @@ impl Microsoft {
             .as_str()
             .and_then(|u| Url::parse(u).ok())
             .filter(|u| u.scheme() == "https")
-            .ok_or_else(|| Error::upstream(502, "no web URL"))
+            .ok_or_else(|| Error::upstream(Service::Microsoft, 502, "no web URL"))
     }
 }
 

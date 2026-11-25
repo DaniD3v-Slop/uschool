@@ -15,7 +15,7 @@ use serde_json::Value;
 use url::Url;
 
 use super::{Microsoft, join};
-use crate::error::{Error, Result};
+use crate::error::{Error, Result, Service};
 
 /// The `logins.service` of the Microsoft account.
 pub const SERVICE: &str = "microsoft";
@@ -180,7 +180,7 @@ impl Microsoft {
         if let Some(token) = cached() {
             return Ok(token);
         }
-        let refresh = self.refresh.lock().expect("lock").clone().ok_or(Error::MsNotConnected)?;
+        let refresh = self.refresh.lock().expect("lock").clone().ok_or(Error::ms_not_connected())?;
         let form =
             [("client_id", CLIENT_ID), ("grant_type", "refresh_token"), ("refresh_token", &refresh), ("scope", scope)];
         let body: Value =
@@ -190,10 +190,10 @@ impl Microsoft {
             tracing::warn!("token refresh failed: {} {}", body["error"], body["error_codes"]);
             if matches!(body["error"].as_str(), Some("invalid_grant" | "interaction_required")) {
                 self.logout()?;
-                return Err(Error::MsNotConnected);
+                return Err(Error::ms_not_connected());
             }
             let detail = body["error_description"].as_str().unwrap_or("token refresh failed");
-            return Err(Error::upstream(502, detail));
+            return Err(Error::upstream(Service::Microsoft, 502, detail));
         };
 
         if let Some(rotated) = body["refresh_token"].as_str().filter(|r| *r != refresh) {
@@ -218,9 +218,10 @@ impl Microsoft {
         let (Some(token), Some(service)) =
             (a["tokens"]["skypeToken"].as_str(), a["regionGtms"]["chatService"].as_str())
         else {
-            return Err(Error::upstream(502, "authz answered without a skype token"));
+            return Err(Error::upstream(Service::Microsoft, 502, "authz answered without a skype token"));
         };
-        let chat_service = Url::parse(service).map_err(|_| Error::upstream(502, "bad chat service URL"))?;
+        let chat_service =
+            Url::parse(service).map_err(|_| Error::upstream(Service::Microsoft, 502, "bad chat service URL"))?;
         let expires = Instant::now() + Duration::from_secs(seconds(&a["tokens"]["expiresIn"]));
         *self.skype.lock().expect("lock") =
             Some(Skype { token: token.to_owned(), chat_service: chat_service.clone(), expires });

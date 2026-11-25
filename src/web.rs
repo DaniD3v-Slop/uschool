@@ -13,7 +13,10 @@ use tower_http::{
     set_header::SetResponseHeaderLayer,
 };
 
-use crate::{App, error::Error};
+use crate::{
+    App,
+    error::{Code, Error},
+};
 
 /// Refuses cross-site writes, like Go's `CrossOriginProtection`: browsers send `Sec-Fetch-Site`, older ones `Origin`.
 /// Requests without either (curl, MCP clients) aren't from a browser and pass.
@@ -22,7 +25,7 @@ pub async fn same_origin(req: Request, next: Next) -> Response {
     if safe || is_same_origin(req.headers()) {
         return next.run(req).await;
     }
-    Error::new(StatusCode::FORBIDDEN, "cross_origin", "Cross-origin request").into_response()
+    Error::new(StatusCode::FORBIDDEN, Code::Forbidden, "Cross-origin request").into_response()
 }
 
 fn is_same_origin(headers: &HeaderMap) -> bool {
@@ -98,12 +101,12 @@ pub fn website(app: &App) -> Router<App> {
 
 async fn page(pages: ServeDir<ServeFile>, req: Request) -> Response {
     if req.uri().path().starts_with("/api/") {
-        return Error::new(StatusCode::NOT_FOUND, "not_found", "Not found").into_response();
+        return Error::not_found("Not found").into_response();
     }
 
     let res = pages.oneshot(req).await.expect("ServeDir is infallible");
     if res.status() == StatusCode::NOT_FOUND {
-        return Error::new(StatusCode::SERVICE_UNAVAILABLE, "no_frontend", "Website not built").into_response();
+        return Error::new(StatusCode::SERVICE_UNAVAILABLE, Code::Unavailable, "Website not built").into_response();
     }
     res.into_response()
 }

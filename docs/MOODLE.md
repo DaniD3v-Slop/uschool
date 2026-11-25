@@ -54,7 +54,7 @@ Two ways in, both with that login:
 | web service | `login/token.php`, service `moodle_mobile_app` (the Moodle app's API); the key it returns is kept in `school.db` | everything with an API: courses, contents, timeline, grades, assignments, choices, files, uploads |
 | website session | the normal login form, cookies in memory only | the publication plugin, which has no API |
 
-**Never retry a rejected login** (the school locks accounts). A rejected password marks the login as blocked (a hash in `school.db`); every call fails with `moodle_not_connected` until the login is changed in Settings. An expired key is replaced once by a fresh login. A website session that ran out is logged in again once.
+**Never retry a rejected login** (the school locks accounts). A rejected password marks the login as blocked (a hash in `school.db`); every call fails with 409 `not_connected` until the login is changed in Settings. An expired key is replaced once by a fresh login. A website session that ran out is logged in again once.
 
 ## Speed
 

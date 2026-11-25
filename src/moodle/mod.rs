@@ -29,7 +29,7 @@ use sha2::{Digest, Sha256};
 use crate::{
     config::Config,
     db::{Db, UserId},
-    error::{Error, Result, truncate},
+    error::{Code, Error, Result, Service, truncate},
 };
 
 const SERVICE: &str = "moodle";
@@ -84,24 +84,26 @@ pub struct Moodle {
 }
 
 fn not_connected(detail: &str) -> Error {
-    Error::new(StatusCode::CONFLICT, "moodle_not_connected", detail)
+    Error::not_connected(Service::Moodle, detail)
 }
 
 /// The detail never contains a file address, since those carry the token.
 impl From<moodle::Error> for Error {
     fn from(e: moodle::Error) -> Self {
         use moodle::Error as E;
-        let status = match &e {
+        let (status, code) = match &e {
             E::InvalidLogin(_) => return not_connected("Moodle rejects the stored login"),
-            E::NotFound(_) => StatusCode::NOT_FOUND,
-            E::BadUrl(_) | E::Refused(_) => StatusCode::BAD_REQUEST,
-            E::InvalidToken | E::Moodle { .. } | E::WebLogin | E::LoggedOut | E::Http(_) => StatusCode::BAD_GATEWAY,
+            E::NotFound(_) => (StatusCode::NOT_FOUND, Code::NotFound),
+            E::BadUrl(_) | E::Refused(_) => (StatusCode::BAD_REQUEST, Code::BadRequest),
+            E::InvalidToken | E::Moodle { .. } | E::WebLogin | E::LoggedOut | E::Http(_) => {
+                (StatusCode::BAD_GATEWAY, Code::Upstream)
+            }
         };
         if status == StatusCode::BAD_GATEWAY {
             let code = if let E::Moodle { code, .. } = &e { code.as_str() } else { "" };
             tracing::warn!(code, "moodle: {e}");
         }
-        Error::new(status, "moodle", truncate(e.to_string(), 300))
+        Error::new(status, code, truncate(e.to_string(), 300)).of(Service::Moodle)
     }
 }
 
@@ -188,7 +190,7 @@ impl Moodle {
 
     /// Stores the login only after Moodle accepted it once.
     pub async fn set_login(&self, user: UserId, input: LoginInput) -> Result<()> {
-        let fail = |m: &str| Error::bad("moodle_login", m);
+        let fail = |m: &str| Error::login_refused(Service::Moodle, m);
         let url = input.url.trim().trim_end_matches('/');
         if !url.is_empty() && url != self.site() {
             return Err(fail(&format!("This server connects to {} only", self.site())));
@@ -356,5 +358,5 @@ fn check(step: &str, warnings: &[moodle::ws::Warning]) -> Result<()> {
         let text = [&*w.message, &*w.item].into_iter().filter(|p| !p.is_empty()).collect::<Vec<_>>().join(" ");
         if w.warningcode.is_empty() { text } else { format!("{text} ({})", &*w.warningcode) }
     };
-    Err(Error::bad("moodle", format!("{step}: {}", warnings.iter().map(one).collect::<Vec<_>>().join("; "))))
+    Err(Error::bad(format!("{step}: {}", warnings.iter().map(one).collect::<Vec<_>>().join("; "))).of(Service::Moodle))
 }

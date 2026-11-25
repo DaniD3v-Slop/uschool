@@ -38,7 +38,7 @@ pub struct Taken {
 }
 
 fn too_big() -> Error {
-    Error::bad("bad_file", format!("Larger than {} MB", MAX_UPLOAD >> 20))
+    Error::bad(format!("Larger than {} MB", MAX_UPLOAD >> 20))
 }
 
 impl Uploads {
@@ -62,7 +62,7 @@ impl Uploads {
     ) -> Result<(String, u64)> {
         let name: String = name.trim().replace(['/', '\\'], "_").chars().take(200).collect();
         if name.is_empty() {
-            return Err(Error::bad("bad_file", "A file name is needed"));
+            return Err(Error::bad("A file name is needed"));
         }
         if declared.is_some_and(|n| n > MAX_UPLOAD) {
             return Err(too_big());
@@ -73,7 +73,7 @@ impl Uploads {
         let size = write(&dir.join(format!("{id}.data")), body).await?;
         if size == 0 {
             fs::remove_file(dir.join(format!("{id}.data"))).await?;
-            return Err(Error::bad("bad_file", "Empty file"));
+            return Err(Error::bad("Empty file"));
         }
         fs::write(dir.join(format!("{id}.name")), name).await?;
         Ok((id, size))
@@ -96,7 +96,7 @@ impl Uploads {
         let dir = self.dir.join(user.0.to_string());
         let mut out = vec![];
         for id in ids {
-            let unknown = || Error::bad("bad_request", format!("Upload {id} is unknown, expired or has no file yet"));
+            let unknown = || Error::bad(format!("Upload {id} is unknown, expired or has no file yet"));
             if !ID.is_match(id) {
                 return Err(unknown());
             }
@@ -142,7 +142,7 @@ async fn write<E: Display>(path: &PathBuf, body: impl Stream<Item = Result<Bytes
     let failed = loop {
         match body.next().await {
             None => break None,
-            Some(Err(e)) => break Some(Error::bad("bad_file", format!("Upload broke off: {e}"))),
+            Some(Err(e)) => break Some(Error::bad(format!("Upload broke off: {e}"))),
             Some(Ok(chunk)) => {
                 size += chunk.len() as u64;
                 if size > MAX_UPLOAD {

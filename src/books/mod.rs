@@ -25,7 +25,7 @@ use sha2::{Digest, Sha256};
 use crate::{
     config::Config,
     db::{Db, UserId},
-    error::{Error, Result, truncate},
+    error::{Code, Error, Result, Service, truncate},
     prefs::{Kind, Prefs},
 };
 
@@ -93,11 +93,11 @@ fn compress(file: &Path, to: &Path) -> std::io::Result<()> {
 }
 
 fn not_connected(detail: &str) -> Error {
-    Error::new(StatusCode::CONFLICT, "books_not_connected", detail)
+    Error::not_connected(Service::Digi4school, detail)
 }
 
 fn not_found(detail: &str) -> Error {
-    Error::new(StatusCode::NOT_FOUND, "not_found", detail)
+    Error::not_found(detail)
 }
 
 impl From<digi4school::Error> for Error {
@@ -107,7 +107,8 @@ impl From<digi4school::Error> for Error {
             E::InvalidLogin | E::SessionExpired => not_connected("digi4school ended the session, log in again"),
             E::OpenFailed | E::BadPath(_) | E::Http(_) => {
                 tracing::warn!("digi4school: {e}");
-                Error::new(StatusCode::BAD_GATEWAY, "books", truncate(e.to_string(), 300))
+                Error::new(StatusCode::BAD_GATEWAY, Code::Upstream, truncate(e.to_string(), 300))
+                    .of(Service::Digi4school)
             }
         }
     }
@@ -273,7 +274,7 @@ impl Books {
 
     /// Logs in once and stores the session only when digi4school accepts the login.
     pub async fn set_login(&self, user: UserId, input: LoginInput) -> Result<()> {
-        let fail = |m: &str| Error::bad("books_login", m);
+        let fail = |m: &str| Error::login_refused(Service::Digi4school, m);
         let email = input.user.trim();
         if email.is_empty() || input.password.is_empty() {
             return Err(fail("Email and password are needed"));
@@ -413,7 +414,7 @@ impl Books {
     pub async fn shelf(&self, user: UserId, refresh: bool) -> Result<Shelf> {
         let remote = match self.remote_shelf(user, refresh).await {
             Ok(books) => books.to_vec(),
-            Err(Error::Api { code: "books_not_connected", .. }) => vec![],
+            Err(e) if e.is(Code::NotConnected) => vec![],
             Err(e) => return Err(e),
         };
         let sql = format!("SELECT id, {} FROM books WHERE user_id = ?1 ORDER BY id", Summary::COLUMNS);

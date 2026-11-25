@@ -12,7 +12,7 @@ use url::Url;
 
 use super::{Microsoft, check, join, show, text};
 use crate::{
-    error::{Error, Result},
+    error::{Error, Result, Service},
     prefs::{Kind, Prefs},
 };
 
@@ -574,7 +574,7 @@ impl Microsoft {
             Some(c) => Url::parse(c)
                 .ok()
                 .filter(|u| u.origin() == base.origin() && u.path().starts_with("/v1/"))
-                .ok_or_else(|| Error::bad("bad_url", "Bad cursor")),
+                .ok_or_else(|| Error::bad("Bad cursor")),
             None => Ok(conversation(
                 base,
                 conv,
@@ -630,7 +630,7 @@ impl Microsoft {
         let ctype =
             res.headers().get("content-type").and_then(|v| v.to_str().ok()).unwrap_or("application/octet-stream");
         if !crate::file::RASTER.contains(&crate::file::essence(ctype).as_str()) {
-            return Err(Error::upstream(415, "not an image"));
+            return Err(Error::upstream(Service::Microsoft, 415, "not an image"));
         }
         let ctype = ctype.to_owned();
         Ok((res, ctype))

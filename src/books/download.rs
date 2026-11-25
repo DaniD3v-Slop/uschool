@@ -26,7 +26,7 @@ use super::{
 };
 use crate::{
     db::UserId,
-    error::{Error, Result, truncate},
+    error::{Code, Error, Result, Service, truncate},
 };
 
 /// The text placement version: books placed by an older one are downloaded again.
@@ -200,7 +200,8 @@ impl Books {
             volumes.push(Volume { prefix, nested, count, content });
         }
         if slots.is_empty() {
-            return Err(Error::new(axum::http::StatusCode::BAD_GATEWAY, "books", "The book has no pages"));
+            return Err(Error::new(axum::http::StatusCode::BAD_GATEWAY, Code::Upstream, "The book has no pages")
+                .of(Service::Digi4school));
         }
         progress.total.store(slots.len(), Ordering::Relaxed);
         // Sizes of the pages an earlier run left on disk.

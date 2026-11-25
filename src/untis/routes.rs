@@ -65,7 +65,7 @@ async fn set_reason(
     Path(day): Path<String>,
     Payload(body): Payload<Reason>,
 ) -> Result<Json<Value>> {
-    let day = iso_date(&day).ok_or_else(|| Error::bad("bad_request", "Bad date"))?;
+    let day = iso_date(&day).ok_or_else(|| Error::bad("Bad date"))?;
     app.untis.save_reason(user, day, &truncate(body.reason, 2000))?;
     Ok(ok())
 }
@@ -128,7 +128,7 @@ async fn save_group(State(app): State<App>, user: UserId, Payload(group): Payloa
         }
     }
     if name.is_empty() || subjects.len() < 2 {
-        return Err(Error::bad("bad_request", "A group needs a name and two subjects"));
+        return Err(Error::bad("A group needs a name and two subjects"));
     }
     app.untis.save_group(user, Group { name, subjects })?;
     Ok(ok())

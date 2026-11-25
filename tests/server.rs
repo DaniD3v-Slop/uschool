@@ -67,7 +67,7 @@ async fn prefs_rename_hide_and_reset() {
     assert_eq!(rows(), 0);
 
     let res = s.send(json("PUT", "/api/prefs/channel/a%20b", json!({}))).await;
-    assert_eq!(body_json(res).await["error"], "bad_id");
+    assert_eq!(body_json(res).await["error"], "bad_request");
     let res = s.send(json("PUT", "/api/prefs/folder/x", json!({}))).await;
     assert_eq!(body_json(res).await["error"], "bad_request");
 }
@@ -92,7 +92,7 @@ async fn an_own_order_comes_first_and_the_rest_keeps_its_order() {
     assert_eq!(sorted(Kind::Channel), ["4", "2", "1", "3"]);
 
     let res = s.send(order("book", json!(["ok", "not ok"]))).await;
-    assert_eq!(body_json(res).await["error"], "bad_id");
+    assert_eq!(body_json(res).await["error"], "bad_request");
 }
 
 #[tokio::test]
@@ -134,7 +134,7 @@ async fn website_serves_the_spa() {
 
     let res = s.get("/chats").await;
     assert_eq!(res.status(), 503);
-    assert_eq!(body_json(res).await["error"], "no_frontend");
+    assert_eq!(body_json(res).await["error"], "unavailable");
 
     std::fs::create_dir_all(web.join("assets")).unwrap();
     std::fs::write(web.join("index.html"), "<html>app</html>").unwrap();

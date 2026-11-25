@@ -187,7 +187,8 @@ async fn an_ended_session_asks_for_a_new_login() {
     assert_eq!((shelf["configured"].clone(), shelf["blocked"].clone()), (json!(true), json!(true)));
     let open = f.s.send(json("POST", "/api/books/1/open", json!({}))).await;
     assert_eq!(open.status(), 409);
-    assert_eq!(body_json(open).await["error"], "books_not_connected");
+    let body = body_json(open).await;
+    assert_eq!((&body["error"], &body["service"]), (&json!("not_connected"), &json!("digi4school")));
 }
 
 #[tokio::test]

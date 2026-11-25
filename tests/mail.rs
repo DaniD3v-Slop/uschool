@@ -93,7 +93,7 @@ async fn a_failed_send_deletes_the_draft() {
 
     let res = s.send(compose(json!({"to": ["a@b.at"], "subject": "s", "html": "<p>x</p>"}))).await;
     assert_eq!(res.status(), 400);
-    assert_eq!(body_json(res).await, json!({"error": "upstream", "detail": "nope"}));
+    assert_eq!(body_json(res).await, json!({"error": "upstream", "detail": "nope", "service": "microsoft"}));
     assert_eq!(sent_json(&mock, "/graph/me/messages").await["subject"], "s");
     assert_eq!(calls(&mock).await.last().unwrap(), &("DELETE".to_owned(), "/me/messages/d2".to_owned()));
 }
@@ -102,18 +102,21 @@ async fn a_failed_send_deletes_the_draft() {
 async fn compose_checks_mode_size_and_addresses() {
     let (mock, s) = mailbox().await;
     let big = base64_of(&vec![b'0'; (25 << 20) + 1]);
-    for (body, code) in [
-        (json!({"mode": "reply", "to": ["a@b.at"], "html": "x"}), "bad_mail"),
-        (json!({"mode": "new", "id": "abcdefghijk", "to": ["a@b.at"], "html": "x"}), "bad_mail"),
-        (json!({"to": ["not an address"], "html": "x"}), "bad_mail"),
-        (json!({"to": [], "html": "x"}), "bad_mail"),
-        (json!({"to": ["a@b.at"], "html": "  "}), "bad_mail"),
-        (json!({"to": ["a@b.at"], "html": "x", "files": [{"name": "f", "data": "no base64!"}]}), "bad_file"),
-        (json!({"to": ["a@b.at"], "html": "x", "files": [{"name": "big", "data": big}]}), "bad_file"),
+    for (body, detail) in [
+        (json!({"mode": "reply", "to": ["a@b.at"], "html": "x"}), "Bad mode"),
+        (json!({"mode": "new", "id": "abcdefghijk", "to": ["a@b.at"], "html": "x"}), "Bad mode"),
+        (json!({"to": ["not an address"], "html": "x"}), "Bad address: not an address"),
+        (json!({"to": [], "html": "x"}), "Recipient and text needed"),
+        (json!({"to": ["a@b.at"], "html": "  "}), "Recipient and text needed"),
+        (json!({"to": ["a@b.at"], "html": "x", "files": [{"name": "f", "data": "no base64!"}]}), "Bad attachment"),
+        (
+            json!({"to": ["a@b.at"], "html": "x", "files": [{"name": "big", "data": big}]}),
+            "Attachments larger than 25 MB",
+        ),
     ] {
         let res = s.send(compose(body.clone())).await;
         assert_eq!(res.status(), 400, "{body:.80}");
-        assert_eq!(body_json(res).await["error"], code, "{body:.80}");
+        assert_eq!(body_json(res).await, json!({"error": "bad_request", "detail": detail}), "{body:.80}");
     }
     assert!(calls(&mock).await.is_empty());
 }
@@ -250,7 +253,7 @@ async fn the_mail_list_searches_one_phrase_and_pages_only_on_graph() {
     let res = s.get(&format!("/api/mail?cursor={}", urlencode(cursor))).await;
     assert_eq!(res.status(), 200);
     let res = s.get(&format!("/api/mail?cursor={}", urlencode("https://evil.example/graph/me/x"))).await;
-    assert_eq!(body_json(res).await["error"], "bad_url");
+    assert_eq!(body_json(res).await["error"], "bad_request");
     assert_eq!(s.get("/api/mail/short").await.status(), 400);
 }
 

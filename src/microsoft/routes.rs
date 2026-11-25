@@ -132,7 +132,7 @@ struct Text {
 async fn send(Ms(ms): Ms, Path(conv): Path<String>, Payload(p): Payload<Text>) -> Result<Json<chats::Sent>> {
     let text = p.text.trim();
     if text.is_empty() || text.chars().count() > 28000 {
-        return Err(Error::bad("bad_text", "Empty or too long"));
+        return Err(Error::bad("Empty or too long"));
     }
     Ok(Json(ms.send(&conv, text).await?))
 }
@@ -147,7 +147,7 @@ struct Read {
 async fn mark_read(Ms(ms): Ms, Path(conv): Path<String>, Payload(p): Payload<Read>) -> Result<StatusCode> {
     let id = super::show(&p.message_id);
     if id.is_empty() || !id.bytes().all(|b| b.is_ascii_digit()) {
-        return Err(Error::bad("bad_id", "messageId"));
+        return Err(Error::bad("Bad messageId"));
     }
     ms.mark_read(&conv, &id).await?;
     Ok(StatusCode::NO_CONTENT)
@@ -160,7 +160,7 @@ struct UrlQuery {
 
 async fn media(Ms(ms): Ms, Query(q): Query<UrlQuery>) -> Result<Response> {
     if !chats::media_allowed(&q.url) {
-        return Err(Error::bad("bad_url", "Not a Teams media URL"));
+        return Err(Error::bad("Not a Teams media URL"));
     }
     let (res, ctype) = ms.media(&q.url).await?;
     let headers = [
@@ -216,7 +216,7 @@ async fn upload(
     let size = headers.get(header::CONTENT_LENGTH).and_then(|v| v.to_str().ok()?.parse::<u64>().ok()).unwrap_or(0);
     let name: String = q.name.trim().replace(['/', '\\'], "_").chars().take(200).collect();
     if name.is_empty() || !(1..=MAX_UPLOAD).contains(&size) {
-        return Err(Error::bad("bad_file", "Empty, too big or no name"));
+        return Err(Error::bad("Empty, too big or no name"));
     }
     Ok(Json(ms.upload(&class, &id, &name, size, body.into_data_stream()).await?))
 }
@@ -238,7 +238,7 @@ async fn undo_turn_in(Ms(ms): Ms, Path((class, id)): Path<(String, String)>) -> 
 
 /// Assignment files are Graph drive item URLs; the browser goes to their SharePoint page.
 async fn open_file(Ms(ms): Ms, Query(q): Query<UrlQuery>) -> Result<Response> {
-    let (drive, item) = ms.drive_item(&q.url).ok_or_else(|| Error::bad("bad_url", "Not a drive item"))?;
+    let (drive, item) = ms.drive_item(&q.url).ok_or_else(|| Error::bad("Not a drive item"))?;
     let target = ms.web_url(&drive, &item).await?;
     Ok((StatusCode::FOUND, [(header::LOCATION, target.to_string())]).into_response())
 }
@@ -304,7 +304,7 @@ async fn compose(Ms(ms): Ms, Payload(p): Payload<Compose>) -> Result<StatusCode>
         .files
         .into_iter()
         .map(|f| {
-            let data = BASE64_STANDARD.decode(&f.data).map_err(|_| Error::bad("bad_file", "Bad attachment"))?;
+            let data = BASE64_STANDARD.decode(&f.data).map_err(|_| Error::bad("Bad attachment"))?;
             let name: String = f.name.chars().take(200).collect();
             let name = if name.is_empty() { "file".to_owned() } else { name };
             let kind = f.kind.filter(|k| !k.is_empty()).unwrap_or_else(|| "application/octet-stream".to_owned());
@@ -313,7 +313,7 @@ async fn compose(Ms(ms): Ms, Payload(p): Payload<Compose>) -> Result<StatusCode>
         .collect::<Result<Vec<_>>>()?;
     let html = p.html.trim().to_owned();
     if p.to.is_empty() || (html.is_empty() && files.is_empty() && p.mode != mail::Mode::Forward) {
-        return Err(Error::bad("bad_mail", "Recipient and text needed"));
+        return Err(Error::bad("Recipient and text needed"));
     }
 
     let subject: String = p.subject.chars().take(300).collect();
@@ -340,7 +340,7 @@ async fn signed_part(
 ) -> Result<Response> {
     mail_ids(&[&mid, &aid])?;
     let parts = ms.signed_parts(&mid, &aid).await?;
-    let p = parts.get(n).ok_or_else(|| Error::new(StatusCode::NOT_FOUND, "not_found", "No such part"))?;
+    let p = parts.get(n).ok_or_else(|| Error::not_found("No such part"))?;
     let name = if p.name.is_empty() { "file" } else { &p.name };
     let len = Some(p.data.len() as u64);
     Ok(file::response(&p.kind, name, !q.download, len, MAIL_CACHE, Body::from(p.data.clone())))

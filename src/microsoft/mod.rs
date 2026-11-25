@@ -24,7 +24,7 @@ use url::Url;
 use crate::{
     config::Upstreams,
     db::{Db, UserId},
-    error::{Error, Result},
+    error::{Error, Result, Service},
 };
 
 pub use session::Device;
@@ -125,7 +125,7 @@ async fn check(res: Response) -> Result<Response> {
             other => Some(other.to_string()),
         })
         .unwrap_or(body);
-    Err(Error::upstream(status.as_u16(), detail))
+    Err(Error::upstream(Service::Microsoft, status.as_u16(), detail))
 }
 
 impl Microsoft {

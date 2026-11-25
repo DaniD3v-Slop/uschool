@@ -1,14 +1,21 @@
 # API
 
-All JSON unless noted. Errors: `{"error": code, "detail": text}`.
+All JSON unless noted. Errors: `{"error": code, "detail": text, "service"?: service}`. `detail` is for people; clients
+branch on `error` and `service`. `service` is `microsoft`, `untis`, `moodle` or `digi4school` when the error comes from
+or is about that service.
 
 | Status | Code | Meaning |
 |---|---|---|
-| 400 | `bad_id`, `bad_url`, `bad_text`, `bad_mail`, `bad_file`, `upstream` | bad input; `upstream` = Microsoft refused the request as malformed (detail is Microsoft's message) |
+| 400 | `bad_request` | bad input (detail says what), or the service refused the request as malformed |
+| 400 | `login_refused` | the service rejected the login being saved (detail says why) |
+| 400 / 404 / 502 | `upstream` | the service answered with an error (detail is its message); 400 and 404 keep its status, the rest are 502 |
 | 401 | `login_required` | no app session: open `/api/auth/login` |
-| 404 | `upstream`, `not_found` | Microsoft does not know the id |
-| 409 | `ms_not_connected` | sign in at `/connect` |
-| 502 | `upstream` | any other Microsoft error |
+| 403 | `forbidden` | a cross-origin write |
+| 403 | `login_refused` | the app login was refused (no `service`) |
+| 404 | `not_found` | no such route or item |
+| 409 | `not_connected` | the service has no working login: connect it again |
+| 502 | `upstream` | the app's login provider failed (no `service`) |
+| 503 | `unavailable` | the website files are missing |
 
 The website does not retry 400, 401, 404 and 409. Types: `frontend/web/src/lib/types.ts`.
 
@@ -58,7 +65,7 @@ the hub; the school services never see them.
 | PUT | `/api/prefs/{kind}/{id}` | body `{name?, hidden?}`, 204. `name` empty or null puts the service's name back (max 80 characters); only the keys you send change |
 | PUT | `/api/prefs/{kind}` | body `{order: [id]}` (max 1000), 204. The given items come first in this order; items left out keep their place |
 
-- `kind`: `team`, `channel`, `chat`, `course` or `book`; anything else is `bad_request`. `id` is the item's id from its listing (a course or book id as a string); a bad one is `bad_id`.
+- `kind`: `team`, `channel`, `chat`, `course` or `book`; anything else is `bad_request`. `id` is the item's id from its listing (a course or book id as a string); a bad one is `bad_request`.
 - Channels are ordered within their team: send one team's channels.
 - Listings carry the own name in `name` (`title` for chats and books), the service's in `original`, and `hidden`. Hidden items are still listed; the website folds them away. A hidden team, channel or chat is never `unread`; a hidden team hides and mutes all its channels.
 - The own name also shows in `className` of assignments, `course` of Moodle's open to-dos and the MCP tools (teams and channels).
@@ -90,7 +97,7 @@ the hub; the school services never see them.
 
 - `html` is Microsoft's HTML and untrusted: the website renders it only through `mailHtml` ([MAIL.md](MAIL.md)). Inline images (`cid:`) are already rewritten to the attachment routes.
 - `files[]`: `{id, name, size, type, url}`; open `url`, do not build the path yourself (files of signed mails live under `/parts/{n}`).
-- `compose`: `html` is the own text as HTML (the website's editor). Replies and forwards go through an Outlook draft (`createReply`, `createReplyAll`, `createForward`): Outlook adds the quoted mail below the own text and, for a forward, the original attachments. Recipients always come from the request, also for replies (`subject` empty = Outlook's `RE:`/`WG:` subject). If anything fails after the draft was made, the draft is deleted. `html` may be empty for a forward or a mail with attachments. Refused before anything reaches Outlook: `bad_mail` (no recipient, a bad address, `id` missing or given for `new`), `bad_file` (bad base64, over 25 MB).
+- `compose`: `html` is the own text as HTML (the website's editor). Replies and forwards go through an Outlook draft (`createReply`, `createReplyAll`, `createForward`): Outlook adds the quoted mail below the own text and, for a forward, the original attachments. Recipients always come from the request, also for replies (`subject` empty = Outlook's `RE:`/`WG:` subject). If anything fails after the draft was made, the draft is deleted. `html` may be empty for a forward or a mail with attachments. Refused with `bad_request` before anything reaches Outlook: no recipient, a bad address, `id` missing or given for `new`, bad base64, over 25 MB.
 - The MCP tools `send_mail` and `reply_mail` still take plain text (`mail.send`, `mail.reply`).
 
 ## Absences (WebUntis)
@@ -101,8 +108,8 @@ nothing retries. Times are minutes since midnight.
 Background and rules: [ABSENCES.md](ABSENCES.md).
 
 `sync` = `{configured, lastSync, lastError, blocked, stale}`. An absence entry = `{id, date, start, end, excused, status,
-untisReason, late, lateMinutes, units}`. Errors of this area: `400 bad_request`, `400 letter` (a day without a reason, detail
-names the days), `400 untis_login` (detail says why: rejected, school not found, not reachable), `403 forbidden` (PDF link).
+untisReason, late, lateMinutes, units}`. Errors of this area: `400 bad_request` (for the letter: a day without a reason, detail
+names the days), `400 login_refused` (detail says why: rejected, school not found, not reachable).
 
 | Route | What |
 |---|---|
@@ -121,7 +128,7 @@ The school Moodle (`MOODLE_URL`, default moodle.spengergasse.at) through its mob
 login (in `school.db`), checked once at Moodle before it is stored; a rejected login blocks that user's Moodle calls until
 the login is changed. Reads are cached for 60 s on the server; `POST /api/moodle/refresh` drops the user's cache (the
 reload button). Times are ISO UTC.
-Errors: 409 `moodle_not_connected` (no login, or Moodle rejects it), 400 / 404 / 502 `moodle` with Moodle's message.
+Errors: 409 `not_connected` (no login, or Moodle rejects it); `bad_request`, `not_found` and `upstream` with Moodle's message.
 
 | Route | What |
 |---|---|
@@ -149,7 +156,7 @@ Errors: 409 `moodle_not_connected` (no login, or Moodle rejects it), 400 / 404 /
 The school books from digi4school.at (docs/BOOKS.md), per user. A login is sent to digi4school once and only its session is
 stored, never the password; `blocked` means digi4school ended that session and the user has to log in again. A book is
 downloaded the first time it is opened; opening one that still has to download needs a session (409 otherwise). Page numbers `n` are viewer pages (1-based, all volumes in a row); `label` is the printed page.
-Errors: 409 `books_not_connected`, 404 / 400 / 502 `books`.
+Errors: 409 `not_connected`; `bad_request`, `not_found` and `upstream` with digi4school's message.
 
 | Route | What |
 |---|---|

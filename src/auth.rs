@@ -36,7 +36,7 @@ use crate::{
     App,
     config::{AppAuth, Config},
     db::{Db, UserId, now},
-    error::{Error, Result, truncate},
+    error::{Code, Error, Result, truncate},
     store,
 };
 
@@ -161,7 +161,7 @@ async fn send(
 
 fn failed(e: impl std::error::Error) -> Error {
     tracing::warn!("oidc: {e}");
-    Error::new(StatusCode::BAD_GATEWAY, "login_failed", "The login service failed, try again")
+    Error::new(StatusCode::BAD_GATEWAY, Code::Upstream, "The login service failed, try again")
 }
 
 /// The user row for an identity, created on first login.
@@ -198,7 +198,7 @@ impl<S: Send + Sync> FromRequestParts<S> for UserId {
 }
 
 fn login_required() -> Error {
-    Error::new(StatusCode::UNAUTHORIZED, "login_required", "Login required")
+    Error::new(StatusCode::UNAUTHORIZED, Code::LoginRequired, "Login required")
 }
 
 pub fn routes() -> Router<App> {
@@ -263,22 +263,22 @@ struct Callback {
 /// The IdP's answer: checks state, exchanges the code, verifies the ID token and opens a session.
 async fn callback(State(app): State<App>, jar: CookieJar, Query(q): Query<Callback>) -> Result<Response> {
     let Mode::Oidc(oidc) = &app.auth.mode else {
-        return Err(Error::new(StatusCode::NOT_FOUND, "not_found", "Not found"));
+        return Err(Error::not_found("Not found"));
     };
 
     // State, nonce, verifier and the percent-encoded path back; the first three are base64url.
     let pending = jar.get(app.auth.state).map(|c| c.value().splitn(4, '.').map(str::to_owned).collect::<Vec<_>>());
     let Some([state, nonce, verifier, to]) = pending.and_then(|p| <[String; 4]>::try_from(p).ok()) else {
-        return Err(Error::bad("bad_login", "This login expired or was started elsewhere, try again"));
+        return Err(Error::bad("This login expired or was started elsewhere, try again"));
     };
     if !bool::from(state.as_bytes().ct_eq(q.state.as_bytes())) {
-        return Err(Error::bad("bad_login", "This login expired or was started elsewhere, try again"));
+        return Err(Error::bad("This login expired or was started elsewhere, try again"));
     }
     let to = back_to(Some(&percent_decode_str(&to).decode_utf8_lossy()));
     if let Some(e) = q.error {
-        return Err(Error::new(StatusCode::FORBIDDEN, "login_refused", truncate(e, 100)));
+        return Err(Error::new(StatusCode::FORBIDDEN, Code::LoginRefused, truncate(e, 100)));
     }
-    let code = q.code.ok_or_else(|| Error::bad("bad_login", "No code"))?;
+    let code = q.code.ok_or_else(|| Error::bad("No code"))?;
 
     let client = oidc.client().await?;
     let http = |r| send(oidc.http.clone(), r);

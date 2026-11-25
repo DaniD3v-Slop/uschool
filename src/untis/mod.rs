@@ -23,7 +23,7 @@ use url::Url;
 use crate::{
     config::Upstreams,
     db::{Db, UserId, now},
-    error::{Error, Result},
+    error::{Error, Result, Service},
 };
 use model::{Absence, Group, Snapshot, Stats};
 use webuntis::{Error as UntisError, Session};
@@ -235,7 +235,7 @@ impl Untis {
 
     /// Stores the login after one check at WebUntis (only when the account changed).
     pub async fn set_login(&self, user: UserId, input: LoginInput) -> Result<()> {
-        let fail = |m: &str| Error::bad("untis_login", m);
+        let fail = |m: &str| Error::login_refused(Service::Untis, m);
         let state = self.state(user);
         let _busy = state.busy.lock().await;
 
@@ -533,7 +533,7 @@ impl Untis {
 
     /// The letter for these days, which then count as exported. Errors are German: they reach the user.
     pub async fn letter(&self, user: UserId, dates: &[String]) -> Result<(Vec<u8>, String)> {
-        let fail = |m: String| Error::bad("letter", m);
+        let fail = |m: String| Error::bad(m).of(Service::Untis);
         let snap = self.snapshot(user).await?;
         let wanted: Vec<Date> = dates.iter().filter_map(|d| iso_date(d)).collect();
         let (Some(snap), false) = (snap, wanted.is_empty()) else { return Err(fail("Keine Tage ausgewählt".into())) };

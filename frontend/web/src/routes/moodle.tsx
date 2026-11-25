@@ -52,7 +52,7 @@ const activeCourse = (path: string) => {
   return m ? Number(m[1]) : null
 }
 
-const notConnected = (e: unknown) => e instanceof ApiError && e.code === 'moodle_not_connected'
+const notConnected = (e: unknown) => e instanceof ApiError && e.code === 'not_connected'
 
 export function MoodleLayout() {
   const active = useRouterState({ select: (s) => activeCourse(s.location.pathname) })

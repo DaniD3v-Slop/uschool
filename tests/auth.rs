@@ -186,7 +186,7 @@ async fn a_login_finishes_once_and_only_in_its_browser() {
     let (q, _) = start(&s, "/").await;
     let res = finish(&s, &q["state"], None).await;
     assert_eq!(res.status(), 400);
-    assert_eq!(body_json(res).await["error"], "bad_login");
+    assert_eq!(body_json(res).await["error"], "bad_request");
 
     let (q, cookie) = start(&s, "/").await;
     let tokens =
@@ -219,7 +219,7 @@ async fn an_id_token_for_another_client_is_refused() {
         .await;
     let res = finish(&s, &q["state"], Some(&cookie)).await;
     assert_eq!(res.status(), 502);
-    assert_eq!(body_json(res).await["error"], "login_failed");
+    assert_eq!(body_json(res).await["error"], "upstream");
     let users: i64 = s.app.db.write(|c| c.query_row("SELECT count(*) FROM users", [], |r| r.get(0))).unwrap();
     assert_eq!(users, 0);
 }

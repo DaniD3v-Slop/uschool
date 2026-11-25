@@ -16,7 +16,7 @@ use super::{
 };
 use crate::{
     db::{UserId, now},
-    error::{Error, Result},
+    error::{Code, Error, Result, Service},
     prefs::{Kind, Prefs},
 };
 
@@ -24,13 +24,13 @@ use crate::{
 /// login still fails, since nothing else on the page would load either.
 fn fallback<T>(r: Result<T>, default: T) -> Result<T> {
     match r {
-        Err(Error::Api { code: "moodle", .. }) => Ok(default),
+        Err(e) if e.service() == Some(Service::Moodle) && !e.is(Code::NotConnected) => Ok(default),
         other => other,
     }
 }
 
 fn not_found(what: &str) -> Error {
-    Error::new(axum::http::StatusCode::NOT_FOUND, "moodle", format!("{what} not found in your courses"))
+    Error::not_found(format!("{what} not found in your courses")).of(Service::Moodle)
 }
 
 /// Moodle answers "new" or nothing for an assignment the user hasn't touched yet.
@@ -618,7 +618,7 @@ impl Moodle {
     pub async fn answer_choice(&self, user: UserId, cmid: i64, course: i64, responses: Vec<i64>) -> Result<()> {
         let c = self.find_choice(user, cmid, course).await?;
         if responses.is_empty() || (responses.len() > 1 && !c.allowmultiple.0) {
-            return Err(Error::bad("moodle", "Pick one option"));
+            return Err(Error::bad("Pick one option").of(Service::Moodle));
         }
 
         let out = self.run(user, &ws::SubmitChoice { choiceid: c.id, responses }).await?;
@@ -643,7 +643,7 @@ impl Moodle {
         while let Some(chunk) = body.next().await {
             data.extend_from_slice(&chunk?);
             if data.len() > MAX_PAGE {
-                return Err(Error::bad("moodle", "Page is too large"));
+                return Err(Error::bad("Page is too large").of(Service::Moodle));
             }
         }
         Ok(self.html.local(&String::from_utf8_lossy(&data)))

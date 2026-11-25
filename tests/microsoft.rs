@@ -22,7 +22,8 @@ async fn signed_out_calls_ask_for_the_microsoft_login() {
     assert_eq!(body_json(s.get("/api/ms/device").await).await, json!({"state": "none"}));
     let res = s.get("/api/chats").await;
     assert_eq!(res.status(), 409);
-    assert_eq!(body_json(res).await["error"], "ms_not_connected");
+    let body = body_json(res).await;
+    assert_eq!((&body["error"], &body["service"]), (&json!("not_connected"), &json!("microsoft")));
 }
 
 #[tokio::test]
@@ -205,9 +206,9 @@ async fn messages_page_send_and_read() {
     assert_eq!(posted[0]["imdisplayname"], "Me");
 
     let res = s.send(json("POST", &format!("{base}/messages"), json!({"text": "  "}))).await;
-    assert_eq!(body_json(res).await["error"], "bad_text");
+    assert_eq!(body_json(res).await["error"], "bad_request");
     let res = s.send(json("POST", &format!("{base}/read"), json!({"messageId": "1;2"}))).await;
-    assert_eq!(body_json(res).await["error"], "bad_id");
+    assert_eq!(body_json(res).await["error"], "bad_request");
     assert_eq!(s.send(json("POST", &format!("{base}/read"), json!({"messageId": "2"}))).await.status(), 204);
     let put =
         bodies(&mock.received_requests().await.unwrap(), &format!("/chat/v1/users/ME/conversations/{conv}/properties"));
@@ -459,9 +460,9 @@ async fn upload_goes_in_chunks_to_the_upload_session() {
             .unwrap()
     };
     let res = s.send(upload("x", 0, vec![])).await;
-    assert_eq!(body_json(res).await["error"], "bad_file");
+    assert_eq!(body_json(res).await["error"], "bad_request");
     let res = s.send(upload("%20", 1, vec![1])).await;
-    assert_eq!(body_json(res).await["error"], "bad_file");
+    assert_eq!(body_json(res).await["error"], "bad_request");
 
     let size = 5 * 1024 * 1024 + 3;
     let res = body_json(s.send(upload("a%20b.txt", size, vec![7; size])).await).await;

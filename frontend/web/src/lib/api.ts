@@ -3,10 +3,13 @@ import type { MailAddress, MailFile, MailMode, MailPage, MailThread, Assignment,
 export class ApiError extends Error {
   status: number
   code: string
-  constructor(status: number, code: string, detail?: string) {
+  /** The school service the error comes from or is about, such as `microsoft` or `moodle`. */
+  service?: string
+  constructor(status: number, code: string, detail?: string, service?: string) {
     super(detail || code)
     this.status = status
     this.code = code
+    this.service = service
   }
 }
 
@@ -16,7 +19,7 @@ export type PrefKind = 'team' | 'channel' | 'chat' | 'course' | 'book'
 const put = (path: string, body: unknown) =>
   request<void>(path, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
 
-type AuthHandler = (code: 'login_required' | 'ms_not_connected') => void
+type AuthHandler = (code: 'login_required' | 'not_connected') => void
 let authHandler: AuthHandler = () => {}
 /** Installed at startup: redirects to /login or /connect. */
 export function setAuthHandler(h: AuthHandler) {
@@ -34,16 +37,18 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   if (!res.ok) {
     let code = 'http_' + res.status
     let detail: string | undefined
+    let service: string | undefined
     try {
-      const body = (await res.json()) as { error?: string; detail?: string }
+      const body = (await res.json()) as { error?: string; detail?: string; service?: string }
       if (body.error) code = body.error
       detail = body.detail
+      service = body.service
     } catch {
       /* not json */
     }
     if (res.status === 401 && code === 'login_required') authHandler('login_required')
-    else if (res.status === 409 && code === 'ms_not_connected') authHandler('ms_not_connected')
-    throw new ApiError(res.status, code, detail)
+    else if (code === 'not_connected' && service === 'microsoft') authHandler('not_connected')
+    throw new ApiError(res.status, code, detail, service)
   }
   if (res.status === 204) return undefined as T
   const text = await res.text()

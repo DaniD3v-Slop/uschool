@@ -30,7 +30,7 @@ const activeBook = (path: string) => {
   return m ? Number(m[1]) : null
 }
 
-const notConnected = (e: unknown) => e instanceof ApiError && e.code === 'books_not_connected'
+const notConnected = (e: unknown) => e instanceof ApiError && e.code === 'not_connected'
 const LAST = 'books:last'
 const lastPageKey = (id: number) => `books:page:${id}`
 

@@ -11,7 +11,7 @@ use super::{
 };
 use crate::{
     db::UserId,
-    error::{Error, Result},
+    error::{Error, Result, Service},
 };
 
 /// Moodle's editor leaves tags and `&nbsp;` behind in a cleared text.
@@ -43,23 +43,21 @@ impl Moodle {
     ) -> Result<()> {
         let (files_on, text_on) = (a.takes_files(), a.takes_text());
         if !add.is_empty() && !files_on {
-            return Err(Error::bad("moodle", "This assignment does not take files"));
+            return Err(Error::bad("This assignment does not take files").of(Service::Moodle));
         }
         if text.is_some() && !text_on {
-            return Err(Error::bad("moodle", "This assignment does not take online text"));
+            return Err(Error::bad("This assignment does not take online text").of(Service::Moodle));
         }
         let limit = a.config("file", "maxsubmissionsizebytes").parse::<u64>().unwrap_or(0);
         if let Some(big) = add.iter().find(|t| limit > 0 && t.size > limit) {
             let detail = format!("{} is larger than the {} MB this assignment allows per file", big.name, limit >> 20);
-            return Err(Error::bad("bad_request", detail));
+            return Err(Error::bad(detail));
         }
 
         let status = self.run(user, &ws::SubmissionStatus { assignid: a.id }).await?;
         if !status.lastattempt.as_ref().is_some_and(|l| l.canedit.0) {
-            return Err(Error::bad(
-                "moodle",
-                "This submission cannot be changed (closed, locked or already submitted)",
-            ));
+            return Err(Error::bad("This submission cannot be changed (closed, locked or already submitted)")
+                .of(Service::Moodle));
         }
         let sub = status.submission().cloned().unwrap_or_default();
         let gone = |name: &str| remove.iter().any(|r| r == name) || add.iter().any(|t| t.name == name);

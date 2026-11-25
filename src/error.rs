@@ -1,4 +1,4 @@
-//! The API error shape `{"error": code, "detail": text}` (AI-written).
+//! The API error shape `{"error": code, "detail": text, "service": name}` (AI-written).
 
 use axum::{
     Json,
@@ -6,21 +6,48 @@ use axum::{
     http::StatusCode,
     response::{IntoResponse, Response},
 };
+use serde::Serialize;
 use serde_json::json;
 
 pub type Result<T, E = Error> = std::result::Result<T, E>;
 
+/// What went wrong, for clients to act on; `detail` says the rest.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Code {
+    BadRequest,
+    /// No app session.
+    LoginRequired,
+    /// The app's login provider or a school service refused the login.
+    LoginRefused,
+    Forbidden,
+    NotFound,
+    /// The school service has no stored login for this user.
+    NotConnected,
+    /// The school service failed.
+    Upstream,
+    Unavailable,
+    Internal,
+}
+
+/// The school service an error is about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Service {
+    Microsoft,
+    Untis,
+    Moodle,
+    Digi4school,
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error("{detail}")]
-    Api { status: StatusCode, code: &'static str, detail: String },
+    Api { status: StatusCode, code: Code, service: Option<Service>, detail: String },
 
-    #[error("Sign in to Microsoft first")]
-    MsNotConnected,
-
-    /// A Microsoft service answered with an error; `status` is theirs.
+    /// A school service answered with an error; `status` is theirs.
     #[error("{detail}")]
-    Upstream { status: u16, detail: String },
+    Upstream { service: Option<Service>, status: u16, detail: String },
 
     #[error("internal error")]
     Internal(#[from] std::io::Error),
@@ -30,20 +57,56 @@ pub enum Error {
 }
 
 impl Error {
-    pub fn new(status: StatusCode, code: &'static str, detail: impl Into<String>) -> Self {
-        Self::Api { status, code, detail: detail.into() }
+    pub fn new(status: StatusCode, code: Code, detail: impl Into<String>) -> Self {
+        Self::Api { status, code, service: None, detail: detail.into() }
     }
 
-    pub fn bad(code: &'static str, detail: impl Into<String>) -> Self {
-        Self::new(StatusCode::BAD_REQUEST, code, detail)
+    pub fn bad(detail: impl Into<String>) -> Self {
+        Self::new(StatusCode::BAD_REQUEST, Code::BadRequest, detail)
     }
 
     pub fn bad_id() -> Self {
-        Self::bad("bad_id", "Bad id")
+        Self::bad("Bad id")
     }
 
-    pub fn upstream(status: u16, detail: impl Into<String>) -> Self {
-        Self::Upstream { status, detail: truncate(detail.into(), 300) }
+    pub fn not_found(detail: impl Into<String>) -> Self {
+        Self::new(StatusCode::NOT_FOUND, Code::NotFound, detail)
+    }
+
+    pub fn not_connected(service: Service, detail: impl Into<String>) -> Self {
+        Self::new(StatusCode::CONFLICT, Code::NotConnected, detail).of(service)
+    }
+
+    pub fn ms_not_connected() -> Self {
+        Self::not_connected(Service::Microsoft, "Sign in to Microsoft first")
+    }
+
+    /// A school service refused the login the user typed.
+    pub fn login_refused(service: Service, detail: impl Into<String>) -> Self {
+        Self::new(StatusCode::BAD_REQUEST, Code::LoginRefused, detail).of(service)
+    }
+
+    pub fn upstream(service: Service, status: u16, detail: impl Into<String>) -> Self {
+        Self::Upstream { service: Some(service), status, detail: truncate(detail.into(), 300) }
+    }
+
+    /// The same error, about `service`.
+    pub fn of(mut self, to: Service) -> Self {
+        if let Self::Api { service, .. } | Self::Upstream { service, .. } = &mut self {
+            *service = Some(to);
+        }
+        self
+    }
+
+    pub fn is(&self, code: Code) -> bool {
+        matches!(self, Self::Api { code: c, .. } if *c == code)
+    }
+
+    pub fn service(&self) -> Option<Service> {
+        match self {
+            Self::Api { service, .. } | Self::Upstream { service, .. } => *service,
+            _ => None,
+        }
     }
 }
 
@@ -51,25 +114,25 @@ impl Error {
 impl From<reqwest::Error> for Error {
     fn from(e: reqwest::Error) -> Self {
         let status = e.status().map_or(502, |s| s.as_u16());
-        Self::upstream(status, e.without_url().to_string())
+        Self::Upstream { service: None, status, detail: truncate(e.without_url().to_string(), 300) }
     }
 }
 
 impl From<JsonRejection> for Error {
     fn from(e: JsonRejection) -> Self {
-        Self::bad("bad_request", e.body_text())
+        Self::bad(e.body_text())
     }
 }
 
 impl From<PathRejection> for Error {
     fn from(e: PathRejection) -> Self {
-        Self::bad("bad_request", e.body_text())
+        Self::bad(e.body_text())
     }
 }
 
 impl From<QueryRejection> for Error {
     fn from(e: QueryRejection) -> Self {
-        Self::bad("bad_request", e.body_text())
+        Self::bad(e.body_text())
     }
 }
 
@@ -77,22 +140,25 @@ impl IntoResponse for Error {
     fn into_response(self) -> Response {
         let (status, code) = match &self {
             Self::Api { status, code, .. } => (*status, *code),
-            Self::MsNotConnected => (StatusCode::CONFLICT, "ms_not_connected"),
-            Self::Upstream { status, .. } => {
-                tracing::warn!(status, "upstream: {self}");
+            Self::Upstream { status, service, .. } => {
+                tracing::warn!(status, ?service, "upstream: {self}");
                 let status = if matches!(status, 400 | 404) { *status } else { 502 };
-                (StatusCode::from_u16(status).expect("valid status"), "upstream")
+                (StatusCode::from_u16(status).expect("valid status"), Code::Upstream)
             }
             Self::Internal(e) => {
                 tracing::error!("internal: {e}");
-                (StatusCode::INTERNAL_SERVER_ERROR, "internal")
+                (StatusCode::INTERNAL_SERVER_ERROR, Code::Internal)
             }
             Self::Db(e) => {
                 tracing::error!("database: {e}");
-                (StatusCode::INTERNAL_SERVER_ERROR, "internal")
+                (StatusCode::INTERNAL_SERVER_ERROR, Code::Internal)
             }
         };
-        (status, Json(json!({"error": code, "detail": self.to_string()}))).into_response()
+        let mut body = json!({"error": code, "detail": self.to_string()});
+        if let Some(service) = self.service() {
+            body["service"] = json!(service);
+        }
+        (status, Json(body)).into_response()
     }
 }
 
