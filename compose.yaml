@@ -13,6 +13,7 @@ services:
       OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-}
       CANONICAL_HOST: ${CANONICAL_HOST:-}
       MOODLE_URL: ${MOODLE_URL:-https://moodle.spengergasse.at/}
+      BOOK_QUOTA_GB: ${BOOK_QUOTA_GB:-10}
     ports:
       - ${SCHOOL_BIND:-127.0.0.1}:8788:8000
     volumes:

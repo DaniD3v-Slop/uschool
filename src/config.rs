@@ -47,6 +47,10 @@ pub struct Config {
     #[arg(long, env = "MOODLE_URL", default_value = "https://moodle.spengergasse.at/")]
     pub moodle_url: Url,
 
+    /// Disk space each user's downloaded books may take.
+    #[arg(long, env = "BOOK_QUOTA_GB", default_value_t = 10)]
+    pub book_quota_gb: u64,
+
     #[arg(skip)]
     pub upstreams: Upstreams,
 }

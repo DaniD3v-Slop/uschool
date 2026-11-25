@@ -205,7 +205,7 @@ Errors: 409 `not_connected` (no login, or Moodle rejects it); `bad_request`, `no
 
 The school books from digi4school.at (docs/BOOKS.md), per user. A login is sent to digi4school once and only its session is
 stored, never the password; `blocked` means digi4school ended that session and the user has to log in again. A book is
-downloaded the first time it is opened; opening one that still has to download needs a session (409 otherwise). Page numbers `n` are viewer pages (1-based, all volumes in a row); `label` is the printed page.
+downloaded the first time it is opened; opening one that still has to download needs a session (409 otherwise). A download that would take the user's books past `BOOK_QUOTA_GB` (default 10) ends in state `error`. Page numbers `n` are viewer pages (1-based, all volumes in a row); `label` is the printed page.
 Errors: 409 `not_connected`; `bad_request`, `not_found` and `upstream` with digi4school's message.
 
 | Route | What |

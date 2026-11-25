@@ -7,7 +7,7 @@ use std::{
     path::Path,
     sync::{
         Arc, LazyLock, Mutex,
-        atomic::{AtomicUsize, Ordering},
+        atomic::{AtomicU64, AtomicUsize, Ordering},
     },
 };
 
@@ -157,6 +157,9 @@ impl Books {
     ) -> Result<()> {
         let id = book.id;
         tokio::fs::create_dir_all(self.book_dir(user, id).join("p")).await?;
+        // Another of the user's books downloading at the same time isn't counted: the overshoot stays below a book.
+        let user_dir = self.root.join(user.0.to_string());
+        let used = AtomicU64::new(spawn_blocking(move || disk_use(&user_dir)).await.expect("walk panicked"));
         let viewer = client.open(&book.code).await?;
 
         let root = files::Index::parse(&viewer.index);
@@ -221,7 +224,7 @@ impl Books {
             start += v.count;
         }
         let mut glyphs: HashMap<usize, Glyphs> = HashMap::new();
-        let fetch = Fetch { books: self, user, id, viewer: &viewer, progress };
+        let fetch = Fetch { books: self, user, id, viewer: &viewer, progress, used: &used };
         let fetched: Vec<_> = stream::iter(first.clone())
             .map(|n| {
                 let (slot, volume) = (&slots[n], &volumes[slots[n].volume]);
@@ -333,6 +336,8 @@ struct Fetch<'a> {
     id: i64,
     viewer: &'a Viewer,
     progress: &'a Progress,
+    /// Bytes the user's books take on disk.
+    used: &'a AtomicU64,
 }
 
 impl Fetch<'_> {
@@ -378,6 +383,7 @@ impl Fetch<'_> {
             }
         };
         let svg = with_size(&inline_images(self.viewer, &svg, &path).await?, size);
+        self.claim(&target, svg.len()).await?;
         write(&target, svg.as_bytes()).await?;
         // After the new page is in place, so no request compresses the old one again.
         match tokio::fs::remove_file(super::brotli_copy(&target)).await {
@@ -391,6 +397,33 @@ impl Fetch<'_> {
         };
         Ok(Some((size, glyphs)))
     }
+
+    /// Counts a page about to replace `target` against the user's quota.
+    async fn claim(&self, target: &Path, len: usize) -> Result<()> {
+        let old = tokio::fs::metadata(target).await.map_or(0, |m| m.len());
+        let grow = (len as u64).saturating_sub(old);
+        let quota = self.books.quota;
+        if self.used.fetch_add(grow, Ordering::Relaxed) + grow > quota {
+            self.used.fetch_sub(grow, Ordering::Relaxed);
+            let gb = quota >> 30;
+            return Err(Error::bad(format!(
+                "Your books take up the {gb} GB this server allows; remove one to download more"
+            )));
+        }
+        Ok(())
+    }
+}
+
+/// Bytes the files below `dir` take.
+fn disk_use(dir: &Path) -> u64 {
+    let Ok(entries) = std::fs::read_dir(dir) else { return 0 };
+    entries
+        .flatten()
+        .map(|e| match e.file_type() {
+            Ok(t) if t.is_dir() => disk_use(&e.path()),
+            _ => e.metadata().map_or(0, |m| m.len()),
+        })
+        .sum()
 }
 
 fn json(v: &impl serde::Serialize) -> String {

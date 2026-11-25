@@ -75,6 +75,8 @@ pub struct Books {
     downloads: Arc<tokio::sync::Semaphore>,
     /// Searches running at once, so they leave database readers free for the short lookups.
     searches: Arc<tokio::sync::Semaphore>,
+    /// Bytes each user's books may take on disk.
+    quota: u64,
 }
 
 /// Where `ServeFile::precompressed_br` looks for the compressed copy of `file`.
@@ -271,6 +273,7 @@ impl Books {
             jobs: download::Jobs::default(),
             downloads: Arc::new(tokio::sync::Semaphore::new(2)),
             searches: Arc::new(tokio::sync::Semaphore::new(2)),
+            quota: config.book_quota_gb << 30,
         }
     }
 

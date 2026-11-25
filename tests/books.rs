@@ -46,10 +46,15 @@ fn ok(body: impl Into<Vec<u8>>, mime: &str) -> ResponseTemplate {
 }
 
 async fn fake() -> Fake {
+    fake_with(|_| {}).await
+}
+
+async fn fake_with(tweak: impl FnOnce(&mut school::config::Config)) -> Fake {
     let (site, viewer) = (MockServer::start().await, MockServer::start().await);
     let base = Url::parse(&format!("{}/", site.uri())).unwrap();
     let s = common::server_with(&[], |c| {
         c.upstreams.books = digi4school::Sites { base, domains: vec!["127.0.0.1".into()] };
+        tweak(c);
     });
 
     let shelf = json!({"books": [
@@ -284,6 +289,17 @@ async fn removing_a_book_drops_its_text() {
     assert!(hits(&f, "/api/v1/books/search?q=kapitel").await.is_empty());
     let left: i64 = f.s.app.db.write(|c| c.query_row("SELECT count(*) FROM book_pages_fts", [], |r| r.get(0))).unwrap();
     assert_eq!(left, 0);
+}
+
+#[tokio::test]
+async fn a_full_quota_stops_the_download() {
+    let f = fake_with(|c| c.book_quota_gb = 0).await;
+    accepts(&f).await;
+    assert_eq!(connect(&f, "pw").await, 204);
+
+    let book = download(&f).await;
+    assert_eq!(book["state"], "error");
+    assert_eq!(book["error"], "Your books take up the 0 GB this server allows; remove one to download more");
 }
 
 #[tokio::test]
