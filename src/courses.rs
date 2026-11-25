@@ -57,11 +57,16 @@ pub fn routes() -> OpenApiRouter<App> {
 /// Teams and Moodle courses in the own order; without one Moodle's by last use, then the teams by name.
 #[utoipa::path(get, path = "/api/v1/courses", responses((status = 200, body = Page<Course>)))]
 async fn courses(State(app): State<App>, user: UserId) -> Result<Json<Page<Course>>> {
+    Ok(Json(list(&app, user).await?))
+}
+
+/// Teams and Moodle courses in the own order; a failing service is named in `failed`.
+pub async fn list(app: &App, user: UserId) -> Result<Page<Course>> {
     let prefs = Prefs::load(&app.db, user)?;
     let teams = async { Ok(app.ms.get(user)?.teams().await?.into_iter().map(Course::from).collect()) };
     let (moodle, teams) = tokio::join!(app.moodle.courses(user, &prefs), teams);
 
     let mut page = Page::merge([moodle, teams]);
     prefs.sort(Kind::Course, &mut page.items, |c| c.id.clone());
-    Ok(Json(page))
+    Ok(page)
 }

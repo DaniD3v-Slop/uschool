@@ -52,11 +52,16 @@ pub fn routes() -> OpenApiRouter<App> {
 /// Teams and Moodle assignments by due date, undated last.
 #[utoipa::path(get, path = "/api/v1/tasks", responses((status = 200, body = Page<Task>)))]
 async fn tasks(State(app): State<App>, user: UserId) -> Result<Json<Page<Task>>> {
+    Ok(Json(list(&app, user).await?))
+}
+
+/// Teams and Moodle assignments by due date, undated last; a failing service is named in `failed`.
+pub async fn list(app: &App, user: UserId) -> Result<Page<Task>> {
     let prefs = Prefs::load(&app.db, user)?;
     let teams = async { app.ms.get(user)?.tasks().await };
     let (teams, moodle) = tokio::join!(teams, app.moodle.tasks(user, &prefs));
 
     let mut page = Page::merge([teams, moodle]);
     page.items.sort_by(|a, b| a.due.as_deref().unwrap_or("9999").cmp(b.due.as_deref().unwrap_or("9999")));
-    Ok(Json(page))
+    Ok(page)
 }

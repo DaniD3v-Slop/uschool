@@ -91,23 +91,49 @@ struct Open {
     )
 )]
 async fn open(State(app): State<App>, user: UserId, Path(id): Path<FileId>, Query(q): Query<Open>) -> Result<Response> {
-    match id {
-        FileId::Drive(drive, item) => {
-            let ms = app.ms.get(user)?;
-            if q.web {
-                let target = ms.web_url(&drive, &item).await?;
-                return Ok((StatusCode::FOUND, [(header::LOCATION, target.to_string())]).into_response());
-            }
-            let d = ms.download(&drive, &item).await?;
-            let (len, body) = (d.body.content_length(), Body::from_stream(d.body.bytes_stream()));
-            Ok(response(&d.mime, &d.name, d.inline && !q.download, len, "private, max-age=300", body))
-        }
-        _ if q.web => Err(Error::bad("Only Teams files have a web page")),
-        FileId::Moodle(path) => {
-            Ok(moodle(app.moodle.open_file(user, &format!("pluginfile.php/{path}")).await?, q.download))
-        }
-        FileId::Published(cmid, f) => Ok(moodle(app.moodle.publication_file(user, cmid, f).await?, q.download)),
+    if q.web {
+        let FileId::Drive(drive, item) = id else { return Err(Error::bad("Only Teams files have a web page")) };
+        let target = app.ms.get(user)?.web_url(&drive, &item).await?;
+        return Ok((StatusCode::FOUND, [(header::LOCATION, target.to_string())]).into_response());
     }
+    Ok(open_file(&app, user, id).await?.response(q.download))
+}
+
+/// An open file of any source.
+pub struct Opened {
+    pub name: String,
+    pub mime: String,
+    /// Whether the source lets it show in the browser.
+    pub inline: bool,
+    pub size: Option<u64>,
+    pub body: reqwest::Response,
+}
+
+impl Opened {
+    pub fn response(self, download: bool) -> Response {
+        let body = Body::from_stream(self.body.bytes_stream());
+        response(&self.mime, &self.name, self.inline && !download, self.size, "private, max-age=300", body)
+    }
+}
+
+/// Moodle drops the charset, and its text files are UTF-8.
+impl From<moodle::File> for Opened {
+    fn from(f: moodle::File) -> Self {
+        let mime = if f.mime.starts_with("text/") { format!("{}; charset=utf-8", f.mime) } else { f.mime };
+        Self { name: f.name, mime, inline: true, size: f.size, body: f.response }
+    }
+}
+
+/// Opens one of the user's files; Teams sends Office files as PDF.
+pub async fn open_file(app: &App, user: UserId, id: FileId) -> Result<Opened> {
+    Ok(match id {
+        FileId::Drive(drive, item) => {
+            let d = app.ms.get(user)?.download(&drive, &item).await?;
+            Opened { size: d.body.content_length(), name: d.name, mime: d.mime, inline: d.inline, body: d.body }
+        }
+        FileId::Moodle(path) => app.moodle.open_file(user, &format!("pluginfile.php/{path}")).await?.into(),
+        FileId::Published(cmid, f) => app.moodle.publication_file(user, cmid, f).await?.into(),
+    })
 }
 
 /// A Graph folder's files, folders first.
@@ -124,10 +150,9 @@ async fn children(State(app): State<App>, user: UserId, Path(id): Path<FileId>) 
     Ok(Json(app.ms.get(user)?.folder(&drive, &item).await?))
 }
 
-/// A Moodle file; Moodle drops the charset, and its text files are UTF-8.
+/// A Moodle file as a response.
 pub fn moodle(f: moodle::File, download: bool) -> Response {
-    let mime = if f.mime.starts_with("text/") { format!("{}; charset=utf-8", f.mime) } else { f.mime };
-    response(&mime, &f.name, !download, f.size, "private, max-age=300", Body::from_stream(f.response.bytes_stream()))
+    Opened::from(f).response(download)
 }
 
 /// Images any `<img>` may show; the Teams media proxy serves only these.

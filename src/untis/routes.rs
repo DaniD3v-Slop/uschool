@@ -91,7 +91,7 @@ async fn set_reason(
     Payload(body): Payload<Reason>,
 ) -> Result<StatusCode> {
     let day = iso_date(&day).ok_or_else(|| Error::bad("Bad date"))?;
-    app.untis.save_reason(user, day, &truncate(body.reason, 2000))?;
+    app.untis.save_reason(user, day, body.reason)?;
     Ok(StatusCode::NO_CONTENT)
 }
 

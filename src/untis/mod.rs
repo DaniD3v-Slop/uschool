@@ -24,7 +24,7 @@ use utoipa::ToSchema;
 use crate::{
     config::Upstreams,
     db::{Db, UserId, now},
-    error::{Error, Result, Service},
+    error::{Error, Result, Service, truncate},
 };
 use model::{Absence, Group, Snapshot, Stats};
 use webuntis::{Error as UntisError, Session};
@@ -487,12 +487,14 @@ impl Untis {
             .collect())
     }
 
-    pub fn save_reason(&self, user: UserId, day: Date, reason: &str) -> Result<()> {
+    /// Keeps up to 2000 characters.
+    pub fn save_reason(&self, user: UserId, day: Date, reason: String) -> Result<()> {
+        let reason = truncate(reason, 2000);
         self.db.write(|c| {
             c.execute(
                 "INSERT INTO absence_notes (user_id, date, reason, updated_at) VALUES (?1, ?2, ?3, ?4)
                  ON CONFLICT DO UPDATE SET reason = excluded.reason, updated_at = excluded.updated_at",
-                (user, day.to_string(), reason, now()),
+                (user, day.to_string(), &reason, now()),
             )
         })?;
         Ok(())
