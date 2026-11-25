@@ -14,12 +14,12 @@ use serde_json::{Value, json};
 use tower::ServiceExt;
 use tower_http::services::ServeFile;
 
-use super::{Book, Hit, LoginInput, Shelf, Status, not_found};
+use super::{Book, Hit, Shelf, not_found};
 use crate::{
     App,
     db::UserId,
     error::Result,
-    extract::{Json as Payload, Path, Query},
+    extract::{Path, Query},
 };
 
 /// Page SVGs come from digi4school: one opened directly must never run script on this origin.
@@ -28,7 +28,6 @@ const SVG_CSP: &str = "default-src 'none'; img-src data:; style-src 'unsafe-inli
 pub fn routes() -> Router<App> {
     Router::new()
         .route("/api/v1/books", get(shelf))
-        .route("/api/v1/books/login", get(login).post(set_login))
         .route("/api/v1/books/search", get(search))
         .route("/api/v1/books/{id}", get(book).delete(remove))
         .route("/api/v1/books/{id}/open", post(open))
@@ -45,15 +44,6 @@ struct ShelfQuery {
 
 async fn shelf(State(app): State<App>, user: UserId, Query(q): Query<ShelfQuery>) -> Result<Json<Shelf>> {
     Ok(Json(app.books.shelf(user, q.refresh).await?))
-}
-
-async fn login(State(app): State<App>, user: UserId) -> Result<Json<Status>> {
-    Ok(Json(app.books.status(user)?))
-}
-
-async fn set_login(State(app): State<App>, user: UserId, Payload(input): Payload<LoginInput>) -> Result<Json<Value>> {
-    app.books.set_login(user, input).await?;
-    Ok(Json(json!({"ok": true})))
 }
 
 #[derive(Deserialize)]

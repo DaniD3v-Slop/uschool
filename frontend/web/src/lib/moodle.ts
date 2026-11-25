@@ -98,7 +98,7 @@ export type MoodlePublication = {
   files: { id: string; name: string; modified: string; by: string }[]
   canUpload: boolean
 }
-export type MoodleLogin = { configured: boolean; url: string; user: string; blocked: boolean }
+export type MoodleLogin = { connected: boolean; url: string; user: string; blocked: boolean }
 
 const enc = encodeURIComponent
 const base = '/api/v1/moodle'
@@ -124,8 +124,6 @@ export const moodleApi = {
   change: (cmid: number, course: number, change: { add?: string[]; remove?: string[]; text?: string }) =>
     post<MoodleAssignment>(`${base}/assignments/${cmid}/submission?course=${course}`, change),
   submit: (cmid: number, course: number) => post<MoodleAssignment>(`${base}/assignments/${cmid}/submit?course=${course}`),
-  login: () => request<MoodleLogin>(`${base}/login`),
-  saveLogin: (login: { user: string; password: string }) => post(`${base}/login`, login),
 }
 
 // The last answer of the slow-changing reads stays in the browser, so the tab paints at once after a reload
@@ -184,7 +182,6 @@ export const moodleQ = {
   choice: (cmid: number, course: number) =>
     queryOptions({ queryKey: ['moodle', 'choice', cmid], queryFn: () => moodleApi.choice(cmid, course), staleTime: STALE }),
   page: (file: string) => queryOptions({ queryKey: ['moodle', 'page', file], queryFn: () => moodleApi.page(file), staleTime: 5 * STALE }),
-  login: () => queryOptions({ queryKey: ['moodle-login'], queryFn: moodleApi.login, staleTime: 5 * STALE }),
 }
 
 export function sizeText(n: number): string {

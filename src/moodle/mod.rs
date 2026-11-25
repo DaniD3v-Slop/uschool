@@ -181,7 +181,7 @@ impl Moodle {
             None => false,
         };
         Ok(serde_json::json!({
-            "configured": login.is_some(),
+            "connected": login.is_some(),
             "url": self.site(),
             "user": login.as_ref().map_or("", |l| l.user.as_str()),
             "blocked": blocked,
@@ -225,6 +225,19 @@ impl Moodle {
         self.set_token_row(user, &key, Some(&token), None)?;
         *state.web.lock().await = None;
         *state.web_refused.lock().expect("lock") = None;
+        state.generation.fetch_add(1, Ordering::Relaxed);
+        Ok(())
+    }
+
+    /// Drops the stored login and its token. A login Moodle rejected stays marked, so it isn't sent again.
+    pub async fn forget(&self, user: UserId) -> Result<()> {
+        let state = self.state(user);
+        let _busy = state.busy.lock().await;
+        self.db.delete_login(user, SERVICE)?;
+        self.db.write(|c| {
+            c.execute("UPDATE moodle_state SET token_key = NULL, token = NULL WHERE user_id = ?1", [user])
+        })?;
+        *state.web.lock().await = None;
         state.generation.fetch_add(1, Ordering::Relaxed);
         Ok(())
     }

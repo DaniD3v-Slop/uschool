@@ -7,8 +7,6 @@ export type DeviceLogin = {
   expiresAt?: number
 }
 
-export type MsStatus = { connected: true; me: Me } | { connected: false; device: DeviceLogin | null }
-
 export type ChatKind = 'chat' | 'meeting' | 'channel'
 
 export type Chat = {

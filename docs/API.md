@@ -24,14 +24,19 @@ The website does not retry 400, 401, 404 and 409. Types: `frontend/web/src/lib/t
 | Method | Path | Returns |
 |---|---|---|
 | GET | `/healthz` | `{ok: true}` |
-| GET | `/api/v1/me` | `{authenticated}` (always true with `APP_AUTH=none`) |
 | GET | `/auth/login?redirect=` | 303 to the OIDC provider; after the login back to `redirect` (a path on this site, else `/`) |
 | GET | `/auth/callback` | the provider's redirect target: opens the session (`__Host-tm_session` over HTTPS, `tm_session` without, 90 days) |
 | POST | `/auth/logout` | ends this session |
-| GET | `/api/v1/microsoft/status` | `{connected: true, me}` or `{connected: false, device}` |
-| POST | `/api/v1/microsoft/device` | starts device login: `{state, userCode, url, expiresAt}` |
-| GET | `/api/v1/microsoft/device` | device login state: `pending`, `done`, `failed`, `expired` |
-| POST | `/api/v1/microsoft/logout` | forgets the refresh token |
+| GET | `/api/v1/me` | `{connections: {microsoft, untis, moodle, digi4school}}` from the app's own records, without asking the services; 401 without a session |
+| PUT | `/api/v1/connections/{service}` | stores the service's login once the service accepted it: 204, or `400 login_refused`; bodies below; not for `microsoft` |
+| DELETE | `/api/v1/connections/{service}` | forgets the login (Microsoft's refresh token); what was fetched with it stays, and a login a service rejected stays marked: 204 |
+| POST | `/api/v1/connections/microsoft/device` | starts Microsoft's device login: `{state, userCode, url, expiresAt}` |
+| GET | `/api/v1/connections/microsoft/device` | device login state: `none`, `pending`, `done`, `failed`, `expired` |
+| GET | `/api/v1/microsoft/me` | the Microsoft account `{id, name, mail}` |
+
+Connections, never with a password: `microsoft` `{connected, device}` (the device login under way or null); `untis`
+`{connected, server, school, user, place}`; `moodle` `{connected, url, user, blocked}`; `digi4school`
+`{connected, user, blocked}`. `blocked`: the stored login stopped working, enter it again.
 
 ## Chats and channels
 
@@ -150,7 +155,7 @@ hosts are accepted. A rejected login blocks that user's syncing until the login 
 nothing retries. Times are minutes since midnight.
 Background and rules: [ABSENCES.md](ABSENCES.md).
 
-`sync` = `{configured, lastSync, lastError, blocked, stale}`. An absence entry = `{id, date, start, end, excused, status,
+`sync` = `{connected, lastSync, lastError, blocked, stale}`. An absence entry = `{id, date, start, end, excused, status,
 untisReason, late, lateMinutes, units}`. Errors of this area: `400 bad_request` (for the letter: a day without a reason, detail
 names the days), `400 login_refused` (detail says why: rejected, school not found, not reachable).
 
@@ -162,7 +167,7 @@ names the days), `400 login_refused` (detail says why: rejected, school not foun
 | `POST /api/v1/untis/absences/letter` | `{dates}` -> the Entschuldigung PDF; every day needs a reason; marks the days exported |
 | `GET /api/v1/untis/absences/attendance?range=s1,s2,year` or `from=&to=` | `{range, total, subjects, groups, allSubjects}`, per subject `held, present, excused, unexcused, percent` |
 | `POST /api/v1/untis/absences/groups`, `DELETE /api/v1/untis/absences/groups/{name}` | subjects counted as one (`{name, subjects}`) |
-| `GET/POST /api/v1/untis/absences/login` | WebUntis login `{server, school, user, password, place}`; the password is never returned, empty keeps it; `server` may be a pasted login URL; `school` is the login name, the real name or empty is looked up; POST does one login at WebUntis when the login changed |
+| `PUT /api/v1/connections/untis` | WebUntis login `{server, school, user, password, place}`; empty password keeps it; `server` may be a pasted login URL; `school` is the login name, the real name or empty is looked up; one login at WebUntis when the login changed |
 
 ## Moodle
 
@@ -190,7 +195,7 @@ Errors: 409 `not_connected` (no login, or Moodle rejects it); `bad_request`, `no
 | `POST /api/v1/moodle/assignments/{cmid}/submission?course=` | `{add: [upload ids], remove: [file names], text}` -> the assignment afterwards. Files already there are kept |
 | `POST /api/v1/moodle/assignments/{cmid}/submit?course=` | submits a draft for grading (assignments with a submit button) -> the assignment afterwards |
 | `GET /api/v1/moodle/page?file=` | `{html}` of a page activity (untrusted: sanitize); `file` is the file id of its `index.html` |
-| `GET/POST /api/v1/moodle/login` | `{configured, url, user, blocked}` / `{user, password, url?}`; the password is never returned, empty keeps it |
+| `PUT /api/v1/connections/moodle` | `{user, password, url?}`; empty password keeps it |
 
 ## Books (digi4school)
 
@@ -201,7 +206,7 @@ Errors: 409 `not_connected`; `bad_request`, `not_found` and `upstream` with digi
 
 | Route | What |
 |---|---|
-| `GET /api/v1/books?refresh=` | `{configured, user, blocked, books[]}`: a book has `id, code, name, original, hidden, publisher, state (none, loading, text, partial, ready, error), pages, done, error, cover, text`. Own order first, then digi4school's. The shelf is cached 5 min; `refresh` reads it again |
+| `GET /api/v1/books?refresh=` | `{connected, user, blocked, books[]}`: a book has `id, code, name, original, hidden, publisher, state (none, loading, text, partial, ready, error), pages, done, error, cover, text`. Own order first, then digi4school's. The shelf is cached 5 min; `refresh` reads it again |
 | `POST /api/v1/books/{id}/open` | starts the download unless the book is there -> the book: `{id, title, publisher, pages[] {label, w, h}, toc[] {title, page}, state, done, error, text}` (`pages` empty until the text is in) |
 | `GET /api/v1/books/{id}` | the same without starting anything; 404 when never opened |
 | `DELETE /api/v1/books/{id}` | drops the downloaded files and text |
@@ -209,7 +214,7 @@ Errors: 409 `not_connected`; `bad_request`, `not_found` and `upstream` with digi
 | `GET /api/v1/books/{id}/text/{n}` | the page's text runs `[[x, top, width, height, text]]` in the SVG's coordinates; `404` for a book not downloaded or a page it does not have (same for `pages/{n}.svg`) |
 | `GET /api/v1/books/{id}/cover.jpg` | first page thumbnail |
 | `GET /api/v1/books/search?q=&book=` | full text search (word prefixes, all words, accents ignored, ß = ss): `[{book, page, label, snippet, title}]`, `\x02...\x03` marks the words; with `book` that book in page order, else the best over all books (200 max) |
-| `GET/POST /api/v1/books/login` | `{configured, user, blocked}` / `{user (email), password}`, both needed |
+| `PUT /api/v1/connections/digi4school` | `{user (email), password}`, both needed |
 
 ## MCP
 

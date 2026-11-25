@@ -52,8 +52,8 @@ async fn connect_moodle(mock: &MockServer, s: &common::Server) {
         .mount(mock)
         .await;
     ws(mock, "core_webservice_get_site_info", json!({"userid": 5, "sitename": "Test"})).await;
-    let res = s.send(json("POST", "/api/v1/moodle/login", json!({"user": "me", "password": "pw"}))).await;
-    assert_eq!(res.status(), 200);
+    let res = s.send(json("PUT", "/api/v1/connections/moodle", json!({"user": "me", "password": "pw"}))).await;
+    assert_eq!(res.status(), 204);
 }
 
 fn ids(list: &Value) -> Vec<&str> {

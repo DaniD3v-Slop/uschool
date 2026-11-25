@@ -5,20 +5,20 @@ import { toast } from 'sonner'
 import { Avatar } from '@/components/Avatar'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { absencesApi, absencesQ, type UntisLoginInput } from '@/lib/absences'
+import { type UntisLoginInput } from '@/lib/absences'
 import { api, errorText } from '@/lib/api'
-import { booksApi, booksQ } from '@/lib/books'
-import { forgetMoodle, moodleApi, moodleQ } from '@/lib/moodle'
+import { forgetMoodle } from '@/lib/moodle'
 import { q, queryClient } from '@/lib/query'
 
 export function SettingsPage() {
-  const ms = useQuery(q.ms())
+  const connected = useQuery({ ...q.me(), select: (m) => m.connections.microsoft.connected }).data
+  const profile = useQuery({ ...q.msMe(), enabled: !!connected }).data
   const navigate = useNavigate()
   const [perm, setPerm] = useState(typeof Notification === 'undefined' ? 'denied' : Notification.permission)
 
   const signOut = async () => {
     try {
-      await api.msLogout()
+      await api.disconnect('microsoft')
       queryClient.clear()
       void navigate({ to: '/connect' })
     } catch (e) {
@@ -29,12 +29,12 @@ export function SettingsPage() {
   return (
     <div className="mx-auto max-w-xl p-3 md:p-6">
       <h1 className="mb-4 px-1 text-xl font-semibold">Settings</h1>
-      {ms.data?.connected && (
+      {connected && profile && (
         <section className="flex items-center gap-3 rounded-xl bg-card p-4">
-          <Avatar name={ms.data.me.name} />
+          <Avatar name={profile.name} />
           <span className="min-w-0 flex-1">
-            <span className="block truncate font-medium">{ms.data.me.name}</span>
-            <span className="block truncate text-sm text-muted-foreground">{ms.data.me.mail}</span>
+            <span className="block truncate font-medium">{profile.name}</span>
+            <span className="block truncate text-sm text-muted-foreground">{profile.mail}</span>
           </span>
           <Button variant="secondary" size="sm" onClick={signOut}>
             Sign out
@@ -73,18 +73,19 @@ const UNTIS_FIELDS: { key: keyof UntisLoginInput; label: string; type?: string }
 /** WebUntis login for the Absences page; the server checks it once at WebUntis before storing it. */
 function UntisCard() {
   const qc = useQueryClient()
-  const login = useQuery(absencesQ.login())
+  const login = useQuery({ ...q.me(), select: (m) => m.connections.untis })
   const [form, setForm] = useState<UntisLoginInput | null>(null)
   const [saving, setSaving] = useState(false)
   if (!login.data) return null
-  const { configured, ...stored } = login.data
+  const { connected: configured, ...stored } = login.data
 
   const save = async () => {
     if (!form) return
     setSaving(true)
     try {
-      await absencesApi.saveLogin(form)
+      await api.connect('untis', form)
       setForm(null)
+      await qc.invalidateQueries({ queryKey: ['me'] })
       await qc.invalidateQueries({ queryKey: ['absences'] })
     } catch (e) {
       toast.error(errorText(e))
@@ -142,21 +143,21 @@ function UntisCard() {
 /** Moodle login for the Moodle tab; the server checks it once at Moodle before storing it. */
 function MoodleCard() {
   const qc = useQueryClient()
-  const login = useQuery(moodleQ.login())
+  const login = useQuery({ ...q.me(), select: (m) => m.connections.moodle })
   const [form, setForm] = useState<{ user: string; password: string } | null>(null)
   const [saving, setSaving] = useState(false)
   if (!login.data) return null
-  const { configured, user, blocked } = login.data
+  const { connected: configured, user, blocked } = login.data
 
   const save = async () => {
     if (!form) return
     setSaving(true)
     try {
-      await moodleApi.saveLogin(form)
+      await api.connect('moodle', form)
       setForm(null)
       forgetMoodle()
       qc.removeQueries({ queryKey: ['moodle'] })
-      await qc.invalidateQueries({ queryKey: ['moodle-login'] })
+      await qc.invalidateQueries({ queryKey: ['me'] })
     } catch (e) {
       toast.error(errorText(e))
     } finally {
@@ -215,19 +216,19 @@ function MoodleCard() {
 /** digi4school login for the Books tab; the server checks it once at digi4school before storing it. */
 function BooksCard() {
   const qc = useQueryClient()
-  const login = useQuery(booksQ.login())
+  const login = useQuery({ ...q.me(), select: (m) => m.connections.digi4school })
   const [form, setForm] = useState<{ user: string; password: string } | null>(null)
   const [saving, setSaving] = useState(false)
   if (!login.data) return null
-  const { configured, user, blocked } = login.data
+  const { connected: configured, user, blocked } = login.data
 
   const save = async () => {
     if (!form) return
     setSaving(true)
     try {
-      await booksApi.saveLogin(form)
+      await api.connect('digi4school', form)
       setForm(null)
-      await qc.invalidateQueries({ queryKey: ['books-login'] })
+      await qc.invalidateQueries({ queryKey: ['me'] })
       await qc.invalidateQueries({ queryKey: ['books'] })
     } catch (e) {
       toast.error(errorText(e))

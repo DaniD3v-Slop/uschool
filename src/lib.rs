@@ -3,6 +3,7 @@
 pub mod auth;
 pub mod books;
 pub mod config;
+pub mod connections;
 pub mod courses;
 pub mod db;
 pub mod error;
@@ -89,6 +90,7 @@ impl App {
 
 pub fn router(app: App) -> Router {
     let guarded = Router::new()
+        .merge(connections::routes())
         .merge(prefs::routes())
         .merge(microsoft::routes::routes())
         .merge(untis::routes::routes())

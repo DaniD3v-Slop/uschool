@@ -118,7 +118,7 @@ pub fn parse_server(text: &str) -> (String, Option<String>) {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SyncStatus {
-    configured: bool,
+    connected: bool,
     last_sync: Option<String>,
     last_error: Option<String>,
     /// Not set up counts as blocked: there is nothing to log in with.
@@ -220,12 +220,12 @@ impl Untis {
         self.db.login(user, SERVICE)
     }
 
-    /// `{configured, server, school, user, place}`: never the password.
+    /// `{connected, server, school, user, place}`: never the password.
     pub fn login_info(&self, user: UserId) -> Result<serde_json::Value> {
         let login = self.login(user)?;
         let field = |f: fn(&Login) -> &String| login.as_ref().map_or("", |l| f(l).as_str()).to_owned();
         Ok(serde_json::json!({
-            "configured": login.is_some(),
+            "connected": login.is_some(),
             "server": field(|l| &l.server),
             "school": field(|l| &l.school),
             "user": field(|l| &l.user),
@@ -311,6 +311,15 @@ impl Untis {
         Ok(())
     }
 
+    /// Drops the stored login; the absences already pulled stay.
+    pub async fn forget(&self, user: UserId) -> Result<()> {
+        let state = self.state(user);
+        let _busy = state.busy.lock().await;
+        self.db.delete_login(user, SERVICE)?;
+        self.models.invalidate(&user);
+        Ok(())
+    }
+
     pub fn status(&self, user: UserId) -> Result<SyncStatus> {
         let login = self.login(user)?;
         let row = self.db.read(|c| {
@@ -325,7 +334,7 @@ impl Untis {
             .and_then(|t| t.parse::<Timestamp>().ok())
             .is_none_or(|t| Timestamp::now().duration_since(t).unsigned_abs() > STALE_AFTER);
         Ok(SyncStatus {
-            configured: login.is_some(),
+            connected: login.is_some(),
             blocked: login.is_none_or(|l| blocked_login == Some(l.hash())),
             last_sync,
             last_error,

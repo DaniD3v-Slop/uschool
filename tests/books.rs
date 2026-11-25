@@ -90,7 +90,7 @@ async fn accepts(f: &Fake) {
 
 async fn connect(f: &Fake, password: &str) -> u16 {
     let login = json!({"user": "me@example.com", "password": password});
-    f.s.send(json("POST", "/api/v1/books/login", login)).await.status().as_u16()
+    f.s.send(json("PUT", "/api/v1/connections/digi4school", login)).await.status().as_u16()
 }
 
 async fn logins(mock: &MockServer) -> usize {
@@ -125,14 +125,14 @@ async fn a_rejected_login_is_never_sent_again() {
     // Another password waits for the cooldown.
     assert_eq!(connect(&f, "other").await, 400);
     assert_eq!(logins(&f.site).await, 1);
-    assert_eq!(body_json(f.s.get("/api/v1/books/login").await).await["configured"], false);
+    assert_eq!(common::connection(&f.s, "digi4school").await["connected"], false);
 }
 
 #[tokio::test]
 async fn concurrent_requests_fetch_the_shelf_once() {
     let f = fake().await;
     accepts(&f).await;
-    assert_eq!(connect(&f, "pw").await, 200);
+    assert_eq!(connect(&f, "pw").await, 204);
     let slow = ResponseTemplate::new(200).set_body_json(json!({"books": []})).set_delay(Duration::from_millis(200));
     let shelf = Mock::given(method("GET")).and(path("/br/xhr/v2/synch")).respond_with(slow);
     shelf.with_priority(1).mount(&f.site).await;
@@ -144,16 +144,30 @@ async fn concurrent_requests_fetch_the_shelf_once() {
 }
 
 #[tokio::test]
+async fn a_forgotten_login_ends_the_session() {
+    let f = fake().await;
+    accepts(&f).await;
+    assert_eq!(connect(&f, "pw").await, 204);
+    let forget = json("DELETE", "/api/v1/connections/digi4school", json!({}));
+    assert_eq!(f.s.send(forget).await.status(), 204);
+
+    let before = f.site.received_requests().await.unwrap().len();
+    let shelf = body_json(f.s.get("/api/v1/books").await).await;
+    assert_eq!((&shelf["connected"], &shelf["user"]), (&json!(false), &json!("")));
+    assert_eq!(f.site.received_requests().await.unwrap().len(), before);
+}
+
+#[tokio::test]
 async fn the_session_is_kept_instead_of_the_password() {
     let f = fake().await;
     assert_eq!(f.s.get("/api/v1/books").await.status(), 200);
     accepts(&f).await;
-    assert_eq!(connect(&f, "pw").await, 200);
+    assert_eq!(connect(&f, "pw").await, 204);
     assert_eq!(logins(&f.site).await, 1);
 
     let shelf = body_json(f.s.get("/api/v1/books").await).await;
     assert_eq!(
-        (shelf["configured"].clone(), shelf["blocked"].clone(), shelf["user"].clone()),
+        (shelf["connected"].clone(), shelf["blocked"].clone(), shelf["user"].clone()),
         (json!(true), json!(false), json!("me@example.com"))
     );
     let books: Vec<(Value, Value, Value)> = shelf["books"]
@@ -180,12 +194,12 @@ async fn the_session_is_kept_instead_of_the_password() {
 async fn an_ended_session_asks_for_a_new_login() {
     let f = fake().await;
     accepts(&f).await;
-    assert_eq!(connect(&f, "pw").await, 200);
+    assert_eq!(connect(&f, "pw").await, 204);
     let ended = ResponseTemplate::new(260);
     Mock::given(path("/br/xhr/v2/synch")).respond_with(ended).with_priority(1).mount(&f.site).await;
 
     let shelf = body_json(f.s.get("/api/v1/books?refresh=true").await).await;
-    assert_eq!((shelf["configured"].clone(), shelf["blocked"].clone()), (json!(true), json!(true)));
+    assert_eq!((shelf["connected"].clone(), shelf["blocked"].clone()), (json!(true), json!(true)));
     let open = f.s.send(json("POST", "/api/v1/books/1/open", json!({}))).await;
     assert_eq!(open.status(), 409);
     let body = body_json(open).await;
@@ -196,7 +210,7 @@ async fn an_ended_session_asks_for_a_new_login() {
 async fn a_downloaded_book_has_pages_text_and_search() {
     let f = fake().await;
     accepts(&f).await;
-    assert_eq!(connect(&f, "pw").await, 200);
+    assert_eq!(connect(&f, "pw").await, 204);
 
     let book = download(&f).await;
     assert_eq!(book["state"], "ready", "{book}");
@@ -243,7 +257,7 @@ async fn a_downloaded_book_has_pages_text_and_search() {
 async fn a_lost_viewer_session_opens_the_book_again() {
     let f = fake().await;
     accepts(&f).await;
-    assert_eq!(connect(&f, "pw").await, 200);
+    assert_eq!(connect(&f, "pw").await, 204);
     let away = ResponseTemplate::new(302).insert_header("location", format!("{}/login", f.site.uri()));
     Mock::given(path("/ebook/B1/2.svg")).respond_with(away).with_priority(1).up_to_n_times(1).mount(&f.viewer).await;
 
@@ -256,7 +270,7 @@ async fn a_lost_viewer_session_opens_the_book_again() {
 async fn removing_a_book_drops_its_text() {
     let f = fake().await;
     accepts(&f).await;
-    assert_eq!(connect(&f, "pw").await, 200);
+    assert_eq!(connect(&f, "pw").await, 204);
     assert_eq!(download(&f).await["state"], "ready");
 
     assert_eq!(f.s.send(json("DELETE", "/api/v1/books/1", json!({}))).await.status(), 200);

@@ -12,7 +12,6 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::{
-    LoginInput,
     uploads::Uploads,
     views::{Assignment, Choice, CourseDetail, GradeRow, Home, Publication},
 };
@@ -38,7 +37,6 @@ pub fn routes() -> Router<App> {
         .route("/api/v1/moodle/publications/{cmid}/zip", get(publication_zip))
         .route("/api/v1/moodle/uploads", post(upload))
         .route("/api/v1/moodle/page", get(page))
-        .route("/api/v1/moodle/login", get(login).post(set_login))
 }
 
 async fn home(State(app): State<App>, user: UserId) -> Result<Json<Home>> {
@@ -189,13 +187,4 @@ async fn page(State(app): State<App>, user: UserId, Query(q): Query<PageQuery>) 
         return Err(Error::bad("Not a Moodle file"));
     };
     Ok(Json(json!({"html": app.moodle.page_html(user, &format!("pluginfile.php/{path}")).await?})))
-}
-
-async fn login(State(app): State<App>, user: UserId) -> Result<Json<Value>> {
-    Ok(Json(app.moodle.status(user)?))
-}
-
-async fn set_login(State(app): State<App>, user: UserId, Payload(input): Payload<LoginInput>) -> Result<Json<Value>> {
-    app.moodle.set_login(user, input).await?;
-    Ok(Json(json!({"ok": true})))
 }

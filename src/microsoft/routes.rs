@@ -42,9 +42,7 @@ impl FromRequestParts<App> for Ms {
 
 pub fn routes() -> Router<App> {
     Router::new()
-        .route("/api/v1/microsoft/status", get(status))
-        .route("/api/v1/microsoft/device", get(device).post(start_device))
-        .route("/api/v1/microsoft/logout", post(logout))
+        .route("/api/v1/microsoft/me", get(async |Ms(ms): Ms| Ok::<_, Error>(Json(ms.me().await?))))
         .route(
             "/api/v1/microsoft/chats",
             get(async |Ms(ms): Ms| Ok::<_, Error>(Json(ms.chats().await?))).post(open_chat),
@@ -91,26 +89,6 @@ pub fn routes() -> Router<App> {
 
 fn mail_ids(ids: &[&str]) -> Result<()> {
     if ids.iter().all(|i| mail::ID.is_match(i)) { Ok(()) } else { Err(Error::bad_id()) }
-}
-
-async fn status(Ms(ms): Ms) -> Result<Json<Value>> {
-    if !ms.connected() {
-        return Ok(Json(json!({"connected": false, "device": ms.device()})));
-    }
-    Ok(Json(json!({"connected": true, "me": ms.me().await?})))
-}
-
-async fn device(Ms(ms): Ms) -> Json<Value> {
-    Json(ms.device().map_or_else(|| json!({"state": "none"}), |d| json!(d)))
-}
-
-async fn start_device(Ms(ms): Ms) -> Result<Json<super::Device>> {
-    Ok(Json(ms.start_device_login().await?))
-}
-
-async fn logout(Ms(ms): Ms) -> Result<StatusCode> {
-    ms.logout()?;
-    Ok(StatusCode::NO_CONTENT)
 }
 
 #[derive(Deserialize)]

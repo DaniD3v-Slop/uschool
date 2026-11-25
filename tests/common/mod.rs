@@ -68,6 +68,11 @@ pub async fn body_json(res: Response<Body>) -> serde_json::Value {
     serde_json::from_slice(&body(res).await).unwrap()
 }
 
+/// A service's entry in `GET /api/v1/me`.
+pub async fn connection(s: &Server, service: &str) -> serde_json::Value {
+    body_json(s.get("/api/v1/me").await).await["connections"][service].take()
+}
+
 /// The one user of `APP_AUTH=none`.
 pub fn local_user(s: &Server) -> UserId {
     s.app.db.write(|c| c.query_row("SELECT id FROM users WHERE issuer = 'local'", [], |r| r.get(0))).unwrap()

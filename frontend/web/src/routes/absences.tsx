@@ -71,7 +71,7 @@ export function AbsencesPage() {
             {label}
           </button>
         ))}
-        {status?.configured && (
+        {status?.connected && (
           <Button
             variant="ghost"
             size="icon-sm"
@@ -87,12 +87,12 @@ export function AbsencesPage() {
       {status?.lastError && !syncing && <p className="mb-3 px-2 text-xs text-destructive">{status.lastError}</p>}
       {days.isError && <ErrorView error={days.error} retry={() => void days.refetch()} />}
       {days.isPending && Array.from({ length: 4 }, (_, i) => <Skeleton key={i} className="mb-3 h-36 rounded-xl" />)}
-      {days.data && !status?.configured && (
+      {days.data && !status?.connected && (
         <div className="p-10 text-center">
           <Button onClick={() => void navigate({ to: '/settings' })}>Connect WebUntis</Button>
         </div>
       )}
-      {days.data && status?.configured && (search.tab === 'attendance' ? <AttendanceTab /> : <DaysTab days={days.data.days} syncing={syncing} />)}
+      {days.data && status?.connected && (search.tab === 'attendance' ? <AttendanceTab /> : <DaysTab days={days.data.days} syncing={syncing} />)}
     </div>
   )
 }

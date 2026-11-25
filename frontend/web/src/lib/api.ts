@@ -1,4 +1,6 @@
-import type { MailFile, MailMode, MailPage, MailThread, AssignmentDetail, ChannelFolder, Chat, Course, DeviceLogin, Folder, MessagePage, MsStatus, Page, Person, Resource, Task, Team } from './types'
+import type { UntisLogin } from './absences'
+import type { MoodleLogin } from './moodle'
+import type { MailFile, MailMode, MailPage, MailThread, AssignmentDetail, ChannelFolder, Chat, Course, DeviceLogin, Folder, Me, MessagePage, Page, Person, Resource, Task, Team } from './types'
 
 export class ApiError extends Error {
   status: number
@@ -11,6 +13,17 @@ export class ApiError extends Error {
     this.code = code
     this.service = service
   }
+}
+
+/** The school services a user connects; error `service` fields use the same names. */
+export type Service = 'microsoft' | 'untis' | 'moodle' | 'digi4school'
+
+/** Each service's stored login, never its password. */
+export type Connections = {
+  microsoft: { connected: boolean; device: DeviceLogin | null }
+  untis: UntisLogin
+  moodle: MoodleLogin
+  digi4school: { connected: boolean; user: string; blocked: boolean }
 }
 
 /** The lists that take an own name, a hidden flag and an own order. */
@@ -69,11 +82,13 @@ const enc = encodeURIComponent
 export const fileUrl = (id: string, open?: 'download' | 'web') => `/api/v1/files/${enc(id)}${open ? `?${open}=true` : ''}`
 
 export const api = {
-  me: () => request<{ authenticated: boolean }>('/api/v1/me'),
-  msStatus: () => request<MsStatus>('/api/v1/microsoft/status'),
-  msDevice: () => post<DeviceLogin>('/api/v1/microsoft/device'),
-  msDeviceState: () => request<DeviceLogin>('/api/v1/microsoft/device'),
-  msLogout: () => post('/api/v1/microsoft/logout'),
+  me: () => request<{ connections: Connections }>('/api/v1/me'),
+  /** Stores a login once the service accepted it. */
+  connect: (service: Exclude<Service, 'microsoft'>, login: object) => put(`/api/v1/connections/${service}`, login),
+  disconnect: (service: Service) => request<void>(`/api/v1/connections/${service}`, { method: 'DELETE' }),
+  msDevice: () => post<DeviceLogin>('/api/v1/connections/microsoft/device'),
+  msDeviceState: () => request<DeviceLogin>('/api/v1/connections/microsoft/device'),
+  msMe: () => request<Me>('/api/v1/microsoft/me'),
   chats: () => request<Chat[]>('/api/v1/microsoft/chats'),
   messages: (id: string, cursor?: string) =>
     request<MessagePage>(`/api/v1/microsoft/chats/${enc(id)}/messages${cursor ? `?cursor=${enc(cursor)}` : ''}`),

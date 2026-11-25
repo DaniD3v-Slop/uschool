@@ -1,7 +1,7 @@
 import { useEffect } from 'react'
 import { useNavigate, useSearch } from '@tanstack/react-router'
 import { Loader2 } from 'lucide-react'
-import { api } from '@/lib/api'
+import { api, ApiError } from '@/lib/api'
 
 /** A path on this site, the server's `back_to` rule: visible ASCII without `\`, and not `//host`. */
 const sameSite = /^\/(?!\/)[!-[\]-~]*$/
@@ -15,11 +15,10 @@ export function LoginPage() {
     const to = redirect && sameSite.test(redirect) && !redirect.startsWith('/login') ? redirect : '/'
     api
       .me()
-      .then((r) => {
-        if (r?.authenticated) void navigate({ href: to, replace: true })
-        else window.location.replace(`/auth/login?redirect=${encodeURIComponent(to)}`)
+      .then(() => void navigate({ href: to, replace: true }))
+      .catch((e) => {
+        if (e instanceof ApiError && e.code === 'login_required') window.location.replace(`/auth/login?redirect=${encodeURIComponent(to)}`)
       })
-      .catch(() => {})
   }, [redirect]) // eslint-disable-line react-hooks/exhaustive-deps
 
   return (

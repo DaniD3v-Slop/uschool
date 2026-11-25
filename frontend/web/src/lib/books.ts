@@ -18,7 +18,7 @@ export type ShelfBook = {
   cover: boolean
   text: boolean
 }
-export type Shelf = { configured: boolean; user: string; blocked: boolean; books: ShelfBook[] }
+export type Shelf = { connected: boolean; user: string; blocked: boolean; books: ShelfBook[] }
 export type BookPage = { label: string; w: number; h: number }
 export type Book = {
   id: number
@@ -45,8 +45,6 @@ export const booksApi = {
   search: (q: string, book?: number) => request<BookHit[]>(`/api/v1/books/search?q=${enc(q)}${book ? `&book=${book}` : ''}`),
   text: (id: number, n: number) => request<TextRun[]>(`/api/v1/books/${id}/text/${n}`),
   remove: (id: number) => request<{ ok: boolean }>(`/api/v1/books/${id}`, { method: 'DELETE' }),
-  login: () => request<{ configured: boolean; user: string; blocked: boolean }>('/api/v1/books/login'),
-  saveLogin: (f: { user: string; password: string }) => post('/api/v1/books/login', f),
 }
 
 export const pageUrl = (id: number, n: number) => `/api/v1/books/${id}/pages/${n}.svg`
@@ -75,7 +73,6 @@ export const booksQ = {
   search: (q: string, book?: number) =>
     queryOptions({ queryKey: ['book-search', q, book ?? 0], queryFn: () => booksApi.search(q, book), staleTime: 60_000, enabled: q.trim().length >= 2 }),
   text: (id: number, n: number) => queryOptions({ queryKey: ['book-text', id, n], queryFn: () => booksApi.text(id, n), staleTime: Infinity }),
-  login: () => queryOptions({ queryKey: ['books-login'], queryFn: booksApi.login }),
 }
 
 /** Words of a search, lowercased, for marking runs on a page. */

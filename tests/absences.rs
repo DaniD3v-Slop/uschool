@@ -62,7 +62,7 @@ async fn logins(mock: &MockServer) -> usize {
 
 fn login(password: &str) -> axum::http::Request<axum::body::Body> {
     let body = json!({"server": "x.webuntis.com", "school": "x", "user": "me", "password": password, "place": "Wien"});
-    json("POST", "/api/v1/untis/absences/login", body)
+    json("PUT", "/api/v1/connections/untis", body)
 }
 
 fn lesson(day: i32, start: i32, end: i32, su: &str) -> Value {
@@ -126,7 +126,7 @@ fn base64_url(s: &str) -> String {
 async fn synced() -> (MockServer, common::Server) {
     let (mock, s) = untis().await;
     school(&mock).await;
-    assert_eq!(s.send(login("pw")).await.status(), StatusCode::OK);
+    assert_eq!(s.send(login("pw")).await.status(), StatusCode::NO_CONTENT);
     let status = body_json(s.send(json("POST", "/api/v1/untis/absences/sync?force=true", json!({}))).await).await;
     assert!(status["lastSync"].is_string() && status["lastError"].is_null(), "{status}");
     (mock, s)
@@ -149,12 +149,12 @@ async fn the_login_looks_up_the_schools_login_name() {
 
     let body = json!({"server": "https://spengergasse.webuntis.com/WebUntis/", "school": "Spengergasse Wien",
                       "user": "me", "password": "pw"});
-    assert_eq!(s.send(json("POST", "/api/v1/untis/absences/login", body)).await.status(), StatusCode::OK);
+    assert_eq!(s.send(json("PUT", "/api/v1/connections/untis", body)).await.status(), StatusCode::NO_CONTENT);
 
-    let info = body_json(s.get("/api/v1/untis/absences/login").await).await;
+    let info = common::connection(&s, "untis").await;
     assert_eq!(
         info,
-        json!({"configured": true, "server": "spengergasse.webuntis.com", "school": "spengergasse", "user": "me", "place": ""})
+        json!({"connected": true, "server": "spengergasse.webuntis.com", "school": "spengergasse", "user": "me", "place": ""})
     );
 }
 
@@ -169,14 +169,14 @@ async fn a_rejected_login_is_never_retried() {
     let again = body_json(s.send(login("other")).await).await;
     assert_eq!(again["detail"], "WebUntis just rejected a login, try again in a minute");
     assert_eq!(logins(&mock).await, 1);
-    assert_eq!(body_json(s.get("/api/v1/untis/absences/login").await).await["configured"], false);
+    assert_eq!(common::connection(&s, "untis").await["connected"], false);
 }
 
 #[tokio::test]
 async fn a_stored_login_that_starts_failing_blocks_the_sync() {
     let (mock, s) = untis().await;
     accepts(&mock).await;
-    assert_eq!(s.send(login("pw")).await.status(), StatusCode::OK);
+    assert_eq!(s.send(login("pw")).await.status(), StatusCode::NO_CONTENT);
 
     // The password changed at school: the next pull is rejected once, then nothing logs in until the login changes.
     mock.reset().await;
@@ -188,11 +188,24 @@ async fn a_stored_login_that_starts_failing_blocks_the_sync() {
 }
 
 #[tokio::test]
+async fn a_forgotten_login_is_not_used_again() {
+    let (mock, s) = untis().await;
+    accepts(&mock).await;
+    assert_eq!(s.send(login("pw")).await.status(), StatusCode::NO_CONTENT);
+    let forget = json("DELETE", "/api/v1/connections/untis", json!({}));
+    assert_eq!(s.send(forget).await.status(), StatusCode::NO_CONTENT);
+
+    assert_eq!(common::connection(&s, "untis").await["connected"], false);
+    s.send(json("POST", "/api/v1/untis/absences/sync?force=true", json!({}))).await;
+    assert_eq!(logins(&mock).await, 1);
+}
+
+#[tokio::test]
 async fn only_webuntis_hosts_are_contacted() {
     let (mock, s) = untis().await;
     for server in ["evil.example", "127.0.0.1", "http://x.webuntis.com.evil.example/"] {
         let body = json!({"server": server, "school": "x", "user": "me", "password": "pw"});
-        let res = s.send(json("POST", "/api/v1/untis/absences/login", body)).await;
+        let res = s.send(json("PUT", "/api/v1/connections/untis", body)).await;
         assert_eq!(res.status(), StatusCode::BAD_REQUEST, "{server}");
     }
     assert!(mock.received_requests().await.unwrap().is_empty());

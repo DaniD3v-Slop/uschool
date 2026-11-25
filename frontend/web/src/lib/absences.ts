@@ -2,7 +2,7 @@
 import { queryOptions } from '@tanstack/react-query'
 import { ApiError, post, request } from './api'
 
-export type AbsenceSync = { configured: boolean; lastSync: string | null; lastError: string | null; blocked: boolean; stale: boolean }
+export type AbsenceSync = { connected: boolean; lastSync: string | null; lastError: string | null; blocked: boolean; stale: boolean }
 
 /** One absence entry of a day; times are minutes since midnight. `late` entries never count against attendance. */
 export type AbsenceEntry = {
@@ -50,8 +50,8 @@ export type Attendance = {
   allSubjects: string[]
 }
 
-export type UntisLogin = { configured: boolean; server: string; school: string; user: string; place: string }
-export type UntisLoginInput = Omit<UntisLogin, 'configured'> & { password: string }
+export type UntisLogin = { connected: boolean; server: string; school: string; user: string; place: string }
+export type UntisLoginInput = Omit<UntisLogin, 'connected'> & { password: string }
 
 const enc = encodeURIComponent
 const base = '/api/v1/untis/absences'
@@ -69,8 +69,6 @@ export const absencesApi = {
     request<Attendance>(`${base}/attendance?range=${range ?? ''}${from && to ? `&from=${from}&to=${to}` : ''}`),
   saveGroup: (name: string, subjects: string[]) => post(`${base}/groups`, { name, subjects }),
   deleteGroup: (name: string) => request<void>(`${base}/groups/${enc(name)}`, { method: 'DELETE' }),
-  login: () => request<UntisLogin>(`${base}/login`),
-  saveLogin: (login: UntisLoginInput) => post(`${base}/login`, login),
   /** The Entschuldigung PDF for these days; the server marks them as exported. */
   letter: async (dates: string[]): Promise<{ blob: Blob; name: string }> => {
     const res = await fetch(`${base}/letter`, {
@@ -97,7 +95,6 @@ export const absencesQ = {
       queryFn: () => absencesApi.attendance(range, from, to),
       staleTime: 60_000,
     }),
-  login: () => queryOptions({ queryKey: ['absences', 'login'], queryFn: absencesApi.login, staleTime: 5 * 60_000 }),
 }
 
 const weekdayFmt = new Intl.DateTimeFormat('en-GB', { weekday: 'long', timeZone: 'UTC' })

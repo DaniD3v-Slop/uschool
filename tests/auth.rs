@@ -140,7 +140,7 @@ async fn login(s: &Server, idp: &Idp, sub: &str) -> String {
 
 async fn authenticated(s: &Server, cookie: &str) -> bool {
     let me = Request::get("/api/v1/me").header("cookie", cookie).body(Body::empty()).unwrap();
-    body_json(s.send(me).await).await["authenticated"].as_bool().unwrap()
+    s.send(me).await.status() == 200
 }
 
 fn user(s: &Server, sub: &str) -> UserId {

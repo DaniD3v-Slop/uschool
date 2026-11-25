@@ -208,7 +208,7 @@ pub struct Shelf {
 
 #[derive(Serialize)]
 pub struct Status {
-    configured: bool,
+    connected: bool,
     user: String,
     /// A login is stored but digi4school ended its session.
     blocked: bool,
@@ -266,7 +266,7 @@ impl Books {
     pub fn status(&self, user: UserId) -> Result<Status> {
         let login = self.login(user)?;
         Ok(Status {
-            configured: login.is_some(),
+            connected: login.is_some(),
             blocked: login.as_ref().is_some_and(|l| l.session.is_none()),
             user: login.map(|l| l.user).unwrap_or_default(),
         })
@@ -301,6 +301,16 @@ impl Books {
         }
         self.db.set_login(user, SERVICE, &Login { user: email.to_owned(), session: client.session() })?;
         *state.client.lock().expect("lock") = Some(client);
+        *state.shelf.lock().expect("lock") = None;
+        Ok(())
+    }
+
+    /// Drops the stored login and session; downloaded books stay.
+    pub async fn forget(&self, user: UserId) -> Result<()> {
+        let state = self.state(user);
+        let _busy = state.busy.lock().await;
+        self.db.delete_login(user, SERVICE)?;
+        *state.client.lock().expect("lock") = None;
         *state.shelf.lock().expect("lock") = None;
         Ok(())
     }

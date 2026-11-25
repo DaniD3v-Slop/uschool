@@ -29,7 +29,6 @@ use openidconnect::{
 use percent_encoding::{NON_ALPHANUMERIC, percent_decode_str, utf8_percent_encode};
 use rusqlite::OptionalExtension;
 use serde::Deserialize;
-use serde_json::json;
 use subtle::ConstantTimeEq;
 
 use crate::{
@@ -203,7 +202,6 @@ fn login_required() -> Error {
 
 pub fn routes() -> Router<App> {
     Router::new()
-        .route("/api/v1/me", get(me))
         .route("/auth/login", get(login))
         .route("/auth/callback", get(callback))
         .route("/auth/logout", post(logout))
@@ -219,10 +217,6 @@ pub async fn require(State(app): State<App>, jar: CookieJar, mut req: Request, n
         Ok(None) => login_required().into_response(),
         Err(e) => e.into_response(),
     }
-}
-
-async fn me(State(app): State<App>, jar: CookieJar) -> Result<impl IntoResponse> {
-    Ok(axum::Json(json!({"authenticated": app.auth.user(&app.db, &jar)?.is_some()})))
 }
 
 #[derive(Deserialize)]

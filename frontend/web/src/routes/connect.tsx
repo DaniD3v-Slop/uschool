@@ -16,8 +16,8 @@ export function ConnectPage() {
 
   useEffect(() => {
     api
-      .msStatus()
-      .then((s) => (s.connected ? void navigate({ to: '/chats', replace: true }) : setDevice(s.device)))
+      .me()
+      .then(({ connections: { microsoft: ms } }) => (ms.connected ? void navigate({ to: '/chats', replace: true }) : setDevice(ms.device)))
       .catch(() => {})
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 

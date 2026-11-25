@@ -52,7 +52,7 @@ async fn logins(mock: &MockServer) -> usize {
 }
 
 async fn connect(s: &common::Server) -> u16 {
-    s.send(json("POST", "/api/v1/moodle/login", json!({"user": "me", "password": "pw"}))).await.status().as_u16()
+    s.send(json("PUT", "/api/v1/connections/moodle", json!({"user": "me", "password": "pw"}))).await.status().as_u16()
 }
 
 #[tokio::test]
@@ -66,17 +66,17 @@ async fn login_is_kept_only_once_moodle_accepts_it() {
     assert_eq!(connect(&s).await, 400);
     assert_eq!(logins(&mock).await, 1);
 
-    let status = body_json(s.get("/api/v1/moodle/login").await).await;
-    assert_eq!(status["configured"], false);
+    let status = common::connection(&s, "moodle").await;
+    assert_eq!(status["connected"], false);
 }
 
 #[tokio::test]
 async fn one_token_serves_many_reads_and_is_renewed_once_refused() {
     let (mock, s) = moodle().await;
     accepts(&mock).await;
-    assert_eq!(connect(&s).await, 200);
-    let status = body_json(s.get("/api/v1/moodle/login").await).await;
-    assert_eq!(status, json!({"configured": true, "url": mock.uri(), "user": "me", "blocked": false}));
+    assert_eq!(connect(&s).await, 204);
+    let status = common::connection(&s, "moodle").await;
+    assert_eq!(status, json!({"connected": true, "url": mock.uri(), "user": "me", "blocked": false}));
     assert!(!status.to_string().contains("pw"));
 
     ws(&mock, "core_calendar_get_action_events_by_timesort", json!({"events": []})).await;
@@ -110,7 +110,7 @@ async fn one_token_serves_many_reads_and_is_renewed_once_refused() {
 async fn a_rejected_stored_login_is_never_sent_again() {
     let (mock, s) = moodle().await;
     accepts(&mock).await;
-    assert_eq!(connect(&s).await, 200);
+    assert_eq!(connect(&s).await, 204);
 
     // The password changed at school and the token expired.
     mock.reset().await;
@@ -122,7 +122,23 @@ async fn a_rejected_stored_login_is_never_sent_again() {
     assert_eq!(s.get("/api/v1/moodle").await.status(), 409);
     assert_eq!(s.get("/api/v1/moodle").await.status(), 409);
     assert_eq!(logins(&mock).await, 1);
-    assert_eq!(body_json(s.get("/api/v1/moodle/login").await).await["blocked"], true);
+    assert_eq!(common::connection(&s, "moodle").await["blocked"], true);
+
+    assert_eq!(s.send(json("DELETE", "/api/v1/connections/moodle", json!({}))).await.status(), 204);
+    assert_eq!(connect(&s).await, 400, "forgetting a rejected login doesn't make it new");
+    assert_eq!(logins(&mock).await, 1);
+}
+
+#[tokio::test]
+async fn a_forgotten_login_is_not_used_again() {
+    let (mock, s) = moodle().await;
+    accepts(&mock).await;
+    assert_eq!(connect(&s).await, 204);
+    assert_eq!(s.send(json("DELETE", "/api/v1/connections/moodle", json!({}))).await.status(), 204);
+
+    assert_eq!(common::connection(&s, "moodle").await["connected"], false);
+    assert_eq!(s.get("/api/v1/moodle").await.status(), 409);
+    assert_eq!(logins(&mock).await, 1);
 }
 
 #[tokio::test]
@@ -401,7 +417,7 @@ async fn the_website_session_keeps_its_cookie_on_the_site() {
 
     let (mock, s) = moodle().await;
     accepts(&mock).await;
-    assert_eq!(connect(&s).await, 200);
+    assert_eq!(connect(&s).await, 204);
     let form = r#"<form><input name="logintoken" value="LT"></form>"#;
     Mock::given(method("GET"))
         .and(path("/login/index.php"))

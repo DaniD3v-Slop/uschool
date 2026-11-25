@@ -189,8 +189,7 @@ export function MailPage() {
 function Thread({ id }: { id: string }) {
   const { folder } = useSearch({ strict: false }) as MailSearch
   const t = useQuery(q.mailThread(id))
-  const ms = useQuery(q.ms()).data
-  const me = ms?.connected ? ms.me.mail : ''
+  const me = useQuery(q.msMe()).data?.mail ?? ''
   const [images, setImages] = useState(false)
   const [draft, setDraft] = useState<MailMode | null>(null)
   const msgs = t.data?.messages ?? []

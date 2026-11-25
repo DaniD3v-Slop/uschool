@@ -124,7 +124,7 @@ function ShelfList({ active, className }: { active: number | null; className?: s
           ) : (
             !shelf.data && <ErrorView error={shelf.error} retry={() => void shelf.refetch()} />
           ))}
-        {shelf.data && !shelf.data.configured && !books.length && (
+        {shelf.data && !shelf.data.connected && !books.length && (
           <div className="flex flex-col items-center gap-3 p-10 text-center text-muted-foreground">
             <p>digi4school is not connected</p>
             <Button size="sm" asChild>

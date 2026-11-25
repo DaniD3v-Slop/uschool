@@ -10,7 +10,7 @@ use axum::{
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::{LoginInput, iso_date, model::Group, pick_range, today};
+use super::{iso_date, model::Group, pick_range, today};
 use crate::{
     App,
     db::UserId,
@@ -28,7 +28,6 @@ pub fn routes() -> Router<App> {
         .route("/api/v1/untis/absences/attendance", get(attendance))
         .route("/api/v1/untis/absences/groups", post(save_group))
         .route("/api/v1/untis/absences/groups/{name}", delete(delete_group))
-        .route("/api/v1/untis/absences/login", get(login).post(set_login))
 }
 
 fn ok() -> Json<Value> {
@@ -137,14 +136,5 @@ async fn save_group(State(app): State<App>, user: UserId, Payload(group): Payloa
 
 async fn delete_group(State(app): State<App>, user: UserId, Path(name): Path<String>) -> Result<Json<Value>> {
     app.untis.delete_group(user, &name)?;
-    Ok(ok())
-}
-
-async fn login(State(app): State<App>, user: UserId) -> Result<Json<Value>> {
-    Ok(Json(app.untis.login_info(user)?))
-}
-
-async fn set_login(State(app): State<App>, user: UserId, Payload(input): Payload<LoginInput>) -> Result<Json<Value>> {
-    app.untis.set_login(user, input).await?;
     Ok(ok())
 }
