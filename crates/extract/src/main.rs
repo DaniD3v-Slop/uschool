@@ -18,7 +18,7 @@ use clap::Parser;
 use serde::Serialize;
 use tokio::sync::Semaphore;
 use tracing_subscriber::EnvFilter;
-use xberg::{ExtractInput, ExtractionConfig, PageConfig};
+use xberg::{ExtractInput, ExtractionConfig, PageConfig, SecurityLimits};
 
 #[derive(Parser)]
 struct Args {
@@ -43,6 +43,9 @@ const GENERIC: [&str; 4] = ["application/zip", "application/x-ole-storage", "app
 
 /// A file that takes longer stops the process, which the container restarts: the work can't be cancelled.
 const TIMEOUT: Duration = Duration::from_secs(120);
+
+/// More pages take minutes even when tiny.
+const PAGE_LIMIT: usize = 2000;
 
 // Few threads: the container allows 64 tasks, whatever the host's cores.
 #[tokio::main(worker_threads = 2)]
@@ -77,14 +80,28 @@ async fn extract(
         use_cache: false,
         disable_ocr: true,
         pages: Some(PageConfig { extract_pages: true, ..Default::default() }),
+        // A few MiB of zipped text can unpack to more than the memory limit holds.
+        security_limits: Some(SecurityLimits {
+            max_pages: Some(PAGE_LIMIT),
+            max_content_size: 16 << 20,
+            max_archive_size: 32 << 20,
+            ..Default::default()
+        }),
         ..Default::default()
     };
     let input = ExtractInput::from_bytes(body, mime, None);
     // On its own thread, so the timeout fires even while the extraction doesn't yield.
     let rt = tokio::runtime::Handle::current();
+    let (done, finished) = tokio::sync::oneshot::channel::<()>();
     let work = tokio::task::spawn_blocking(move || {
-        let _turn = turn;
+        let (_turn, _done) = (turn, done);
         rt.block_on(xberg::extract(input, &config))
+    });
+    // Its own task, so it fires too when the client hangs up and the request is dropped; after the answer below.
+    tokio::spawn(async {
+        if tokio::time::timeout(TIMEOUT + Duration::from_secs(1), finished).await.is_err() {
+            std::process::exit(1);
+        }
     });
 
     let unreadable = |e: String| {
@@ -95,13 +112,7 @@ async fn extract(
         Ok(Ok(Ok(out))) => out,
         Ok(Ok(Err(e))) => return Err(unreadable(e.to_string())),
         Ok(Err(panic)) => return Err(unreadable(format!("the extraction panicked: {panic}"))),
-        Err(_) => {
-            tokio::spawn(async {
-                tokio::time::sleep(Duration::from_secs(1)).await;
-                std::process::exit(1);
-            });
-            return Err(unreadable("took too long".into()));
-        }
+        Err(_) => return Err(unreadable("took too long".into())),
     };
 
     let Some(doc) = out.results.into_iter().next() else {
@@ -116,6 +127,8 @@ async fn extract(
         parts
             .into_iter()
             .map_while(|mut p| {
+                // Control characters tell nothing and grow sixfold in JSON.
+                p.text.retain(|c| matches!(c, '\n' | '\t') || !c.is_control());
                 if left == 0 {
                     return None;
                 }
@@ -127,6 +140,7 @@ async fn extract(
                 left -= end;
                 Some(p)
             })
+            .filter(|p| !p.text.is_empty())
             .collect(),
     ))
 }

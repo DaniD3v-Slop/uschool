@@ -87,7 +87,9 @@ impl Extractor {
         let sent = self.http.post(self.url.clone()).header("content-type", f.mime).body(data).send().await;
         let mut res = match sent {
             Ok(res) if res.status().is_success() => res,
-            Ok(res) if res.status() == StatusCode::UNPROCESSABLE_ENTITY => return Ok(Read::Unreadable),
+            Ok(res) if [StatusCode::UNPROCESSABLE_ENTITY, StatusCode::PAYLOAD_TOO_LARGE].contains(&res.status()) => {
+                return Ok(Read::Unreadable);
+            }
             Ok(res) => {
                 tracing::debug!("extractor: {}", res.status());
                 return Ok(Read::Failed);
