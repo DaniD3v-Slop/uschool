@@ -1,12 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, Outlet, useNavigate, useRouterState } from '@tanstack/react-router'
 import { useQueries, useQuery } from '@tanstack/react-query'
-import { ChevronRight, GraduationCap, Hash, Search, Users } from 'lucide-react'
+import { ChevronRight, GraduationCap, Hash, Search } from 'lucide-react'
 import { Avatar } from '@/components/Avatar'
 import { ErrorView, FailedServices } from '@/components/ErrorView'
-import { HiddenGroup, move, NameInput, RowMenu, setPref } from '@/components/ItemMenu'
+import { PrefList, Row } from '@/components/PrefList'
 import { Button } from '@/components/ui/button'
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { courseTitle, moodleQ } from '@/lib/moodle'
@@ -75,10 +74,8 @@ function CourseList({ path, className }: { path: string; className?: string }) {
   const contents = useQueries({ queries: moodle.map((c) => moodleQ.course(moodleId(c))) })
   const [term, setTerm] = useState('')
   const [open, setOpen] = useState<Set<string>>(new Set())
-  const [editing, setEditing] = useState<string | null>(null)
   const navigate = useNavigate()
   const t = term.trim().toLowerCase()
-  const done = () => setEditing(null)
 
   // channels with unread messages (only those with activity show up in the chat service list)
   const unread = useMemo(() => new Set(chats.data?.filter((c) => c.kind === 'channel' && c.unread).map((c) => c.id)), [chats.data])
@@ -119,165 +116,68 @@ function CourseList({ path, className }: { path: string; className?: string }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [t, items, contents.map((c) => c.dataUpdatedAt).join()])
 
-  const { shown, hidden } = useMemo(() => {
-    const shown = items
-      .filter((c) => !c.hidden)
-      .map((c) => {
-        if (!c.channels) return c
-        const channels = c.channels.filter((ch) => !ch.hidden)
-        return { ...c, channels: !t || match(c, t) ? channels : channels.filter((ch) => match(ch, t)) }
-      })
-      .filter((c) => !t || match(c, t) || c.channels?.length)
-    // hidden courses, and hidden channels of the teams that still show
-    const hidden = items
-      .flatMap((c): { course: Course; channel?: Channel }[] =>
-        c.hidden ? [{ course: c }] : (c.channels ?? []).filter((ch) => ch.hidden).map((channel) => ({ course: c, channel })),
-      )
-      .filter((r) => !t || match(r.course, t) || (r.channel && match(r.channel, t)))
-    return { shown, hidden }
-  }, [items, t])
+  // a team shows when it or one of its channels matches; then only the matching channels show
+  const found = useMemo(
+    () =>
+      items
+        .map((c) => (!c.channels || !t || match(c, t) ? c : { ...c, channels: c.channels.filter((ch) => match(ch, t)) }))
+        .filter((c) => !t || match(c, t) || c.channels?.length),
+    [items, t],
+  )
 
-  const ids = items.map((c) => c.id)
-  const shownIds = shown.map((c) => c.id)
-  const menu = (c: Course, i: number) => ({
-    hidden: false,
-    onRename: () => setEditing(c.id),
-    onHide: () => void setPref('course', c.id, { hidden: true }),
-    onUp: i > 0 ? () => move('course', ids, shownIds, c.id, -1) : undefined,
-    onDown: i < shown.length - 1 ? () => move('course', ids, shownIds, c.id, 1) : undefined,
-  })
-  const channelRow = 'ml-6 flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm transition-colors hover:bg-white/5'
-
-  const moodleRow = (c: Course, i: number) => {
-    const { code, title } = courseTitle(c)
-    const badge = <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-primary/15 text-[11px] font-semibold text-primary">{code}</span>
-    if (editing === c.id)
-      return (
-        <div key={c.id} className="flex items-center gap-3 px-2 py-2">
-          {badge}
-          <NameInput kind="course" item={c} onDone={done} />
-        </div>
-      )
-    return (
-      <RowMenu key={c.id} {...menu(c, i)}>
-        <Link
-          to="/moodle/$courseId"
-          params={{ courseId: String(moodleId(c)) }}
-          className={cn('flex items-center gap-3 rounded-lg px-2 py-2 transition-colors hover:bg-white/5', active === c.id && 'bg-white/10')}
-        >
-          {badge}
-          <span className="min-w-0 flex-1 truncate text-sm font-medium">{title}</span>
-          {c.grade && <span className="shrink-0 text-xs text-muted-foreground">{c.grade}</span>}
-        </Link>
-      </RowMenu>
-    )
-  }
-
-  const teamRow = (c: Course, i: number) => {
+  const isOpen = (c: Course) => !!t || open.has(c.id)
+  const toggle = (c: Course) => {
+    const opening = !isOpen(c)
+    setOpen((s) => {
+      const n = new Set(s)
+      if (opening) n.add(c.id)
+      else n.delete(c.id)
+      return n
+    })
+    // opening a team shows its main channel (with the class assignments next to it)
     const channels = c.channels ?? []
-    const all = items.find((x) => x.id === c.id)?.channels?.map((ch) => ch.id) ?? []
-    const shownChannels = channels.map((ch) => ch.id)
-    const isOpen = !!t || open.has(c.id)
-    const hasUnread = channels.some((ch) => unread.has(ch.id))
-    return (
-      <Collapsible
-        key={c.id}
-        open={isOpen}
-        onOpenChange={(o) => {
-          setOpen((s) => {
-            const n = new Set(s)
-            if (o) n.add(c.id)
-            else n.delete(c.id)
-            return n
-          })
-          // opening a team shows its main channel (with the class assignments next to it)
-          const main = mainChannel(channels)
-          if (o && main && !channels.some((ch) => ch.id === activeChannel)) void navigate({ to: '/teams/$id', params: { id: main.id } })
-        }}
-      >
-        {editing === c.id ? (
-          <div className="flex items-center gap-3 px-2 py-2">
-            <Avatar name={c.name} className="size-8 rounded-lg text-xs" />
-            <NameInput kind="course" item={c} onDone={done} />
-          </div>
-        ) : (
-          <RowMenu {...menu(c, i)}>
-            <CollapsibleTrigger className="flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left transition-colors hover:bg-white/5">
-              <Avatar name={c.name} className="size-8 rounded-lg text-xs" />
-              <span className={cn('flex-1 truncate text-sm', hasUnread && !isOpen ? 'font-semibold' : 'font-medium')}>{c.name}</span>
-              {hasUnread && !isOpen && <span className="size-2 shrink-0 rounded-full bg-primary" />}
-              <ChevronRight className={cn('size-4 shrink-0 text-muted-foreground transition-transform', isOpen && 'rotate-90')} />
-            </CollapsibleTrigger>
-          </RowMenu>
-        )}
-        <CollapsibleContent>
-          {channels.map((ch, ci) =>
-            editing === ch.id ? (
-              <div key={ch.id} className="ml-6 flex items-center gap-2 px-3 py-1 text-muted-foreground">
-                <Hash className="size-4 shrink-0" />
-                <NameInput kind="channel" item={ch} onDone={done} />
-              </div>
-            ) : (
-              <RowMenu
-                key={ch.id}
-                hidden={false}
-                onRename={() => setEditing(ch.id)}
-                onHide={() => void setPref('channel', ch.id, { hidden: true })}
-                onUp={ci > 0 ? () => move('channel', all, shownChannels, ch.id, -1) : undefined}
-                onDown={ci < shownChannels.length - 1 ? () => move('channel', all, shownChannels, ch.id, 1) : undefined}
-              >
-                <Link
-                  to="/teams/$id"
-                  params={{ id: ch.id }}
-                  className={cn(channelRow, unread.has(ch.id) ? 'font-semibold text-foreground' : 'text-muted-foreground hover:text-foreground')}
-                  activeProps={{ className: 'bg-white/10 !text-foreground' }}
-                >
-                  <Hash className="size-4 shrink-0" />
-                  <span className="flex-1 truncate">{ch.name}</span>
-                  {unread.has(ch.id) && <span className="size-2 shrink-0 rounded-full bg-primary" />}
-                </Link>
-              </RowMenu>
-            ),
-          )}
-        </CollapsibleContent>
-      </Collapsible>
-    )
+    const main = mainChannel(channels)
+    if (opening && main && !channels.some((ch) => ch.id === activeChannel)) void navigate({ to: '/teams/$id', params: { id: main.id } })
   }
 
-  const hiddenRow = ({ course, channel }: { course: Course; channel?: Channel }) => {
-    const item = channel ?? course
-    const kind = channel ? 'channel' : 'course'
-    const icon = channel ? <Hash className="size-4 shrink-0" /> : course.source === 'moodle' ? <GraduationCap className="size-4 shrink-0" /> : <Users className="size-4 shrink-0" />
-    if (editing === item.id)
-      return (
-        <div key={item.id} className="ml-6 flex items-center gap-2 px-3 py-1 text-muted-foreground">
-          {icon}
-          <NameInput kind={kind} item={item} onDone={done} />
-        </div>
-      )
-    const label = (
-      <>
-        {icon}
-        <span className="min-w-0 flex-1 truncate">
-          {item.name}
-          {channel && <span className="ml-2 text-xs opacity-60">{course.name}</span>}
-        </span>
-      </>
+  const lead = (c: Course) =>
+    c.source === 'moodle' ? (
+      <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-primary/15 text-[11px] font-semibold text-primary">{courseTitle(c).code}</span>
+    ) : (
+      <Avatar name={c.name} className="size-8 rounded-lg text-xs" />
     )
-    const row = cn(channelRow, 'text-muted-foreground hover:text-foreground')
-    const to = channel ? ({ to: '/teams/$id', params: { id: channel.id } } as const) : link(course)
-    return (
-      <RowMenu key={item.id} hidden onRename={() => setEditing(item.id)} onHide={() => void setPref(kind, item.id, { hidden: false })}>
-        {to ? (
-          <Link {...to} className={row} activeProps={{ className: 'bg-white/10 !text-foreground' }}>
-            {label}
-          </Link>
-        ) : (
-          <div className={row}>{label}</div>
-        )}
-      </RowMenu>
+  const row = (c: Course, lead: React.ReactNode) =>
+    c.source === 'moodle' ? (
+      <Row
+        link={{ to: '/moodle/$courseId', params: { courseId: String(moodleId(c)) } }}
+        lead={lead}
+        name={courseTitle(c).title}
+        end={c.grade && <span className="shrink-0 text-xs text-muted-foreground">{c.grade}</span>}
+        active={active === c.id}
+      />
+    ) : (
+      <Row
+        lead={lead}
+        name={c.name}
+        unread={!isOpen(c) && !!c.channels?.some((ch) => unread.has(ch.id))}
+        end={<ChevronRight className={cn('size-4 shrink-0 text-muted-foreground transition-transform', isOpen(c) && 'rotate-90')} />}
+        aria-expanded={isOpen(c)}
+        onClick={() => toggle(c)}
+      />
     )
-  }
+  const channels = (c: Course) =>
+    c.channels &&
+    isOpen(c) && (
+      <PrefList
+        kind="channel"
+        nested
+        items={c.channels}
+        order={items.find((x) => x.id === c.id)?.channels?.map((ch) => ch.id)}
+        openHidden={!!t}
+        lead={() => <Hash className="size-4 shrink-0" />}
+        row={(ch, lead) => <Row nested link={{ to: '/teams/$id', params: { id: ch.id } }} lead={lead} name={ch.name} unread={unread.has(ch.id)} />}
+      />
+    )
 
   const due = home.data?.due ?? []
   return (
@@ -313,16 +213,13 @@ function CourseList({ path, className }: { path: string; className?: string }) {
           </>
         )}
 
-        {shown.map((c, i) => (c.source === 'moodle' ? moodleRow(c, i) : teamRow(c, i)))}
-        <HiddenGroup count={hidden.length} forceOpen={!!t}>
-          {hidden.map(hiddenRow)}
-        </HiddenGroup>
+        <PrefList kind="course" items={found} order={items.map((c) => c.id)} openHidden={!!t} lead={lead} row={row} below={channels} />
 
         {t && hits.length > 0 && <Heading>Files and activities</Heading>}
         {hits.map((h) => (
           <HitRow key={h.key} hit={h} />
         ))}
-        {t && !shown.length && !hidden.length && !hits.length && courses.data && <p className="p-10 text-center text-muted-foreground">Nothing found</p>}
+        {t && !found.length && !hits.length && courses.data && <p className="p-10 text-center text-muted-foreground">Nothing found</p>}
       </div>
     </aside>
   )

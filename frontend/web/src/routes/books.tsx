@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { ArrowLeft, BookOpen, ListTree, Minus, Plus, RotateCw, Search, X } from 'lucide-react'
 import { ErrorView } from '@/components/ErrorView'
-import { HiddenGroup, move, NameInput, RowMenu, setPref } from '@/components/ItemMenu'
+import { PrefList, Row } from '@/components/PrefList'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -89,34 +89,6 @@ function ShelfList({ active, className }: { active: number | null; className?: s
   }
   const searching = q.length >= 2
   const titleHits = searching ? books.filter((b) => fold(b.name).includes(fold(q)) || fold(b.original).includes(fold(q))) : books
-  const shown = titleHits.filter((b) => !b.hidden)
-  const hidden = titleHits.filter((b) => b.hidden)
-  const ids = books.map((b) => String(b.id))
-  const shownIds = shown.map((b) => String(b.id))
-  const [editing, setEditing] = useState<number | null>(null)
-
-  const row = (b: ShelfBook, i?: number) => {
-    const id = String(b.id)
-    if (editing === b.id)
-      return (
-        <div key={b.id} className="flex items-center gap-3 px-3 py-2">
-          <Cover book={b} className="h-12 w-9" />
-          <NameInput kind="book" item={{ id, name: b.name, original: b.original }} onDone={() => setEditing(null)} />
-        </div>
-      )
-    return (
-      <RowMenu
-        key={b.id}
-        hidden={b.hidden}
-        onRename={() => setEditing(b.id)}
-        onHide={() => void setPref('book', id, { hidden: !b.hidden })}
-        onUp={i ? () => move('book', ids, shownIds, id, -1) : undefined}
-        onDown={i != null && i < shown.length - 1 ? () => move('book', ids, shownIds, id, 1) : undefined}
-      >
-        <ShelfRow book={b} active={active === b.id} />
-      </RowMenu>
-    )
-  }
   const grouped = useMemo(() => {
     const out = new Map<number, BookHit[]>()
     for (const h of hits.data ?? []) out.set(h.book, [...(out.get(h.book) ?? []), h])
@@ -162,10 +134,14 @@ function ShelfList({ active, className }: { active: number | null; className?: s
         )}
         {shelf.isPending && Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="mx-2 mb-2 h-16 rounded-lg" />)}
 
-        {shown.map(row)}
-        <HiddenGroup count={hidden.length} forceOpen={searching}>
-          {hidden.map((b) => row(b))}
-        </HiddenGroup>
+        <PrefList
+          kind="book"
+          items={titleHits}
+          order={books.map((b) => String(b.id))}
+          openHidden={searching}
+          lead={(b) => <Cover book={b} className="h-12 w-9" />}
+          row={(b, lead) => <ShelfRow book={b} lead={lead} active={active === b.id} />}
+        />
 
         {searching &&
           grouped.map(([id, list]) => (
@@ -216,22 +192,18 @@ function stateText(b: Pick<ShelfBook, 'state' | 'done' | 'pages' | 'error'>) {
 }
 
 /** Takes the context menu's props: they go to the link. */
-function ShelfRow({ book, active, ...props }: { book: ShelfBook; active: boolean } & React.ComponentProps<'a'>) {
+function ShelfRow({ book, lead, ...props }: { book: ShelfBook; lead: React.ReactNode; active: boolean } & React.HTMLAttributes<HTMLElement>) {
   const st = stateText(book)
   return (
-    <Link
+    <Row
       {...props}
-      to="/books/$bookId"
-      params={{ bookId: String(book.id) }}
-      className={cn('flex items-center gap-3 rounded-lg px-3 py-2 transition-colors hover:bg-white/5', active && 'bg-white/10')}
-    >
-      <Cover book={book} className="h-12 w-9" />
-      <span className="min-w-0 flex-1">
-        <span className="line-clamp-2 text-sm font-medium">{book.name}</span>
-        <span className="block truncate text-xs text-muted-foreground">{book.publisher}</span>
-      </span>
-      {st && <span className={cn('shrink-0 text-xs', book.state === 'error' ? 'text-destructive' : 'text-muted-foreground')}>{st}</span>}
-    </Link>
+      link={{ to: '/books/$bookId', params: { bookId: String(book.id) } }}
+      className="px-3"
+      lead={lead}
+      name={book.name}
+      sub={book.publisher}
+      end={st && <span className={cn('shrink-0 text-xs', book.state === 'error' ? 'text-destructive' : 'text-muted-foreground')}>{st}</span>}
+    />
   )
 }
 

@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link, Outlet, useNavigate, useRouterState } from '@tanstack/react-router'
+import { Outlet, useNavigate, useRouterState } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
 import { Loader2, MessageSquare, Search } from 'lucide-react'
 import { toast } from 'sonner'
 import { Avatar } from '@/components/Avatar'
 import { ErrorView } from '@/components/ErrorView'
-import { HiddenGroup, move, NameInput, RowMenu, setPref } from '@/components/ItemMenu'
+import { PrefList, Row } from '@/components/PrefList'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { api, errorText } from '@/lib/api'
@@ -47,40 +47,17 @@ function ChatList({ className }: { className?: string }) {
   const chats = useQuery(q.chats())
   const [filter, setFilter] = useState<Filter>('all')
   const [term, setTerm] = useState('')
-  const [editing, setEditing] = useState<string | null>(null)
 
   // channels have their own tab
   const all = useMemo(() => (chats.data ?? []).filter((c) => c.kind !== 'channel'), [chats.data])
-  const { shown, hidden } = useMemo(() => {
+  const found = useMemo(() => {
     const t = term.trim().toLowerCase()
-    const found = all.filter(
+    return all.filter(
       (c) =>
         (filter === 'all' || (filter === 'unread' ? c.unread : c.kind === filter)) &&
         (!t || c.name.toLowerCase().includes(t) || c.original.toLowerCase().includes(t)),
     )
-    return { shown: found.filter((c) => !c.hidden), hidden: found.filter((c) => c.hidden) }
   }, [all, filter, term])
-  const ids = all.map((c) => c.id)
-  const shownIds = shown.map((c) => c.id)
-
-  const row = (c: Chat, i?: number) =>
-    editing === c.id ? (
-      <div key={c.id} className="flex items-center gap-3 px-2 py-2">
-        <Avatar name={c.name} kind={c.kind} />
-        <NameInput kind="chat" item={c} onDone={() => setEditing(null)} />
-      </div>
-    ) : (
-      <RowMenu
-        key={c.id}
-        hidden={c.hidden}
-        onRename={() => setEditing(c.id)}
-        onHide={() => void setPref('chat', c.id, { hidden: !c.hidden })}
-        onUp={i ? () => move('chat', ids, shownIds, c.id, -1) : undefined}
-        onDown={i != null && i < shown.length - 1 ? () => move('chat', ids, shownIds, c.id, 1) : undefined}
-      >
-        <ChatRow c={c} />
-      </RowMenu>
-    )
 
   return (
     <aside className={cn('flex min-h-0 flex-col', className)}>
@@ -116,10 +93,14 @@ function ChatList({ className }: { className?: string }) {
               </div>
             </div>
           ))}
-        {shown.map(row)}
-        <HiddenGroup count={hidden.length} forceOpen={!!term.trim()}>
-          {hidden.map((c) => row(c))}
-        </HiddenGroup>
+        <PrefList
+          kind="chat"
+          items={found}
+          order={all.map((c) => c.id)}
+          openHidden={!!term.trim()}
+          lead={(c) => <Avatar name={c.name} kind={c.kind} />}
+          row={(c, lead) => <ChatRow c={c} lead={lead} />}
+        />
         <People term={term} />
       </div>
     </aside>
@@ -136,7 +117,6 @@ function People({ term }: { term: string }) {
   }, [typed])
   const people = useQuery({ ...q.people(search), enabled: search.length >= 2, select: (l) => l.filter((p) => p.user) })
   const navigate = useNavigate()
-  const [editing, setEditing] = useState<string | null>(null)
   const [opening, setOpening] = useState<string | null>(null)
   if (typed.length < 2) return null
 
@@ -153,78 +133,45 @@ function People({ term }: { term: string }) {
     }
   }
 
-  const row = (p: Person) =>
-    editing === p.id ? (
-      <div key={p.id} className="flex items-center gap-3 px-2 py-2">
-        <Avatar name={p.name} />
-        <NameInput kind="person" item={p} onDone={() => setEditing(null)} />
-      </div>
-    ) : (
-      <RowMenu
-        key={p.id}
-        hidden={p.hidden}
-        onRename={() => setEditing(p.id)}
-        onHide={() => void setPref('person', p.id, { hidden: !p.hidden })}
-      >
-        <PersonRow p={p} busy={opening === p.id} disabled={!!opening} onClick={() => void open(p)} />
-      </RowMenu>
-    )
   const list = people.data ?? []
-  const hidden = list.filter((p) => p.hidden)
 
   return (
     <section className="mt-3">
       <h3 className="px-2 pb-1 text-xs font-medium tracking-wide text-muted-foreground uppercase">People</h3>
       {people.isError && <ErrorView error={people.error} retry={() => void people.refetch()} />}
       {(people.isPending || search !== typed) && !list.length && <Skeleton className="mx-2 h-10" />}
-      {list.filter((p) => !p.hidden).map(row)}
-      <HiddenGroup count={hidden.length}>{hidden.map(row)}</HiddenGroup>
+      <PrefList
+        kind="person"
+        items={list}
+        lead={(p) => <Avatar name={p.name} />}
+        row={(p, lead) => (
+          <Row
+            lead={lead}
+            name={p.name}
+            sub={p.address}
+            end={opening === p.id && <Loader2 className="size-4 shrink-0 animate-spin text-muted-foreground" />}
+            disabled={!!opening}
+            onClick={() => void open(p)}
+          />
+        )}
+      />
       {people.isSuccess && search === typed && !list.length && <p className="px-2 py-2 text-sm text-muted-foreground">Nobody found</p>}
     </section>
   )
 }
 
-/** Takes the context menu's props: they go to the button. */
-function PersonRow({ p, busy, ...props }: { p: Person; busy: boolean } & React.ComponentProps<'button'>) {
-  return (
-    <button
-      {...props}
-      className="flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left transition-colors hover:bg-white/5 disabled:opacity-60"
-    >
-      <Avatar name={p.name} />
-      <span className="min-w-0 flex-1">
-        <span className="block truncate text-sm font-medium">{p.name}</span>
-        {p.address && <span className="block truncate text-[13px] text-muted-foreground">{p.address}</span>}
-      </span>
-      {busy && <Loader2 className="size-4 shrink-0 animate-spin text-muted-foreground" />}
-    </button>
-  )
-}
-
 /** Takes the context menu's props: they go to the link. */
-function ChatRow({ c, ...props }: { c: Chat } & React.ComponentProps<'a'>) {
+function ChatRow({ c, lead, ...props }: { c: Chat; lead: React.ReactNode } & React.HTMLAttributes<HTMLElement>) {
+  const from = c.last && (c.last.mine ? 'You: ' : c.kind !== 'chat' || c.original.includes(',') ? `${c.last.from.split(' ')[0]}: ` : '')
   return (
-    <Link
+    <Row
       {...props}
-      to="/chats/$id"
-      params={{ id: c.id }}
-      className="flex items-center gap-3 rounded-lg px-2 py-2 transition-colors hover:bg-white/5"
-      activeProps={{ className: 'bg-white/10' }}
-    >
-      <Avatar name={c.name} kind={c.kind} />
-      <span className="min-w-0 flex-1">
-        <span className="flex items-baseline gap-2">
-          <span className={cn('flex-1 truncate text-sm', c.unread ? 'font-semibold' : 'font-medium')}>{c.name}</span>
-          <span className="shrink-0 text-xs text-muted-foreground">{shortTime(c.last?.time)}</span>
-        </span>
-        <span className="flex items-center gap-2">
-          <span className={cn('flex-1 truncate text-[13px]', c.unread ? 'text-foreground' : 'text-muted-foreground')}>
-            {c.last && (c.last.mine ? 'You: ' : c.kind !== 'chat' || c.original.includes(',') ? `${c.last.from.split(' ')[0]}: ` : '')}
-            {c.last?.text}
-          </span>
-          {c.unread && <span className="size-2 shrink-0 rounded-full bg-primary" />}
-        </span>
-      </span>
-    </Link>
+      link={{ to: '/chats/$id', params: { id: c.id } }}
+      lead={lead}
+      name={c.name}
+      meta={shortTime(c.last?.time)}
+      sub={c.last && `${from}${c.last.text}`}
+      unread={c.unread}
+    />
   )
 }
