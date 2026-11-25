@@ -1659,7 +1659,7 @@ export interface components {
          * @description What a token may read (one scope per kind) and change (one per write tool).
          * @enum {string}
          */
-        "oauth.Scope": "tasks" | "courses" | "chats" | "messages" | "files" | "send" | "edit" | "delete" | "remove_file" | "toggle_turn_in";
+        "oauth.Scope": "tasks" | "courses" | "chats" | "messages" | "files" | "mail" | "people" | "absences" | "choices" | "books" | "send" | "mail_send" | "edit" | "delete" | "remove_file" | "toggle_turn_in" | "excuse" | "vote";
         "untis.Absence": {
             /** Format: date */
             date: string;

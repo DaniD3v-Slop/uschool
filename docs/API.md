@@ -236,30 +236,29 @@ OAuth 2.1 for public clients (MCP authorization 2025-11-25): PKCE S256, `resourc
 
 A `client_id` is either an id from `/oauth/register` or the https URL of a client metadata document (public addresses only, no redirects, at most 16 KB, cached 10 minutes); `site` is its host. Loopback redirect URIs match on any port. Codes and consent requests last 10 minutes and work once. Access tokens last an hour; refresh tokens 30 days from their last use and rotate on every use, and a reused one ends the grant. Token errors are `{error, error_description}` (RFC 6749). A user keeps at most 50 grants; the least recently used goes first.
 
-Scopes: reads `tasks` (`list_assignments`, `get_assignment`), `courses` (`list_teams`), `chats` (`list_chats`), `messages` (`read_messages`), `files` (`list_files`); writes `send` (`send_message`), `edit` (`edit_message`), `delete` (`delete_message`), `remove_file` (`remove_assignment_file`), `toggle_turn_in` (`turn_in`, `undo_turn_in`). The consent page ticks the reads and whatever the client asked for.
+Scopes: one read scope per kind (`tasks`, `courses`, `chats`, `messages`, `files`, `mail`, `people`, `absences`, `choices`, `books`) and one write scope per write tool, named like it. The consent page ticks the reads and whatever the client asked for; the challenge's `scope` names the reads.
 
-| Area | Tools |
+Tools (written by an AI) answer compact text, one line per item. Items are named by refs `{kind}:{API v1 id}`, which `list` and `read` show as `ref=`:
+
+| Ref | Item |
 |---|---|
-| Chats | `list_chats`, `read_messages`, `send_message`, `edit_message`, `delete_message` |
-| Teams and files | `list_teams`, `list_files`, `read_file` (PDF/Office text) |
-| Assignments | `list_assignments`, `get_assignment`, `add_assignment_file`, `remove_assignment_file`, `turn_in`, `undo_turn_in` |
-| Mail | `list_mail`, `read_mail`, `send_mail`, `reply_mail` |
-| Absences | `absence_days`, `new_open_days`, `set_reason`, `attendance`, `excuse_pdf`, `refresh` |
-| WebUntis | `timetable`, `exams`, `homework` |
-| Uploads | `upload_link` (`moodle_upload_link` is the same tool) |
-| Books | `books_list`, `books_search`, `books_read` |
-| Moodle | `moodle_deadlines`, `moodle_courses`, `moodle_course_contents`, `moodle_assignment`, `moodle_grades`, `moodle_read_file`, `moodle_upload_link`, `moodle_submit_assignment`, `moodle_choice`, `moodle_choose`, `moodle_publication`, `moodle_publication_change` |
+| `task:teams:{class}:{assignment}`, `task:moodle:{course}:{cmid}` | a task |
+| `course:teams:{team}`, `course:moodle:{course}` | a course |
+| `channel:{team}:{channel}` | a team channel: messages, files |
+| `chat:{chat}`, `message:{chat}:{message}` | a chat, one of the user's own messages |
+| `file:{file id}` | a file or Teams folder (`/api/v1/files/{id}` ids) |
+| `mail:{id}`, `person:{id}`, `book:{id}`, `choice:{course}:{cmid}` | a mail, a person, a school book, a Moodle choice |
 
-Writing tools (readOnlyHint false, only on the owner's word): `send_message`, `send_mail`, `reply_mail`, the Teams assignment writes `add_assignment_file`, `remove_assignment_file`, `turn_in`, `undo_turn_in` (allowed since his decision 2026-11-10, before that no turn-in via MCP), `set_reason`, `new_open_days` (marks days asked), `upload_link`, `moodle_submit_assignment`, `moodle_choose`, `moodle_publication_change`.
+| Tool | Scope | Does |
+|---|---|---|
+| `list(kind, in?, query?, state?, since?, until?, cursor?, limit?)` | the kind's | `kind` one of `tasks courses chats messages files mail people absences choices books`; `in` a course (tasks, choices), chat or channel (messages), channel or folder (files) or mail folder; `state` `open` (tasks, absences; default) or `unread` (chats, mail); 30 lines, at most 100; a cursor line when there is more |
+| `read(ref, page?)` | the ref's kind's | details with the refs inside; a chat or channel shows its newest messages; text files as text in 20000-character parts (`page`), other types by name only; a book's contents, or its page `page` |
+| `send(to, text)` | `send` | a Teams message to a chat, channel or person (opens the chat) |
+| `mail_send(to, subject, text, reply_to?)` | `mail_send` | a plain text mail; `reply_to` a mail ref |
+| `edit(message, text)`, `delete(message)` | `edit`, `delete` | one of the user's own messages |
+| `remove_file(target, file)` | `remove_file` | a file of the own work on a task (the `file=` that `read` shows) |
+| `toggle_turn_in(task)` | `toggle_turn_in` | turns in, or undoes a Teams turn in; Moodle can't undo |
+| `excuse(day, reason)` | `excuse` | the reason for an absence day in the excuse letter; stays local |
+| `vote(choice, options)` | `vote` | answers a Moodle choice with `option=` ids |
 
-A local file reaches the hub in two steps for every hand-in: `upload_link` gives an `upload_id` and a signed link, `curl -T <file> '<url>'`, then pass the id to `add_assignment_file` (Teams, My work, not turned in), `moodle_submit_assignment` or `moodle_publication_change`. `get_assignment` lists `resource_id` for each file of My work.
-
-`timetable`, `exams`, `homework` are the former `untis-mcp` (Go, stdio) with the same shapes, on the hub's WebUntis login: one login + logout per fetch, answers cached 5 min, a rejected login sets the absences' `auth_blocked` and is never retried.
-
-Moodle tools are the former `moodle-mcp` (Go, stdio) with the same shapes. `moodle_submit_assignment` changes the real
-submission. A local file gets to the hub in two steps, because the server cannot read the model's disk:
-`moodle_upload_link` returns an `upload_id` and a signed link, `curl -T <file> '<url>'` sends the file, then
-`moodle_submit_assignment` takes the `upload_id`. `moodle_read_file` answers text (PDF, Word, PowerPoint, OpenDocument,
-HTML, code), images as images, and a signed `download_url` for everything else.
-
-`list_teams` and `list_chats` use the own display names; hidden teams and channels are still listed, marked `(hidden)`.
+`list` and `read` show with any read scope. `tools/list` stays under 6000 bytes, since clients send it to the model on every turn. Own display names and order apply; hidden items are listed, marked `(hidden)`.

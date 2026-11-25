@@ -678,7 +678,7 @@ async fn upload_goes_in_chunks_to_the_upload_session() {
 }
 
 #[tokio::test]
-async fn mcp_tools_list_teams_and_check_ids() {
+async fn mcp_lists_courses_and_checks_ids() {
     let mock = MockServer::start().await;
     tokens(&mock).await;
     teams_mocks(&mock).await;
@@ -694,26 +694,25 @@ async fn mcp_tools_list_teams_and_check_ids() {
     let res = body_json(s.send(mcp(token, json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}))).await).await;
     let tools = res["result"]["tools"].as_array().unwrap();
     let tool = |n: &str| tools.iter().find(|t| t["name"] == n).unwrap();
-    assert_eq!(tool("list_teams")["annotations"]["readOnlyHint"], true);
-    assert_eq!(tool("turn_in")["annotations"]["destructiveHint"], true);
-    assert_eq!(tool("edit_message")["annotations"]["destructiveHint"], true);
+    assert_eq!(tool("list")["annotations"]["readOnlyHint"], true);
+    assert_eq!(tool("toggle_turn_in")["annotations"]["destructiveHint"], true);
+    assert_eq!(tool("edit")["annotations"]["destructiveHint"], true);
 
-    let call =
-        json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "list_teams", "arguments": {}}});
-    let res = body_json(s.send(mcp(token, call)).await).await;
+    let call = |id: u32, name: &str, arguments: serde_json::Value| json!({"jsonrpc": "2.0", "id": id, "method": "tools/call", "params": {"name": name, "arguments": arguments}});
+    let res = body_json(s.send(mcp(token, call(3, "list", json!({"kind": "courses"})))).await).await;
     assert_eq!(
         res["result"]["content"][0]["text"],
-        "- A class team_id=t2\n- b class team_id=t1\n  # General channel_id=19:c1@thread.tacv2"
+        "- A class ref=course:teams:t2\n- b class ref=course:teams:t1\n  # General ref=channel:t1:19:c1@thread.tacv2"
     );
 
-    let call = json!({"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "list_files", "arguments": {"folder_id": "drive:../x:y"}}});
-    let res = body_json(s.send(mcp(token, call)).await).await;
+    let files = call(4, "list", json!({"kind": "files", "in": "file:drive:../x:y"}));
+    let res = body_json(s.send(mcp(token, files)).await).await;
     assert_eq!(res["result"]["isError"], true);
 
     // The MCP checks message ids in the same place as the website: nothing goes out.
-    let call = json!({"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {"name": "edit_message", "arguments": {"chat_id": "19:a@thread.v2", "message_id": "../5", "text": "x"}}});
+    let edit = call(5, "edit", json!({"message": "message:19:a@thread.v2:../5", "text": "x"}));
     let sent = mock.received_requests().await.unwrap().len();
-    let res = body_json(s.send(mcp(token, call)).await).await;
+    let res = body_json(s.send(mcp(token, edit)).await).await;
     assert_eq!(res["result"]["isError"], true);
     assert_eq!(mock.received_requests().await.unwrap().len(), sent);
 }

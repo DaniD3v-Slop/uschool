@@ -206,7 +206,7 @@ fn summary(m: &Value) -> Summary {
 }
 
 /// Plain text as HTML paragraphs.
-fn paragraphs(text: &str) -> String {
+pub fn paragraphs(text: &str) -> String {
     text.split('\n')
         .map(|line| if line.is_empty() { "<p>&nbsp;</p>".to_owned() } else { format!("<p>{}</p>", escape(line)) })
         .collect()
@@ -284,7 +284,15 @@ impl Microsoft {
         Ok(self.outlook(Method::GET, segments, Some(query), None).await?.json().await?)
     }
 
-    pub async fn mails(&self, folder_name: &str, cursor: Option<&str>, unread: bool, search: &str) -> Result<Page> {
+    /// One page of `top` mails; the cursor keeps the page size.
+    pub async fn mails(
+        &self,
+        folder_name: &str,
+        cursor: Option<&str>,
+        unread: bool,
+        search: &str,
+        top: u32,
+    ) -> Result<Page> {
         let url = match cursor {
             Some(cursor) => {
                 let own = format!("{}me/", self.up.graph);
@@ -294,7 +302,7 @@ impl Microsoft {
                     .ok_or_else(|| Error::bad("Bad cursor"))?
             }
             None => {
-                let mut query = format!("$top=50&$select={LIST_FIELDS}");
+                let mut query = format!("$top={}&$select={LIST_FIELDS}", top.clamp(1, 100));
                 let search = QUOTES.replace_all(&truncate(search.to_owned(), 100), " ").trim().to_owned();
                 if !search.is_empty() {
                     // $search can't be combined with $orderby.

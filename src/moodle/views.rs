@@ -54,11 +54,11 @@ fn courses(course: i64) -> Vec<i64> {
 #[schema(as = moodle::FileLink)]
 pub struct FileLink {
     /// The file id for `/api/v1/files/{id}`.
-    id: String,
-    name: String,
-    mime: String,
-    size: u64,
-    modified: Option<String>,
+    pub id: String,
+    pub name: String,
+    pub mime: String,
+    pub size: u64,
+    pub modified: Option<String>,
 }
 
 /// The files of the site; Moodle lists no others here.
@@ -101,32 +101,32 @@ pub struct Home {
 #[derive(Serialize, ToSchema)]
 #[schema(as = moodle::Section)]
 pub struct Section {
-    id: i64,
-    number: i64,
-    name: String,
-    summary: String,
-    modules: Vec<Module>,
+    pub id: i64,
+    pub number: i64,
+    pub name: String,
+    pub summary: String,
+    pub modules: Vec<Module>,
 }
 
 #[derive(Serialize, ToSchema)]
 #[schema(as = moodle::Module)]
 pub struct Module {
-    cmid: i64,
-    name: String,
+    pub cmid: i64,
+    pub name: String,
     #[serde(rename = "type")]
-    kind: String,
-    instance: Option<i64>,
-    url: String,
-    description: String,
-    files: Vec<FileLink>,
-    link: Option<String>,
-    done: bool,
+    pub kind: String,
+    pub instance: Option<i64>,
+    pub url: String,
+    pub description: String,
+    pub files: Vec<FileLink>,
+    pub link: Option<String>,
+    pub done: bool,
     /// Why the user can't open it yet; such modules are listed but not filled in.
-    restricted: Option<String>,
+    pub restricted: Option<String>,
     /// For assignments: none, draft, submitted or reopened.
-    status: Option<String>,
-    grade: Option<String>,
-    dates: Vec<ModuleDate>,
+    pub status: Option<String>,
+    pub grade: Option<String>,
+    pub dates: Vec<ModuleDate>,
 }
 
 impl Module {
@@ -148,12 +148,12 @@ pub struct ModuleDate {
 #[derive(Serialize, ToSchema)]
 #[schema(as = moodle::CourseDetail)]
 pub struct CourseDetail {
-    id: i64,
-    name: String,
-    total: Option<String>,
+    pub id: i64,
+    pub name: String,
+    pub total: Option<String>,
     /// Graded items that no assignment in `sections` shows already.
-    grades: Vec<GradeRow>,
-    sections: Vec<Section>,
+    pub grades: Vec<GradeRow>,
+    pub sections: Vec<Section>,
 }
 
 #[derive(Serialize, Clone, ToSchema)]
@@ -177,83 +177,83 @@ pub struct GradeRow {
 #[serde(rename_all = "camelCase")]
 #[schema(as = moodle::Assignment)]
 pub struct Assignment {
-    id: i64,
-    cmid: i64,
-    course_id: i64,
-    course: String,
-    name: String,
-    url: String,
-    opens: Option<String>,
-    due: Option<String>,
-    cutoff: Option<String>,
-    extension_due: Option<String>,
-    description: String,
-    attachments: Vec<FileLink>,
-    files: bool,
-    max_files: Option<i64>,
-    max_bytes: Option<i64>,
-    file_types: String,
-    online_text: bool,
-    submit_button: bool,
-    team: bool,
-    submission: Option<Submission>,
-    feedback: Option<Feedback>,
+    pub id: i64,
+    pub cmid: i64,
+    pub course_id: i64,
+    pub course: String,
+    pub name: String,
+    pub url: String,
+    pub opens: Option<String>,
+    pub due: Option<String>,
+    pub cutoff: Option<String>,
+    pub extension_due: Option<String>,
+    pub description: String,
+    pub attachments: Vec<FileLink>,
+    pub files: bool,
+    pub max_files: Option<i64>,
+    pub max_bytes: Option<i64>,
+    pub file_types: String,
+    pub online_text: bool,
+    pub submit_button: bool,
+    pub team: bool,
+    pub submission: Option<Submission>,
+    pub feedback: Option<Feedback>,
 }
 
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 #[schema(as = moodle::Submission)]
 pub struct Submission {
-    status: String,
-    grading: String,
-    modified: Option<String>,
-    can_edit: bool,
+    pub status: String,
+    pub grading: String,
+    pub modified: Option<String>,
+    pub can_edit: bool,
     /// A draft that still has to be handed in with the submit button.
-    needs_submit: bool,
-    locked: bool,
-    files: Vec<FileLink>,
-    text: String,
+    pub needs_submit: bool,
+    pub locked: bool,
+    pub files: Vec<FileLink>,
+    pub text: String,
 }
 
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 #[schema(as = moodle::Feedback)]
 pub struct Feedback {
-    grade: String,
-    graded_at: Option<String>,
-    comments: String,
-    files: Vec<FileLink>,
+    pub grade: String,
+    pub graded_at: Option<String>,
+    pub comments: String,
+    pub files: Vec<FileLink>,
 }
 
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 #[schema(as = moodle::Choice)]
 pub struct Choice {
-    id: i64,
-    cmid: i64,
-    name: String,
-    intro: String,
-    multiple: bool,
-    answered: bool,
-    can_answer: bool,
+    pub id: i64,
+    pub cmid: i64,
+    pub name: String,
+    pub intro: String,
+    pub multiple: bool,
+    pub answered: bool,
+    pub can_answer: bool,
     /// Moodle's reason when the choice is closed or not open yet.
-    note: String,
-    options: Vec<ChoiceOption>,
+    pub note: String,
+    pub options: Vec<ChoiceOption>,
     /// Who hasn't answered, if the teacher shows it.
-    unanswered: Vec<String>,
+    pub unanswered: Vec<String>,
 }
 
 #[derive(Serialize, ToSchema)]
 #[schema(as = moodle::ChoiceOption)]
 pub struct ChoiceOption {
-    id: i64,
-    text: String,
-    checked: bool,
-    disabled: bool,
-    count: Option<i64>,
-    max: Option<i64>,
+    pub id: i64,
+    pub text: String,
+    pub checked: bool,
+    pub disabled: bool,
+    pub count: Option<i64>,
+    pub max: Option<i64>,
     /// Who picked it, if the teacher shows it.
-    people: Vec<String>,
+    pub people: Vec<String>,
 }
 
 #[derive(Serialize, ToSchema)]

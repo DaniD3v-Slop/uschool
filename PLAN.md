@@ -110,6 +110,10 @@ AI-written (fullslop mode).
 
 ## Proposals (fullslop, not confirmed by the user)
 
+- MCP refs are `{kind}:{API v1 id}` (`task:moodle:{course}:{cmid}`, `message:{chat}:{id}`, `file:{file id}`), so
+  `read` and the write tools know the kind and its scope. `list` has a `books` kind as well. Reading a channel needs
+  `messages`, like a chat. `read` gives text files as text; PDF and Office text waits for the search's extraction.
+
 - People prefs: the own name shows in the search, in chat titles without a topic and as sender; a hidden person
   goes to the Hidden group of the search like hidden items of the other lists, and their chats keep their own flags.
 - New chats come from the chat list's search: matching school people show below the chats, a click opens the chat.

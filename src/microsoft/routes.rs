@@ -345,7 +345,7 @@ struct MailQuery {
 
 #[utoipa::path(get, path = "/api/v1/microsoft/mail", params(MailQuery), responses((status = 200, body = mail::Page)))]
 async fn mails(Ms(ms): Ms, Query(q): Query<MailQuery>) -> Result<Json<mail::Page>> {
-    Ok(Json(ms.mails(&q.folder, q.cursor.as_deref(), q.unread, q.q.trim()).await?))
+    Ok(Json(ms.mails(&q.folder, q.cursor.as_deref(), q.unread, q.q.trim(), 50).await?))
 }
 
 #[derive(Deserialize, IntoParams)]

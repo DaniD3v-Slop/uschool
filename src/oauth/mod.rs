@@ -55,45 +55,84 @@ pub enum Scope {
     Chats,
     Messages,
     Files,
+    Mail,
+    People,
+    Absences,
+    Choices,
+    Books,
     Send,
+    MailSend,
     Edit,
     Delete,
     RemoveFile,
     ToggleTurnIn,
+    Excuse,
+    Vote,
 }
 
 impl Scope {
-    const ALL: [Self; 10] = [
+    const ALL: [Self; 18] = [
         Self::Tasks,
         Self::Courses,
         Self::Chats,
         Self::Messages,
         Self::Files,
+        Self::Mail,
+        Self::People,
+        Self::Absences,
+        Self::Choices,
+        Self::Books,
         Self::Send,
+        Self::MailSend,
         Self::Edit,
         Self::Delete,
         Self::RemoveFile,
         Self::ToggleTurnIn,
+        Self::Excuse,
+        Self::Vote,
     ];
 
-    fn name(self) -> &'static str {
+    pub fn name(self) -> &'static str {
         match self {
             Self::Tasks => "tasks",
             Self::Courses => "courses",
             Self::Chats => "chats",
             Self::Messages => "messages",
             Self::Files => "files",
+            Self::Mail => "mail",
+            Self::People => "people",
+            Self::Absences => "absences",
+            Self::Choices => "choices",
+            Self::Books => "books",
             Self::Send => "send",
+            Self::MailSend => "mail_send",
             Self::Edit => "edit",
             Self::Delete => "delete",
             Self::RemoveFile => "remove_file",
             Self::ToggleTurnIn => "toggle_turn_in",
+            Self::Excuse => "excuse",
+            Self::Vote => "vote",
         }
     }
 
+    /// The write scope named like the write tool it allows.
+    pub fn of_tool(tool: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|s| s.writes() && s.name() == tool)
+    }
+
     /// Write scopes act on the school account; the consent page leaves them unticked.
-    fn writes(self) -> bool {
-        matches!(self, Self::Send | Self::Edit | Self::Delete | Self::RemoveFile | Self::ToggleTurnIn)
+    pub fn writes(self) -> bool {
+        matches!(
+            self,
+            Self::Send
+                | Self::MailSend
+                | Self::Edit
+                | Self::Delete
+                | Self::RemoveFile
+                | Self::ToggleTurnIn
+                | Self::Excuse
+                | Self::Vote
+        )
     }
 }
 

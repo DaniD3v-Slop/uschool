@@ -119,7 +119,7 @@ impl From<digi4school::Error> for Error {
 #[derive(Serialize, Deserialize, Clone, ToSchema)]
 #[schema(as = books::Page)]
 pub struct Page {
-    label: String,
+    pub label: String,
     w: f64,
     h: f64,
 }
@@ -127,8 +127,8 @@ pub struct Page {
 #[derive(Serialize, Deserialize, Clone, ToSchema)]
 #[schema(as = books::TocEntry)]
 pub struct TocEntry {
-    title: String,
-    page: usize,
+    pub title: String,
+    pub page: usize,
 }
 
 /// A `books` row without the page sizes and contents, which the shelf does not need.
@@ -208,12 +208,12 @@ pub enum Progress {
 #[derive(Serialize, ToSchema)]
 #[schema(as = books::ShelfBook)]
 pub struct ShelfBook {
-    id: i64,
-    code: String,
+    pub id: i64,
+    pub code: String,
     /// The own name, else digi4school's title.
-    name: String,
-    original: String,
-    hidden: bool,
+    pub name: String,
+    pub original: String,
+    pub hidden: bool,
     publisher: String,
     cover: bool,
     #[serde(flatten)]
@@ -225,7 +225,7 @@ pub struct ShelfBook {
 pub struct Shelf {
     #[serde(flatten)]
     status: Status,
-    books: Vec<ShelfBook>,
+    pub books: Vec<ShelfBook>,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -240,15 +240,15 @@ pub struct Status {
 #[derive(Serialize, ToSchema)]
 #[schema(as = books::Book)]
 pub struct Book {
-    id: i64,
-    title: String,
-    publisher: String,
-    pages: Vec<Page>,
-    toc: Vec<TocEntry>,
-    state: Progress,
-    done: usize,
-    error: Option<String>,
-    text: bool,
+    pub id: i64,
+    pub title: String,
+    pub publisher: String,
+    pub pages: Vec<Page>,
+    pub toc: Vec<TocEntry>,
+    pub state: Progress,
+    pub done: usize,
+    pub error: Option<String>,
+    pub text: bool,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -545,6 +545,20 @@ impl Books {
             .optional()
         })?;
         Ok(runs.unwrap_or_else(|| "[]".into()))
+    }
+
+    /// The page's text in reading order; empty for a page without text.
+    pub fn page_text(&self, user: UserId, id: i64, n: usize) -> Result<String> {
+        self.known(user, id, n)?;
+        let text: Option<String> = self.db.read(|c| {
+            c.query_row(
+                "SELECT text FROM book_pages WHERE user_id = ?1 AND book_id = ?2 AND n = ?3",
+                (user, id, n as i64),
+                |r| r.get(0),
+            )
+            .optional()
+        })?;
+        Ok(text.unwrap_or_default())
     }
 
     /// The page's SVG file, once it is downloaded.

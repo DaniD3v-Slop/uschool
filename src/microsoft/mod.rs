@@ -8,7 +8,6 @@ pub mod people;
 pub mod routes;
 mod session;
 pub mod teams;
-pub mod tools;
 
 use std::{
     collections::HashMap,

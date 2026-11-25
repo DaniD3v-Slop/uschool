@@ -5,11 +5,14 @@ mod common;
 
 use axum::{body::Body, http::Request};
 use common::{
-    Server, VERIFIER, authorize, body_json, challenge, consent, form, header, json, mcp, mcp_tokens, server,
+    Server, VERIFIER, authorize, body, body_json, challenge, consent, form, header, json, mcp, mcp_tokens, server,
     server_with, tool_names,
 };
 use serde_json::json;
 use wiremock::{Mock, MockServer, ResponseTemplate, matchers::path};
+
+/// tools/list in bytes; raise it only for a tool that earns its place.
+const SIZE_CAP: usize = 6000;
 
 fn app() -> Server {
     server(&["--public-url", "https://school.example"])
@@ -22,7 +25,7 @@ async fn clients_find_the_server_from_the_mcp_challenge() {
     assert_eq!(res.status(), 401);
     assert_eq!(
         header(&res, "www-authenticate"),
-        r#"Bearer error="invalid_token", resource_metadata="https://school.example/.well-known/oauth-protected-resource/api/mcp", scope="tasks courses chats messages files""#
+        r#"Bearer error="invalid_token", resource_metadata="https://school.example/.well-known/oauth-protected-resource/api/mcp", scope="tasks courses chats messages files mail people absences choices books""#
     );
     let res = s.send(Request::post("/api/mcp").body(Body::empty()).unwrap()).await;
     assert!(header(&res, "www-authenticate").starts_with("Bearer resource_metadata="));
@@ -51,13 +54,53 @@ async fn a_token_sees_only_its_granted_tools() {
     assert_eq!(tokens["expires_in"], 3600);
     assert_eq!(tokens["scope"], "courses chats");
     let token = tokens["access_token"].as_str().unwrap();
-    assert_eq!(tool_names(&s, token).await, ["list_chats", "list_teams"]);
+    assert_eq!(tool_names(&s, token).await, ["list", "read"]);
 
     let call = json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call",
-        "params": {"name": "send_message", "arguments": {"chat_id": "19:a@thread.v2", "text": "hi"}}});
+        "params": {"name": "send", "arguments": {"to": "chat:19:a@thread.v2", "text": "hi"}}});
     let res = body_json(s.send(mcp(token, call)).await).await;
     assert_eq!(res["result"]["isError"], true);
-    assert_eq!(res["result"]["content"][0]["text"], "Not granted: connect the app again and allow send_message");
+    assert_eq!(res["result"]["content"][0]["text"], "Not granted: connect the app again and allow send");
+
+    // `read` and `list` check the scope of the kind.
+    for (name, arguments) in [("read", json!({"ref": "book:1"})), ("list", json!({"kind": "books"}))] {
+        let call = json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": name, "arguments": arguments}});
+        let res = body_json(s.send(mcp(token, call)).await).await;
+        assert_eq!(res["result"]["content"][0]["text"], "Not granted: connect the app again and allow books");
+    }
+}
+
+#[tokio::test]
+async fn the_tool_list_stays_small() {
+    let s = app();
+    let all = [
+        "tasks",
+        "courses",
+        "chats",
+        "messages",
+        "files",
+        "mail",
+        "people",
+        "absences",
+        "choices",
+        "books",
+        "send",
+        "mail_send",
+        "edit",
+        "delete",
+        "remove_file",
+        "toggle_turn_in",
+        "excuse",
+        "vote",
+    ];
+    let token = mcp_tokens(&s, &all).await;
+    let token = token["access_token"].as_str().unwrap();
+    let names = tool_names(&s, token).await;
+    assert_eq!(names.len(), 10, "{names:?}");
+    let res = s.send(mcp(token, json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}))).await;
+    let size = body(res).await.len();
+    // Every client sends the list to the model with each turn.
+    assert!(size < SIZE_CAP, "tools/list grew to {size} bytes");
 }
 
 #[tokio::test]
@@ -78,7 +121,10 @@ async fn the_consent_page_ticks_reads_and_what_the_client_asked_for() {
     assert_eq!(req["redirectHost"], "127.0.0.1");
     let ticked: Vec<_> =
         req["scopes"].as_array().unwrap().iter().filter(|c| c["ticked"] == true).map(|c| c["scope"].clone()).collect();
-    assert_eq!(ticked, ["tasks", "courses", "chats", "messages", "files", "send"]);
+    assert_eq!(
+        ticked,
+        ["tasks", "courses", "chats", "messages", "files", "mail", "people", "absences", "choices", "books", "send"]
+    );
 
     let answer = body_json(s.send(json("DELETE", &format!("/api/v1/oauth/requests/{id}"), json!({}))).await).await;
     assert_eq!(
@@ -159,7 +205,7 @@ async fn refresh_tokens_rotate_and_a_reused_one_ends_the_grant() {
     assert_eq!(second["scope"], "chats");
     assert_ne!(second["refresh_token"], first["refresh_token"]);
     assert_eq!(s.send(mcp(first["access_token"].as_str().unwrap(), json!({}))).await.status(), 401);
-    assert_eq!(tool_names(&s, second["access_token"].as_str().unwrap()).await, ["list_chats"]);
+    assert_eq!(tool_names(&s, second["access_token"].as_str().unwrap()).await, ["list", "read"]);
 
     // Another client can't use it.
     let res = s

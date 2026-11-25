@@ -26,13 +26,21 @@ export const SCOPE_TEXT: Record<Scope, string> = {
   tasks: 'See your assignments',
   courses: 'See your teams and courses',
   chats: 'See your chat list',
-  messages: 'Read chat messages',
-  files: 'See files in teams',
+  messages: 'Read chat and channel messages',
+  files: 'Read files in teams and courses',
+  mail: 'Read your mail',
+  people: 'Look up people at school',
+  absences: 'See your absences',
+  choices: 'See Moodle choices',
+  books: 'Read your school books',
   send: 'Send chat messages',
+  mail_send: 'Send mail',
   edit: 'Edit your chat messages',
   delete: 'Delete your chat messages',
   remove_file: 'Remove files from your assignments',
   toggle_turn_in: 'Turn assignments in and take them back',
+  excuse: 'Write reasons into your excuse letter',
+  vote: 'Answer Moodle choices',
 }
 
 /** The lists that take an own name, a hidden flag and an own order. */

@@ -1,6 +1,12 @@
 //! MCP server (AI-written): streamable HTTP at /api/mcp, stateless with JSON answers, behind OAuth access tokens
-//! (`oauth`). Tools live next to the code they call (`microsoft::tools`), act for the token's user and are left out
-//! when the token lacks their scope.
+//! (`oauth`). A few tools over the same services as API v1: `list` and `read` take refs (`refs`) and check the scope of
+//! the kind, each write tool has its own scope. Tools act for the token's user and are left out without their scope.
+
+mod list;
+mod read;
+mod refs;
+mod text;
+mod write;
 
 use std::sync::Arc;
 
@@ -50,21 +56,28 @@ pub struct Mcp {
 }
 
 impl Mcp {
+    pub(crate) fn user(&self, parts: &Parts) -> Result<UserId, String> {
+        parts.extensions.get::<UserId>().copied().ok_or_else(|| "unauthorized".into())
+    }
+
     /// The Microsoft account of the token's user.
     pub(crate) fn ms(&self, parts: &Parts) -> Result<Arc<Microsoft>, String> {
-        let user = parts.extensions.get::<UserId>().copied().ok_or("unauthorized")?;
-        self.app.ms.get(user).map_err(fail)
+        self.app.ms.get(self.user(parts)?).map_err(fail)
+    }
+
+    /// Fails unless the token has the scope.
+    pub(crate) fn need(&self, parts: &Parts, scope: Scope) -> Result<(), String> {
+        let granted = parts.extensions.get::<Access>().is_some_and(|a| a.scopes.contains(&scope));
+        granted.then_some(()).ok_or_else(|| format!("Not granted: connect the app again and allow {}", scope.name()))
     }
 }
 
 #[tool_handler(
     router = self.router,
     name = "school",
-    instructions = "The user's school hub (HTL Spengergasse). Microsoft account: Teams chats, class teams, channel files \
-        and assignments. Reading is free; send_message acts as the user on the real school account, so only send what \
-        the user asked for. Own messages: edit_message, delete_message. Teams assignments: remove_assignment_file, \
-        turn_in, undo_turn_in. Every write (send, edit, delete, turn in, remove) changes the real school account: only \
-        on the user's word."
+    instructions = "The user's school accounts: Teams and Moodle tasks and courses, Teams chats, files and mail, \
+        WebUntis absences, Moodle choices and school books. list a kind, then read or write with the ref= it shows. \
+        Write tools act as the user on the real accounts: use them only for what the user asked."
 )]
 impl ServerHandler for Mcp {
     async fn list_tools(
@@ -98,30 +111,19 @@ impl ServerHandler for Mcp {
     }
 }
 
-/// The scope a tool needs; a tool without one is never shown.
-fn scope(tool: &str) -> Option<Scope> {
-    Some(match tool {
-        "list_assignments" | "get_assignment" => Scope::Tasks,
-        "list_teams" => Scope::Courses,
-        "list_chats" => Scope::Chats,
-        "read_messages" => Scope::Messages,
-        "list_files" => Scope::Files,
-        "send_message" => Scope::Send,
-        "edit_message" => Scope::Edit,
-        "delete_message" => Scope::Delete,
-        "remove_assignment_file" => Scope::RemoveFile,
-        "turn_in" | "undo_turn_in" => Scope::ToggleTurnIn,
-        _ => return None,
-    })
-}
-
+/// `list` and `read` need any read scope and check the kind's; a write tool needs its own.
 fn granted(context: &RequestContext<RoleServer>, tool: &str) -> bool {
-    let access = context.extensions.get::<Parts>().and_then(|p| p.extensions.get::<Access>());
-    access.zip(scope(tool)).is_some_and(|(a, s)| a.scopes.contains(&s))
+    let Some(access) = context.extensions.get::<Parts>().and_then(|p| p.extensions.get::<Access>()) else {
+        return false;
+    };
+    match tool {
+        "list" | "read" => access.scopes.iter().any(|s| !s.writes()),
+        tool => Scope::of_tool(tool).is_some_and(|s| access.scopes.contains(&s)),
+    }
 }
 
 pub fn routes(app: &App) -> Router<App> {
-    let router = Arc::new(Mcp::microsoft_tools());
+    let router = Arc::new(Mcp::list_tools() + Mcp::read_tools() + Mcp::write_tools());
     let app_for_tools = app.clone();
     let service = StreamableHttpService::new(
         move || Ok(Mcp { app: app_for_tools.clone(), router: router.clone() }),

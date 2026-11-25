@@ -6,7 +6,7 @@
 mod html;
 pub mod routes;
 mod submit;
-mod views;
+pub mod views;
 
 use std::{
     collections::HashMap,
