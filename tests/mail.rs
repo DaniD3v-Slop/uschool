@@ -293,6 +293,29 @@ async fn a_huge_signed_mail_is_refused_instead_of_read() {
     assert!(body_json(res).await["detail"].as_str().unwrap().contains("larger"));
 }
 
+/// A signed mail is read whole: two at a time, and the same one once.
+#[tokio::test]
+async fn signed_mails_are_read_two_at_a_time_and_once() {
+    let (mock, s) = mailbox().await;
+    let delay = std::time::Duration::from_millis(300);
+    for aid in ["p7m0000003", "p7m0000004", "p7m0000005"] {
+        Mock::given(path(format!("/graph/me/messages/signed00003/attachments/{aid}/$value")))
+            .respond_with(ResponseTemplate::new(200).set_body_raw(SIGNED, "multipart/signed").set_delay(delay))
+            .expect(1)
+            .mount(&mock)
+            .await;
+    }
+    let part = |aid: &str| format!("/api/v1/microsoft/mail/signed00003/attachments/{aid}/parts/1");
+    let (a, b, c) = (part("p7m0000003"), part("p7m0000004"), part("p7m0000005"));
+
+    let start = std::time::Instant::now();
+    let all = tokio::join!(s.get(&a), s.get(&b), s.get(&c), s.get(&a));
+    assert!(start.elapsed() >= delay * 2, "{:?}", start.elapsed());
+    for res in [all.0, all.1, all.2, all.3] {
+        assert_eq!(res.status(), 200);
+    }
+}
+
 #[tokio::test]
 async fn binary_files_are_not_compressed_again() {
     let (mock, s) = mailbox().await;

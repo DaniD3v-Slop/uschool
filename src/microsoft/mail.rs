@@ -44,17 +44,24 @@ static BODY_TAG: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)<body[^>]*>
 static QUOTES: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"["\\]+"#).expect("static regex"));
 
 /// Files inside S/MIME signed mails of every user, kept 10 minutes and 64 MiB at most: the browser fetches each part
-/// right after opening the mail.
-pub type SignedCache = moka::sync::Cache<(UserId, String, String), Arc<Vec<Part>>>;
+/// right after opening the mail. Each read holds a whole mail in memory, so only two run at once, for all users.
+#[derive(Clone)]
+pub struct SignedCache {
+    parts: moka::sync::Cache<(UserId, String, String), Arc<Vec<Part>>>,
+    reads: Arc<tokio::sync::Semaphore>,
+}
 
 pub fn signed_cache() -> SignedCache {
-    moka::sync::Cache::builder()
-        .max_capacity(64 << 20)
-        .weigher(|_, parts: &Arc<Vec<Part>>| {
-            u32::try_from(parts.iter().map(|p| p.data.len() + 100).sum::<usize>()).unwrap_or(u32::MAX)
-        })
-        .time_to_live(Duration::from_secs(600))
-        .build()
+    SignedCache {
+        parts: moka::sync::Cache::builder()
+            .max_capacity(64 << 20)
+            .weigher(|_, parts: &Arc<Vec<Part>>| {
+                u32::try_from(parts.iter().map(|p| p.data.len() + 100).sum::<usize>()).unwrap_or(u32::MAX)
+            })
+            .time_to_live(Duration::from_secs(600))
+            .build(),
+        reads: Arc::new(tokio::sync::Semaphore::new(2)),
+    }
 }
 
 #[derive(Serialize)]
@@ -316,7 +323,12 @@ impl Microsoft {
     /// and real attachments are only in there.
     pub async fn signed_parts(&self, mid: &str, aid: &str) -> Result<Arc<Vec<Part>>> {
         let key = (self.user, mid.to_owned(), aid.to_owned());
-        if let Some(parts) = self.signed.get(&key) {
+        if let Some(parts) = self.signed.parts.get(&key) {
+            return Ok(parts);
+        }
+        // The mail's images and files are asked for together: the first read fills the cache for the others.
+        let _read = self.signed.reads.acquire().await.expect("never closed");
+        if let Some(parts) = self.signed.parts.get(&key) {
             return Ok(parts);
         }
 
@@ -327,7 +339,7 @@ impl Microsoft {
             .map_err(|e| Error::Internal(std::io::Error::other(e)))?
             .ok_or_else(|| Error::upstream(Service::Microsoft, 502, "Unreadable signed mail"))?;
         let parts = Arc::new(parts);
-        self.signed.insert(key, parts.clone());
+        self.signed.parts.insert(key, parts.clone());
         Ok(parts)
     }
 
