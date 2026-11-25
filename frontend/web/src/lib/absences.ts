@@ -1,54 +1,19 @@
 // WebUntis absences: types, API calls, queries and formatting for /absences and the WebUntis card in Settings.
 import { queryOptions } from '@tanstack/react-query'
 import { ApiError, post, request } from './api'
+import type { Schemas } from './types'
 
-export type AbsenceSync = { connected: boolean; lastSync: string | null; lastError: string | null; blocked: boolean; stale: boolean }
-
+export type AbsenceSync = Schemas['untis.SyncStatus']
 /** One absence entry of a day; times are minutes since midnight. `late` entries never count against attendance. */
-export type AbsenceEntry = {
-  id: number
-  start: number
-  end: number
-  excused: boolean
-  untisReason: string
-  late: boolean
-  lateMinutes: number
-  /** Lesson numbers of the time grid, e.g. ["3", "4"]. */
-  units: string[]
-}
-
-export type AbsenceDay = {
-  date: string
-  status: 'excused' | 'partial' | 'open'
-  /** The owner's own reason: what goes into the letter. */
-  reason: string
-  exportedAt: string | null
-  absences: AbsenceEntry[]
-}
-
-export type Absences = { sync: AbsenceSync; name: string; klasse: string; days: AbsenceDay[] }
-
-export type SubjectStats = {
-  subject: string
-  subjectLong: string
-  held: number
-  excused: number
-  unexcused: number
-  present: number
-  /** Present share in percent, null when no lesson was held. */
-  percent: number | null
-}
+export type AbsenceEntry = Schemas['untis.Absence']
+export type AbsenceDay = Schemas['untis.Day']
+export type Absences = Schemas['untis.Absences']
+export type SubjectStats = Schemas['untis.Stats']
 
 export type RangeKey = 's1' | 's2' | 'year'
-export type SubjectGroup = { name: string; subjects: string[] }
-export type Attendance = {
-  /** null: nothing synced yet. */
-  range: { key: RangeKey | 'custom'; start: string; end: string; current: 's1' | 's2' } | null
-  total: SubjectStats | null
-  subjects: SubjectStats[]
-  groups: SubjectGroup[]
-  allSubjects: string[]
-}
+export type SubjectGroup = Schemas['untis.Group']
+/** `range` is null until the first sync. */
+export type Attendance = Schemas['untis.Attendance']
 
 
 const enc = encodeURIComponent
@@ -126,7 +91,7 @@ export function unitsText(units: string[]): string {
 }
 
 /** "3 min ago", "2 h ago", or the date. */
-export function agoText(iso: string | null): string {
+export function agoText(iso?: string | null): string {
   if (!iso) return 'never'
   const min = Math.round((Date.now() - Date.parse(iso)) / 60_000)
   if (min < 1) return 'just now'
@@ -136,7 +101,7 @@ export function agoText(iso: string | null): string {
 }
 
 /** Green above 70 %, amber from 50 %, red below. */
-export function toneClass(percent: number | null): string {
+export function toneClass(percent?: number | null): string {
   if (percent == null) return 'text-muted-foreground'
   return percent > 70 ? 'text-emerald-400' : percent >= 50 ? 'text-amber-400' : 'text-destructive'
 }

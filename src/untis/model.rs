@@ -8,6 +8,7 @@ use std::{
 
 use jiff::{ToSpan, civil::Date};
 use serde::{Deserialize, Deserializer, Serialize};
+use utoipa::ToSchema;
 
 /// Fields WebUntis sends as null or leaves out read as their default.
 fn or_default<'de, D: Deserializer<'de>, T: Default + Deserialize<'de>>(d: D) -> Result<T, D::Error> {
@@ -195,10 +196,13 @@ pub struct Year {
     pub end: Date,
 }
 
-#[derive(Serialize, Clone)]
+#[derive(Serialize, ToSchema, Clone)]
+#[schema(as = untis::Semester)]
 pub struct Semester {
     pub name: &'static str,
+    #[schema(value_type = String, format = Date)]
     pub start: Date,
+    #[schema(value_type = String, format = Date)]
     pub end: Date,
 }
 
@@ -229,10 +233,12 @@ pub struct Part {
     minutes: i32,
 }
 
-#[derive(Serialize, Clone)]
+#[derive(Serialize, ToSchema, Clone)]
 #[serde(rename_all = "camelCase")]
+#[schema(as = untis::Absence)]
 pub struct Absence {
     pub id: i64,
+    #[schema(value_type = String, format = Date)]
     pub date: Date,
     pub start: i32,
     pub end: i32,
@@ -470,8 +476,9 @@ pub fn group_days(absences: &[Absence]) -> Vec<(Date, Vec<&Absence>)> {
 
 // ---- attendance per subject, counted in time-grid units (Stunden) ----
 
-#[derive(Serialize, Clone, Debug, PartialEq)]
+#[derive(Serialize, ToSchema, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
+#[schema(as = untis::Stats)]
 pub struct Stats {
     pub subject: String,
     pub subject_long: String,
@@ -565,7 +572,8 @@ pub fn total_stats(stats: &[Stats]) -> Stats {
     t
 }
 
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, ToSchema, Clone, Debug, PartialEq)]
+#[schema(as = untis::Group)]
 pub struct Group {
     pub name: String,
     pub subjects: Vec<String>,

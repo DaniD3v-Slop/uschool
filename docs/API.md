@@ -163,10 +163,10 @@ names the days), `400 login_refused` (detail says why: rejected, school not foun
 |---|---|
 | `GET /api/v1/untis/absences` | `{sync, name, klasse, days}`; a day has `date, status (excused, partial, open), reason, exportedAt, absences[]` |
 | `POST /api/v1/untis/absences/sync?force=` | pulls WebUntis when the data is older than 30 min (force: now, at most once a minute); returns `sync` |
-| `PUT /api/v1/untis/absences/{date}/reason` | `{reason}`: the own reason of a day (goes into the letter) |
+| `PUT /api/v1/untis/absences/{date}/reason` | `{reason}`: the own reason of a day (goes into the letter), 204 |
 | `POST /api/v1/untis/absences/letter` | `{dates}` -> the Entschuldigung PDF; every day needs a reason; marks the days exported |
 | `GET /api/v1/untis/absences/attendance?range=s1,s2,year` or `from=&to=` | `{range, total, subjects, groups, allSubjects}`, per subject `held, present, excused, unexcused, percent` |
-| `POST /api/v1/untis/absences/groups`, `DELETE /api/v1/untis/absences/groups/{name}` | subjects counted as one (`{name, subjects}`) |
+| `POST /api/v1/untis/absences/groups`, `DELETE /api/v1/untis/absences/groups/{name}` | subjects counted as one (`{name, subjects}`), 204 |
 | `PUT /api/v1/connections/untis` | WebUntis login `{server, school, user, password, place}`; empty password keeps it; `server` may be a pasted login URL; `school` is the login name, the real name or empty is looked up; one login at WebUntis when the login changed |
 
 ## Moodle

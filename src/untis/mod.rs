@@ -127,8 +127,9 @@ pub fn parse_server(text: &str) -> (String, Option<String>) {
     (host, school)
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
+#[schema(as = untis::SyncStatus)]
 pub struct SyncStatus {
     connected: bool,
     last_sync: Option<String>,
@@ -139,17 +140,29 @@ pub struct SyncStatus {
 }
 
 /// A day with absences as the pages show it.
-#[derive(Serialize)]
+#[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
+#[schema(as = untis::Day)]
 pub struct DayView<'a> {
+    #[schema(value_type = String, format = Date)]
     pub date: Date,
-    status: &'static str,
+    status: DayStatus,
     only_late: bool,
     /// The user's own reason: what goes into the letter.
     pub reason: String,
     exported_at: Option<String>,
     asked_at: Option<String>,
     pub absences: Vec<&'a Absence>,
+}
+
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+#[schema(as = untis::DayStatus)]
+enum DayStatus {
+    /// Nothing excused yet.
+    Open,
+    Partial,
+    Excused,
 }
 
 #[derive(Default)]
@@ -159,10 +172,13 @@ struct Note {
     asked_at: Option<String>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ToSchema)]
+#[schema(as = untis::Range)]
 pub struct Range {
     key: &'static str,
+    #[schema(value_type = String, format = Date)]
     start: Date,
+    #[schema(value_type = String, format = Date)]
     end: Date,
     label: String,
     current: &'static str,
@@ -457,9 +473,9 @@ impl Untis {
                 DayView {
                     date,
                     status: match excused {
-                        0 => "open",
-                        n if n == absences.len() => "excused",
-                        _ => "partial",
+                        0 => DayStatus::Open,
+                        n if n == absences.len() => DayStatus::Excused,
+                        _ => DayStatus::Partial,
                     },
                     only_late: absences.iter().all(|a| a.late),
                     reason: note.reason,

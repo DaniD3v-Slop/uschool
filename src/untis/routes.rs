@@ -1,16 +1,20 @@
 //! HTTP routes of the absence pages under /api/v1/untis/absences (AI-written); shapes in docs/API.md.
 
 use axum::{
-    Json, Router,
+    Json,
     extract::State,
-    http::{HeaderValue, header},
-    response::IntoResponse,
-    routing::{delete, get, post, put},
+    http::{HeaderValue, StatusCode, header},
+    response::{IntoResponse, Response},
 };
-use serde::Deserialize;
-use serde_json::{Value, json};
+use serde::{Deserialize, Serialize};
+use utoipa::{IntoParams, ToSchema};
+use utoipa_axum::{router::OpenApiRouter, routes};
 
-use super::{iso_date, model::Group, pick_range, today};
+use super::{
+    DayView, Range, SyncStatus, iso_date,
+    model::{Group, Semester, Stats},
+    pick_range, today,
+};
 use crate::{
     App,
     db::UserId,
@@ -19,63 +23,93 @@ use crate::{
     file,
 };
 
-pub fn routes() -> Router<App> {
-    Router::new()
-        .route("/api/v1/untis/absences", get(days))
-        .route("/api/v1/untis/absences/sync", post(sync))
-        .route("/api/v1/untis/absences/{day}/reason", put(set_reason))
-        .route("/api/v1/untis/absences/letter", post(letter))
-        .route("/api/v1/untis/absences/attendance", get(attendance))
-        .route("/api/v1/untis/absences/groups", post(save_group))
-        .route("/api/v1/untis/absences/groups/{name}", delete(delete_group))
+pub fn routes() -> OpenApiRouter<App> {
+    OpenApiRouter::new()
+        .routes(routes!(days))
+        .routes(routes!(sync))
+        .routes(routes!(set_reason))
+        .routes(routes!(letter))
+        .routes(routes!(attendance))
+        .routes(routes!(save_group))
+        .routes(routes!(delete_group))
 }
 
-fn ok() -> Json<Value> {
-    Json(json!({"ok": true}))
+#[derive(Serialize, ToSchema)]
+#[schema(as = untis::Absences)]
+struct Absences<'a> {
+    sync: SyncStatus,
+    name: &'a str,
+    klasse: &'a str,
+    /// Newest first.
+    days: Vec<DayView<'a>>,
 }
 
-async fn days(State(app): State<App>, user: UserId) -> Result<Json<Value>> {
+/// The absences from the last sync, by day.
+#[utoipa::path(get, path = "/api/v1/untis/absences", responses((status = 200, body = Absences)))]
+async fn days(State(app): State<App>, user: UserId) -> Result<Response> {
     let sync = app.untis.status(user)?;
     let Some(snap) = app.untis.snapshot(user).await? else {
-        return Ok(Json(json!({"sync": sync, "name": "", "klasse": "", "days": []})));
+        return Ok(Json(Absences { sync, name: "", klasse: "", days: vec![] }).into_response());
     };
     let days = app.untis.day_views(user, &snap)?;
-    Ok(Json(json!({"sync": sync, "name": snap.name, "klasse": snap.klasse, "days": days})))
+    Ok(Json(Absences { sync, name: &snap.name, klasse: &snap.klasse, days }).into_response())
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
 struct Force {
+    /// Sync even when the last one is recent.
     #[serde(default)]
     force: bool,
 }
 
-async fn sync(State(app): State<App>, user: UserId, Query(q): Query<Force>) -> Result<impl IntoResponse> {
+/// Reads the absences from WebUntis again.
+#[utoipa::path(post, path = "/api/v1/untis/absences/sync", params(Force), responses((status = 200, body = SyncStatus)))]
+async fn sync(State(app): State<App>, user: UserId, Query(q): Query<Force>) -> Result<Json<SyncStatus>> {
     Ok(Json(app.untis.sync(user, q.force).await?))
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, ToSchema)]
+#[schema(as = untis::Reason)]
 struct Reason {
     #[serde(default)]
     reason: String,
 }
 
+/// Stores the own reason for a day, which goes into the letter.
+#[utoipa::path(
+    put,
+    path = "/api/v1/untis/absences/{day}/reason",
+    params(("day" = String, Path, format = Date)),
+    request_body = Reason,
+    responses((status = 204, description = "Saved"))
+)]
 async fn set_reason(
     State(app): State<App>,
     user: UserId,
     Path(day): Path<String>,
     Payload(body): Payload<Reason>,
-) -> Result<Json<Value>> {
+) -> Result<StatusCode> {
     let day = iso_date(&day).ok_or_else(|| Error::bad("Bad date"))?;
     app.untis.save_reason(user, day, &truncate(body.reason, 2000))?;
-    Ok(ok())
+    Ok(StatusCode::NO_CONTENT)
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, ToSchema)]
+#[schema(as = untis::Dates)]
 struct Dates {
+    /// ISO dates of days with absences.
     #[serde(default)]
     dates: Vec<String>,
 }
 
+/// The excuse letter for the given days, and marks them exported.
+#[utoipa::path(
+    post,
+    path = "/api/v1/untis/absences/letter",
+    request_body = Dates,
+    responses((status = 200, description = "The letter", content_type = "application/pdf"))
+)]
 async fn letter(State(app): State<App>, user: UserId, Payload(body): Payload<Dates>) -> Result<impl IntoResponse> {
     let (pdf, name) = app.untis.letter(user, &body.dates).await?;
     Ok((
@@ -88,8 +122,10 @@ async fn letter(State(app): State<App>, user: UserId, Payload(body): Payload<Dat
     ))
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
 struct RangeQuery {
+    /// A semester's or the school year's key, or `custom` with `from` and `to`; empty picks the current one.
     #[serde(default)]
     range: String,
     #[serde(default)]
@@ -98,28 +134,63 @@ struct RangeQuery {
     to: String,
 }
 
-async fn attendance(State(app): State<App>, user: UserId, Query(q): Query<RangeQuery>) -> Result<Json<Value>> {
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = untis::Attendance)]
+struct Attendance<'a> {
+    range: Option<Range>,
+    semesters: &'a [Semester],
+    total: Option<Stats>,
+    /// Grouped subjects are merged into one row.
+    subjects: Vec<Stats>,
+    groups: Vec<Group>,
+    all_subjects: Vec<&'a str>,
+}
+
+/// Attendance per subject in a range, counted in units.
+#[utoipa::path(
+    get,
+    path = "/api/v1/untis/absences/attendance",
+    params(RangeQuery),
+    responses((status = 200, body = Attendance))
+)]
+async fn attendance(State(app): State<App>, user: UserId, Query(q): Query<RangeQuery>) -> Result<Response> {
     let Some(snap) = app.untis.snapshot(user).await? else {
-        return Ok(Json(json!({
-            "range": null, "semesters": [], "total": null, "subjects": [], "groups": [], "allSubjects": [],
-        })));
+        let none = Attendance {
+            range: None,
+            semesters: &[],
+            total: None,
+            subjects: vec![],
+            groups: vec![],
+            all_subjects: vec![],
+        };
+        return Ok(Json(none).into_response());
     };
     let range = pick_range(&snap, &q.range, iso_date(&q.from), iso_date(&q.to), today());
     let (total, subjects) = app.untis.attendance(user, &snap, &range)?;
     let mut all: Vec<&str> = snap.lessons.iter().map(|l| l.subject.as_str()).collect();
     all.sort_unstable();
     all.dedup();
-    Ok(Json(json!({
-        "range": range,
-        "semesters": snap.semesters,
-        "total": total,
-        "subjects": subjects,
-        "groups": app.untis.groups(user)?,
-        "allSubjects": all,
-    })))
+    let groups = app.untis.groups(user)?;
+    Ok(Json(Attendance {
+        range: Some(range),
+        semesters: &snap.semesters,
+        total: Some(total),
+        subjects,
+        groups,
+        all_subjects: all,
+    })
+    .into_response())
 }
 
-async fn save_group(State(app): State<App>, user: UserId, Payload(group): Payload<Group>) -> Result<Json<Value>> {
+/// Saves a subject group, replacing one of the same name.
+#[utoipa::path(
+    post,
+    path = "/api/v1/untis/absences/groups",
+    request_body = Group,
+    responses((status = 204, description = "Saved"))
+)]
+async fn save_group(State(app): State<App>, user: UserId, Payload(group): Payload<Group>) -> Result<StatusCode> {
     let name = truncate(group.name.trim().to_owned(), 40);
     let mut subjects: Vec<String> = vec![];
     for s in group.subjects {
@@ -131,10 +202,16 @@ async fn save_group(State(app): State<App>, user: UserId, Payload(group): Payloa
         return Err(Error::bad("A group needs a name and two subjects"));
     }
     app.untis.save_group(user, Group { name, subjects })?;
-    Ok(ok())
+    Ok(StatusCode::NO_CONTENT)
 }
 
-async fn delete_group(State(app): State<App>, user: UserId, Path(name): Path<String>) -> Result<Json<Value>> {
+#[utoipa::path(
+    delete,
+    path = "/api/v1/untis/absences/groups/{name}",
+    params(("name" = String, Path)),
+    responses((status = 204, description = "Deleted"))
+)]
+async fn delete_group(State(app): State<App>, user: UserId, Path(name): Path<String>) -> Result<StatusCode> {
     app.untis.delete_group(user, &name)?;
-    Ok(ok())
+    Ok(StatusCode::NO_CONTENT)
 }

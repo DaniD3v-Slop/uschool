@@ -250,6 +250,213 @@
           }
         }
       }
+    },
+    "/api/v1/untis/absences": {
+      "get": {
+        "summary": "The absences from the last sync, by day.",
+        "operationId": "days",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/untis.Absences"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ErrorBody"
+          }
+        }
+      }
+    },
+    "/api/v1/untis/absences/attendance": {
+      "get": {
+        "summary": "Attendance per subject in a range, counted in units.",
+        "operationId": "attendance",
+        "parameters": [
+          {
+            "name": "range",
+            "in": "query",
+            "description": "A semester's or the school year's key, or `custom` with `from` and `to`; empty picks the current one.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/untis.Attendance"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ErrorBody"
+          }
+        }
+      }
+    },
+    "/api/v1/untis/absences/groups": {
+      "post": {
+        "summary": "Saves a subject group, replacing one of the same name.",
+        "operationId": "save_group",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/untis.Group"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Saved"
+          },
+          "default": {
+            "$ref": "#/components/responses/ErrorBody"
+          }
+        }
+      }
+    },
+    "/api/v1/untis/absences/groups/{name}": {
+      "delete": {
+        "operationId": "delete_group",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "default": {
+            "$ref": "#/components/responses/ErrorBody"
+          }
+        }
+      }
+    },
+    "/api/v1/untis/absences/letter": {
+      "post": {
+        "summary": "The excuse letter for the given days, and marks them exported.",
+        "operationId": "letter",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/untis.Dates"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The letter",
+            "content": {
+              "application/pdf": {}
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ErrorBody"
+          }
+        }
+      }
+    },
+    "/api/v1/untis/absences/sync": {
+      "post": {
+        "summary": "Reads the absences from WebUntis again.",
+        "operationId": "sync",
+        "parameters": [
+          {
+            "name": "force",
+            "in": "query",
+            "description": "Sync even when the last one is recent.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/untis.SyncStatus"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ErrorBody"
+          }
+        }
+      }
+    },
+    "/api/v1/untis/absences/{day}/reason": {
+      "put": {
+        "summary": "Stores the own reason for a day, which goes into the letter.",
+        "operationId": "set_reason",
+        "parameters": [
+          {
+            "name": "day",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/untis.Reason"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Saved"
+          },
+          "default": {
+            "$ref": "#/components/responses/ErrorBody"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -813,6 +1020,229 @@
           }
         }
       },
+      "untis.Absence": {
+        "type": "object",
+        "required": [
+          "id",
+          "date",
+          "start",
+          "end",
+          "excused",
+          "untisReason",
+          "late",
+          "lateMinutes",
+          "units"
+        ],
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "end": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "excused": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "late": {
+            "type": "boolean"
+          },
+          "lateMinutes": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "start": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "status": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "units": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "untisReason": {
+            "type": "string"
+          }
+        }
+      },
+      "untis.Absences": {
+        "type": "object",
+        "required": [
+          "sync",
+          "name",
+          "klasse",
+          "days"
+        ],
+        "properties": {
+          "days": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/untis.Day"
+            },
+            "description": "Newest first."
+          },
+          "klasse": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "sync": {
+            "$ref": "#/components/schemas/untis.SyncStatus"
+          }
+        }
+      },
+      "untis.Attendance": {
+        "type": "object",
+        "required": [
+          "semesters",
+          "subjects",
+          "groups",
+          "allSubjects"
+        ],
+        "properties": {
+          "allSubjects": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "groups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/untis.Group"
+            }
+          },
+          "range": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/untis.Range"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "semesters": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/untis.Semester"
+            }
+          },
+          "subjects": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/untis.Stats"
+            },
+            "description": "Grouped subjects are merged into one row."
+          },
+          "total": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/untis.Stats"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "untis.Dates": {
+        "type": "object",
+        "properties": {
+          "dates": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "ISO dates of days with absences."
+          }
+        }
+      },
+      "untis.Day": {
+        "type": "object",
+        "description": "A day with absences as the pages show it.",
+        "required": [
+          "date",
+          "status",
+          "onlyLate",
+          "reason",
+          "absences"
+        ],
+        "properties": {
+          "absences": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/untis.Absence"
+            }
+          },
+          "askedAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "exportedAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "onlyLate": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string",
+            "description": "The user's own reason: what goes into the letter."
+          },
+          "status": {
+            "$ref": "#/components/schemas/untis.DayStatus"
+          }
+        }
+      },
+      "untis.DayStatus": {
+        "type": "string",
+        "enum": [
+          "open",
+          "partial",
+          "excused"
+        ]
+      },
+      "untis.Group": {
+        "type": "object",
+        "required": [
+          "name",
+          "subjects"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "subjects": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
       "untis.LoginInfo": {
         "type": "object",
         "required": [
@@ -858,6 +1288,143 @@
           },
           "user": {
             "type": "string"
+          }
+        }
+      },
+      "untis.Range": {
+        "type": "object",
+        "required": [
+          "key",
+          "start",
+          "end",
+          "label",
+          "current"
+        ],
+        "properties": {
+          "current": {
+            "type": "string"
+          },
+          "end": {
+            "type": "string",
+            "format": "date"
+          },
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "start": {
+            "type": "string",
+            "format": "date"
+          }
+        }
+      },
+      "untis.Reason": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string"
+          }
+        }
+      },
+      "untis.Semester": {
+        "type": "object",
+        "required": [
+          "name",
+          "start",
+          "end"
+        ],
+        "properties": {
+          "end": {
+            "type": "string",
+            "format": "date"
+          },
+          "name": {
+            "type": "string"
+          },
+          "start": {
+            "type": "string",
+            "format": "date"
+          }
+        }
+      },
+      "untis.Stats": {
+        "type": "object",
+        "required": [
+          "subject",
+          "subjectLong",
+          "held",
+          "excused",
+          "unexcused",
+          "present"
+        ],
+        "properties": {
+          "excused": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "held": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "percent": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Present share in percent, None when nothing was held."
+          },
+          "present": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "subject": {
+            "type": "string"
+          },
+          "subjectLong": {
+            "type": "string"
+          },
+          "unexcused": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
+      "untis.SyncStatus": {
+        "type": "object",
+        "required": [
+          "connected",
+          "blocked",
+          "stale"
+        ],
+        "properties": {
+          "blocked": {
+            "type": "boolean",
+            "description": "Not set up counts as blocked: there is nothing to log in with."
+          },
+          "connected": {
+            "type": "boolean"
+          },
+          "lastError": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "lastSync": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "stale": {
+            "type": "boolean"
           }
         }
       }

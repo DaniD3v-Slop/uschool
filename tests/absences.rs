@@ -226,13 +226,13 @@ async fn the_pages_show_the_synced_days_and_attendance() {
     assert_eq!(days, [("2026-09-29", "open", true), ("2026-09-28", "excused", false)]);
 
     let res = s.send(json("PUT", "/api/v1/untis/absences/2026-09-29/reason", json!({"reason": "Bus"}))).await;
-    assert_eq!(res.status(), StatusCode::OK);
+    assert_eq!(res.status(), StatusCode::NO_CONTENT);
     let bad = s.send(json("PUT", "/api/v1/untis/absences/29.09.2026/reason", json!({"reason": "Bus"}))).await;
     assert_eq!(bad.status(), StatusCode::BAD_REQUEST);
     assert_eq!(body_json(s.get("/api/v1/untis/absences").await).await["days"][0]["reason"], "Bus");
 
     let group = json!({"name": " Deutsch+AM ", "subjects": ["D", "AM", "D"]});
-    assert_eq!(s.send(json("POST", "/api/v1/untis/absences/groups", group)).await.status(), StatusCode::OK);
+    assert_eq!(s.send(json("POST", "/api/v1/untis/absences/groups", group)).await.status(), StatusCode::NO_CONTENT);
     let lonely = json!({"name": "x", "subjects": ["D"]});
     assert_eq!(s.send(json("POST", "/api/v1/untis/absences/groups", lonely)).await.status(), StatusCode::BAD_REQUEST);
 
@@ -245,7 +245,7 @@ async fn the_pages_show_the_synced_days_and_attendance() {
 
     assert_eq!(
         s.send(json("DELETE", "/api/v1/untis/absences/groups/Deutsch+AM", json!({}))).await.status(),
-        StatusCode::OK
+        StatusCode::NO_CONTENT
     );
     assert_eq!(body_json(s.get("/api/v1/untis/absences/attendance").await).await["groups"], json!([]));
 }

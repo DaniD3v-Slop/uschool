@@ -124,6 +124,124 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/untis/absences": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The absences from the last sync, by day. */
+        get: operations["days"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/untis/absences/attendance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Attendance per subject in a range, counted in units. */
+        get: operations["attendance"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/untis/absences/groups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Saves a subject group, replacing one of the same name. */
+        post: operations["save_group"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/untis/absences/groups/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["delete_group"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/untis/absences/letter": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** The excuse letter for the given days, and marks them exported. */
+        post: operations["letter"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/untis/absences/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reads the absences from WebUntis again. */
+        post: operations["sync"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/untis/absences/{day}/reason": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Stores the own reason for a day, which goes into the letter. */
+        put: operations["set_reason"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -287,6 +405,61 @@ export interface components {
             url: string;
             user: string;
         };
+        "untis.Absence": {
+            /** Format: date */
+            date: string;
+            /** Format: int32 */
+            end: number;
+            excused: boolean;
+            /** Format: int64 */
+            id: number;
+            late: boolean;
+            /** Format: int32 */
+            lateMinutes: number;
+            /** Format: int32 */
+            start: number;
+            status?: string | null;
+            units: string[];
+            untisReason: string;
+        };
+        "untis.Absences": {
+            /** @description Newest first. */
+            days: components["schemas"]["untis.Day"][];
+            klasse: string;
+            name: string;
+            sync: components["schemas"]["untis.SyncStatus"];
+        };
+        "untis.Attendance": {
+            allSubjects: string[];
+            groups: components["schemas"]["untis.Group"][];
+            range?: components["schemas"]["untis.Range"] | null;
+            semesters: components["schemas"]["untis.Semester"][];
+            /** @description Grouped subjects are merged into one row. */
+            subjects: components["schemas"]["untis.Stats"][];
+            total?: components["schemas"]["untis.Stats"] | null;
+        };
+        "untis.Dates": {
+            /** @description ISO dates of days with absences. */
+            dates?: string[];
+        };
+        /** @description A day with absences as the pages show it. */
+        "untis.Day": {
+            absences: components["schemas"]["untis.Absence"][];
+            askedAt?: string | null;
+            /** Format: date */
+            date: string;
+            exportedAt?: string | null;
+            onlyLate: boolean;
+            /** @description The user's own reason: what goes into the letter. */
+            reason: string;
+            status: components["schemas"]["untis.DayStatus"];
+        };
+        /** @enum {string} */
+        "untis.DayStatus": "open" | "partial" | "excused";
+        "untis.Group": {
+            name: string;
+            subjects: string[];
+        };
         "untis.LoginInfo": {
             connected: boolean;
             place: string;
@@ -301,6 +474,50 @@ export interface components {
             school?: string;
             server?: string;
             user?: string;
+        };
+        "untis.Range": {
+            current: string;
+            /** Format: date */
+            end: string;
+            key: string;
+            label: string;
+            /** Format: date */
+            start: string;
+        };
+        "untis.Reason": {
+            reason?: string;
+        };
+        "untis.Semester": {
+            /** Format: date */
+            end: string;
+            name: string;
+            /** Format: date */
+            start: string;
+        };
+        "untis.Stats": {
+            /** Format: int32 */
+            excused: number;
+            /** Format: int32 */
+            held: number;
+            /**
+             * Format: double
+             * @description Present share in percent, None when nothing was held.
+             */
+            percent?: number | null;
+            /** Format: int32 */
+            present: number;
+            subject: string;
+            subjectLong: string;
+            /** Format: int32 */
+            unexcused: number;
+        };
+        "untis.SyncStatus": {
+            /** @description Not set up counts as blocked: there is nothing to log in with. */
+            blocked: boolean;
+            connected: boolean;
+            lastError?: string | null;
+            lastSync?: string | null;
+            stale: boolean;
         };
     };
     responses: {
@@ -498,6 +715,168 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Page_Task"];
                 };
+            };
+            default: components["responses"]["ErrorBody"];
+        };
+    };
+    days: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["untis.Absences"];
+                };
+            };
+            default: components["responses"]["ErrorBody"];
+        };
+    };
+    attendance: {
+        parameters: {
+            query?: {
+                /** @description A semester's or the school year's key, or `custom` with `from` and `to`; empty picks the current one. */
+                range?: string;
+                from?: string;
+                to?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["untis.Attendance"];
+                };
+            };
+            default: components["responses"]["ErrorBody"];
+        };
+    };
+    save_group: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["untis.Group"];
+            };
+        };
+        responses: {
+            /** @description Saved */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["ErrorBody"];
+        };
+    };
+    delete_group: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["ErrorBody"];
+        };
+    };
+    letter: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["untis.Dates"];
+            };
+        };
+        responses: {
+            /** @description The letter */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": unknown;
+                };
+            };
+            default: components["responses"]["ErrorBody"];
+        };
+    };
+    sync: {
+        parameters: {
+            query?: {
+                /** @description Sync even when the last one is recent. */
+                force?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["untis.SyncStatus"];
+                };
+            };
+            default: components["responses"]["ErrorBody"];
+        };
+    };
+    set_reason: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                day: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["untis.Reason"];
+            };
+        };
+        responses: {
+            /** @description Saved */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             default: components["responses"]["ErrorBody"];
         };
