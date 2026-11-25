@@ -832,6 +832,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Files of the user's classes and courses by name and text, and book pages, best first. The first search starts
+         *     the first sync of the files.
+         */
+        get: operations["search"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/search/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Syncs the user's files now, unless a sync ran in the last 10 minutes. */
+        post: operations["resync"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/sessions": {
         parameters: {
             query?: never;
@@ -1735,6 +1772,35 @@ export interface components {
          * @enum {string}
          */
         "oauth.Scope": "tasks" | "courses" | "chats" | "messages" | "files" | "mail" | "people" | "absences" | "choices" | "books" | "send" | "mail_send" | "edit" | "delete" | "upload" | "remove_file" | "toggle_turn_in" | "excuse" | "vote";
+        "search.Found": {
+            hits: components["schemas"]["search.Hit"][];
+            /** @description The `cursor` of the next page. */
+            next?: number | null;
+            /** @description A sync of the user's files is running; hits may follow. */
+            syncing: boolean;
+        };
+        "search.Hit": {
+            /** @description Where in the file or book: `line 12`, or the page label. */
+            at: string;
+            /** @description The file's course id. */
+            course?: string | null;
+            /** @description A file id for `/api/v1/files/{id}`, or a book id. */
+            id: string;
+            kind: components["schemas"]["search.Kind"];
+            modified?: string | null;
+            /**
+             * Format: int64
+             * @description The book page, from 1.
+             */
+            page?: number | null;
+            /** @description The course's name as the user named it. */
+            place: string;
+            /** @description Text around the match, marked with U+0002 and U+0003; empty when only the title matched. */
+            snippet: string;
+            title: string;
+        };
+        /** @enum {string} */
+        "search.Kind": "file" | "book";
         "untis.Absence": {
             /** Format: date */
             date: string;
@@ -3258,6 +3324,56 @@ export interface operations {
         responses: {
             /** @description Saved */
             204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["ErrorBody"];
+        };
+    };
+    search: {
+        parameters: {
+            query: {
+                q: string;
+                kind?: components["schemas"]["search.Kind"];
+                /** @description Only this course's files (`teams:{team}` or `moodle:{course}`), hidden or not. */
+                course?: string;
+                /** @description Only this book's pages. */
+                book?: number;
+                /** @description At most 50. */
+                limit?: number;
+                /** @description A `next` of the page before. */
+                cursor?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["search.Found"];
+                };
+            };
+            default: components["responses"]["ErrorBody"];
+        };
+    };
+    resync: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Syncing */
+            202: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -17,6 +17,7 @@ pub mod moodle;
 pub mod oauth;
 pub mod openapi;
 pub mod prefs;
+pub mod search;
 pub mod store;
 pub mod tasks;
 pub mod untis;
@@ -60,6 +61,7 @@ pub struct Inner {
     pub untis: untis::Untis,
     pub moodle: moodle::Moodle,
     pub books: books::Books,
+    pub search: search::Search,
     pub uploads: uploads::Uploads,
     /// None without `PUBLIC_URL`; the MCP needs it.
     pub oauth: Option<oauth::Oauth>,
@@ -93,6 +95,7 @@ impl App {
             moodle: moodle::Moodle::new(&config, db.clone(), uploads.clone())?,
             // Its own connection: storing a book's text is one long write that must not hold up every request.
             books: books::Books::new(&config, Arc::new(Db::open(&config.data_dir.join("school.db"))?)),
+            search: search::Search::new(db.clone()),
             uploads,
             oauth: oauth::Oauth::new(&config, db.clone())?,
             db,
@@ -110,6 +113,7 @@ pub fn router(app: App) -> Router {
         .merge(untis::routes::routes())
         .merge(moodle::routes::routes(&app))
         .merge(books::routes::routes())
+        .merge(search::routes())
         .merge(tasks::routes())
         .merge(courses::routes())
         .merge(file::routes())

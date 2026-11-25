@@ -1,0 +1,206 @@
+//! One search over the user's course files and books (AI-written). A sync keeps an index of the files of their
+//! Teams classes and Moodle courses with the text of text files; books are searched in their own pages.
+
+mod routes;
+mod sync;
+
+use std::{
+    collections::{HashMap, HashSet},
+    sync::{Arc, Mutex},
+};
+
+use serde::{Deserialize, Serialize};
+use tokio::sync::Semaphore;
+use utoipa::ToSchema;
+
+pub use routes::routes;
+pub use sync::{nightly, start};
+
+use crate::{
+    books::{Books, MARK_OFF, MARK_ON, fts_query},
+    db::{Db, UserId},
+    error::Result,
+    prefs::{Kind as PrefKind, Prefs},
+};
+
+/// Ranks past this offset aren't fused; nobody pages that deep.
+const DEPTH: usize = 200;
+
+pub struct Search {
+    db: Arc<Db>,
+    /// Syncs at once, over all users.
+    syncs: Semaphore,
+    queries: Semaphore,
+    running: Mutex<HashSet<UserId>>,
+}
+
+#[derive(Serialize, Deserialize, ToSchema, Clone, Copy, PartialEq, Eq, Debug)]
+#[serde(rename_all = "lowercase")]
+#[schema(as = search::Kind)]
+pub enum Kind {
+    File,
+    Book,
+}
+
+/// What to look for and where; `course` and `book` narrow to one.
+pub struct Query<'a> {
+    pub q: &'a str,
+    pub kind: Option<Kind>,
+    pub course: Option<&'a str>,
+    pub book: Option<i64>,
+    pub limit: usize,
+    pub offset: usize,
+}
+
+#[derive(Serialize, ToSchema)]
+#[schema(as = search::Hit)]
+pub struct Hit {
+    pub kind: Kind,
+    /// A file id for `/api/v1/files/{id}`, or a book id.
+    pub id: String,
+    pub title: String,
+    /// The file's course id.
+    pub course: Option<String>,
+    /// The course's name as the user named it.
+    pub place: String,
+    /// Where in the file or book: `line 12`, or the page label.
+    pub at: String,
+    /// The book page, from 1.
+    pub page: Option<i64>,
+    /// Text around the match, marked with U+0002 and U+0003; empty when only the title matched.
+    pub snippet: String,
+    pub modified: Option<String>,
+}
+
+#[derive(Serialize, ToSchema)]
+#[schema(as = search::Found)]
+pub struct Found {
+    pub hits: Vec<Hit>,
+    /// The `cursor` of the next page.
+    pub next: Option<usize>,
+    /// A sync of the user's files is running; hits may follow.
+    pub syncing: bool,
+}
+
+/// A file row: ref, title, course, place, modified, at, snippet.
+type Row = (String, String, String, String, Option<String>, String, String);
+
+impl Search {
+    pub fn new(db: Arc<Db>) -> Self {
+        Self { db, syncs: Semaphore::new(2), queries: Semaphore::new(2), running: Mutex::default() }
+    }
+
+    pub fn syncing(&self, user: UserId) -> bool {
+        self.running.lock().expect("lock").contains(&user)
+    }
+
+    /// Hits by reciprocal rank fusion of file text, file titles and book pages, each ranked by BM25. Hidden courses
+    /// are left out unless asked for.
+    pub async fn find(&self, books: &Books, user: UserId, q: Query<'_>) -> Result<Found> {
+        let query = fts_query(q.q);
+        let depth = (q.offset + q.limit + 1).min(DEPTH);
+        let files = q.kind != Some(Kind::Book) && q.book.is_none() && !query.is_empty();
+        let in_books = q.kind != Some(Kind::File) && q.course.is_none();
+
+        let (text, titles) = if files { self.files(user, query, q.course, depth).await? } else { (vec![], vec![]) };
+        let pages = if in_books { books.search(user, q.q, q.book, depth).await? } else { vec![] };
+
+        let prefs = Prefs::load(&self.db, user)?;
+        let shown = |course: &str| q.course.is_some() || !prefs.hidden(PrefKind::Course, course);
+        let mut fused: HashMap<String, (f64, Hit)> = HashMap::new();
+        let rank = |r: usize| 1.0 / (60.0 + r as f64);
+        let file_lists = [(text, true), (titles, false)];
+        for (rows, with_text) in file_lists {
+            let rows = rows.into_iter().filter(|r| shown(&r.2));
+            for (r, (id, title, course, place, modified, at, snippet)) in rows.enumerate() {
+                let e = fused.entry(id.clone()).or_insert_with(|| {
+                    let place = prefs.name(PrefKind::Course, &course, &place);
+                    let hit = Hit {
+                        kind: Kind::File,
+                        id,
+                        title,
+                        course: Some(course),
+                        place,
+                        at: String::new(),
+                        page: None,
+                        snippet: String::new(),
+                        modified,
+                    };
+                    (0.0, hit)
+                });
+                e.0 += rank(r);
+                if with_text {
+                    e.1.at = at;
+                    e.1.snippet = snippet;
+                }
+            }
+        }
+        for (r, p) in pages.into_iter().enumerate() {
+            let hit = Hit {
+                kind: Kind::Book,
+                id: p.book.to_string(),
+                title: p.title,
+                course: None,
+                place: String::new(),
+                at: p.label,
+                page: Some(p.page),
+                snippet: p.snippet,
+                modified: None,
+            };
+            fused.insert(format!("book:{}:{}", p.book, p.page), (rank(r), hit));
+        }
+
+        let mut hits: Vec<(f64, Hit)> = fused.into_values().collect();
+        hits.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.title.cmp(&b.1.title)));
+        let more = hits.len() > q.offset + q.limit && q.offset + q.limit < DEPTH;
+        let hits = hits.into_iter().skip(q.offset).take(q.limit).map(|(_, h)| h).collect();
+        Ok(Found { hits, next: more.then_some(q.offset + q.limit), syncing: self.syncing(user) })
+    }
+
+    /// The files whose text matches, best chunk each, and those whose name matches.
+    async fn files(
+        &self,
+        user: UserId,
+        query: String,
+        course: Option<&str>,
+        depth: usize,
+    ) -> Result<(Vec<Row>, Vec<Row>)> {
+        let text_sql = format!(
+            "SELECT i.ref, i.title, i.parent, i.place, i.modified, c.at,
+                 snippet(chunks_fts, 0, '{MARK_ON}', '{MARK_OFF}', '…', 14)
+             FROM chunks_fts JOIN chunks c ON c.rowid = chunks_fts.rowid JOIN items i ON i.doc_id = c.doc_id
+             WHERE chunks_fts MATCH ?1 AND i.user_id = ?2 AND (?3 IS NULL OR i.parent = ?3)
+             ORDER BY bm25(chunks_fts) LIMIT ?4"
+        );
+        let title_sql = "SELECT i.ref, i.title, i.parent, i.place, i.modified, '', ''
+             FROM items_fts JOIN items i ON i.rowid = items_fts.rowid
+             WHERE items_fts MATCH ?1 AND i.user_id = ?2 AND (?3 IS NULL OR i.parent = ?3)
+             ORDER BY bm25(items_fts) LIMIT ?4";
+        let db = self.db.clone();
+        let course = course.map(str::to_owned);
+        // A common word matches many chunks: too long for an async worker.
+        let _turn = self.queries.acquire().await.expect("never closed");
+        tokio::task::spawn_blocking(move || {
+            db.read(|c| {
+                let run = |sql: &str, limit: usize| -> rusqlite::Result<Vec<Row>> {
+                    c.prepare_cached(sql)?
+                        .query_map((&query, user, &course, limit as i64), |r| {
+                            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?))
+                        })?
+                        .collect()
+                };
+                // Several chunks of one file match: fetch more, keep each file's best.
+                let mut seen = HashSet::new();
+                let mut text = run(&text_sql, depth * 4)?;
+                text.retain(|r| seen.insert(r.0.clone()));
+                text.truncate(depth);
+                for r in &mut text {
+                    r.6 = r.6.split_whitespace().collect::<Vec<_>>().join(" ");
+                }
+                Ok((text, run(title_sql, depth)?))
+            })
+        })
+        .await
+        .expect("search panicked")
+    }
+}

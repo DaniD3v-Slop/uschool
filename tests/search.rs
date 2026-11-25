@@ -1,0 +1,226 @@
+//! The search over course files against mocks of Graph and Moodle (AI-written).
+
+mod common;
+
+use std::time::Duration;
+
+use common::{
+    body_json, json, mcp, mcp_tokens,
+    ms::{graph, tokens},
+    server_with,
+};
+use serde_json::{Value, json};
+use url::Url;
+use wiremock::{
+    Mock, MockServer, ResponseTemplate,
+    matchers::{body_string_contains, method, path, query_param},
+};
+
+const DRIVE: &str = "/graph/drives/b!d";
+
+/// Graph and Moodle on one mock server, the user connected to Teams with one class.
+async fn both() -> (MockServer, common::Server) {
+    let mock = MockServer::start().await;
+    let base = mock.uri();
+    let s = server_with(&["--public-url", "https://school.example"], |c| {
+        let url = |p: &str| Url::parse(&format!("{base}{p}")).unwrap();
+        c.upstreams.ms_login = url("/login/");
+        c.upstreams.teams_authz = url("/authz");
+        c.upstreams.graph = url("/graph/");
+        c.moodle_url = url("/");
+    });
+    s.app.db.set_login(common::local_user(&s), "microsoft", &json!({"refresh_token": "rt"})).unwrap();
+    tokens(&mock).await;
+    graph(&mock, "/graph/me/joinedTeams", json!({"value": [{"id": "t1", "displayName": "Bio 3A"}]})).await;
+    graph(&mock, "/graph/teams/t1/channels", json!({"value": []})).await;
+    graph(&mock, "/graph/groups/t1/drive", json!({"id": "b!d"})).await;
+    graph(&mock, &format!("{DRIVE}/items/f1"), json!({"name": "notes.txt", "file": {"mimeType": "text/plain"}})).await;
+    Mock::given(path(format!("{DRIVE}/items/f1/content")))
+        .respond_with(ResponseTemplate::new(200).set_body_string("Zellen\nDas Chlorophyll fängt Licht.\n"))
+        .mount(&mock)
+        .await;
+    // Not text: listed by name, never downloaded.
+    Mock::given(path(format!("{DRIVE}/items/f2/content")))
+        .respond_with(ResponseTemplate::new(200))
+        .expect(0)
+        .mount(&mock)
+        .await;
+    (mock, s)
+}
+
+fn file(id: &str, name: &str, mime: &str, hash: &str) -> Value {
+    json!({"id": id, "name": name, "size": 40, "lastModifiedDateTime": "2026-11-02T10:00:00Z",
+        "file": {"mimeType": mime, "hashes": {"quickXorHash": hash}}})
+}
+
+/// A delta page; `link` is the token of the next sync.
+fn page(mock: &MockServer, items: Value, link: &str) -> Value {
+    json!({"value": items, "@odata.deltaLink": format!("{}{DRIVE}/root/delta?token={link}", mock.uri())})
+}
+
+async fn first_delta(mock: &MockServer) {
+    let items = json!([
+        {"id": "root", "name": "root", "folder": {}, "root": {}},
+        file("f1", "notes.txt", "text/plain", "h1"),
+        file("f2", "Zellatmung slides.pptx", "application/vnd.ms-powerpoint", "h2"),
+    ]);
+    Mock::given(path(format!("{DRIVE}/root/delta")))
+        .respond_with(ResponseTemplate::new(200).set_body_json(page(mock, items, "t2")))
+        .up_to_n_times(1)
+        .with_priority(1)
+        .mount(mock)
+        .await;
+}
+
+async fn ws(mock: &MockServer, function: &str, answer: Value) {
+    Mock::given(path("/webservice/rest/server.php"))
+        .and(body_string_contains(format!("wsfunction={function}&")))
+        .respond_with(ResponseTemplate::new(200).set_body_json(answer))
+        .mount(mock)
+        .await;
+}
+
+async fn connect_moodle(mock: &MockServer, s: &common::Server) {
+    Mock::given(method("POST"))
+        .and(path("/login/token.php"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"token": "TK1"})))
+        .mount(mock)
+        .await;
+    ws(mock, "core_webservice_get_site_info", json!({"userid": 5, "sitename": "Test"})).await;
+    let res = s.send(json("PUT", "/api/v1/connections/moodle", json!({"user": "me", "password": "pw"}))).await;
+    assert_eq!(res.status(), 204);
+}
+
+/// Searches, then waits for the sync it started and searches again.
+async fn search(s: &common::Server, query: &str) -> Value {
+    let mut found = body_json(s.get(&format!("/api/v1/search?{query}")).await).await;
+    for _ in 0..250 {
+        if found["syncing"] == false {
+            return found;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        found = body_json(s.get(&format!("/api/v1/search?{query}")).await).await;
+    }
+    panic!("the sync didn't end");
+}
+
+/// Lets the next on-demand sync run at once.
+fn sync_due(s: &common::Server) {
+    s.app.db.write(|c| c.execute("UPDATE cursors SET synced_at = synced_at - 3600", [])).unwrap();
+}
+
+async fn resync(s: &common::Server) {
+    sync_due(s);
+    assert_eq!(s.send(json("POST", "/api/v1/search/sync", json!({}))).await.status(), 202);
+    search(s, "q=x").await;
+}
+
+fn ids(found: &Value) -> Vec<&str> {
+    found["hits"].as_array().unwrap().iter().map(|h| h["id"].as_str().unwrap()).collect()
+}
+
+fn count(s: &common::Server, table: &str) -> i64 {
+    s.app.db.read(|c| c.query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0))).unwrap()
+}
+
+#[tokio::test]
+async fn files_are_found_by_name_and_text_in_teams_and_moodle() {
+    let (mock, s) = both().await;
+    first_delta(&mock).await;
+    connect_moodle(&mock, &s).await;
+    ws(&mock, "core_enrol_get_users_courses", json!([{"id": 7, "fullname": "Biologie", "shortname": "B"}])).await;
+    let zelle = json!({"type": "file", "filename": "zelle.txt", "filepath": "/", "filesize": 30, "timemodified": 1_700_000_000,
+        "mimetype": "text/plain", "fileurl": format!("{}/webservice/pluginfile.php/5/mod_resource/content/1/zelle.txt", mock.uri())});
+    ws(
+        &mock,
+        "core_course_get_contents",
+        json!([{"id": 1, "section": 0, "name": "Start", "modules": [
+        {"id": 50, "name": "Zelle", "modname": "resource", "uservisible": true, "contents": [zelle]}]}]),
+    )
+    .await;
+    Mock::given(path("/webservice/pluginfile.php/5/mod_resource/content/1/zelle.txt"))
+        .respond_with(ResponseTemplate::new(200).set_body_raw("Die Mitochondrien atmen.", "text/plain"))
+        .mount(&mock)
+        .await;
+
+    let found = search(&s, "q=chlorophyll").await;
+    assert_eq!(
+        found["hits"],
+        json!([{"kind": "file", "id": "drive:b!d:f1", "title": "notes.txt", "course": "teams:t1", "place": "Bio 3A",
+            "at": "line 1", "page": null, "snippet": "Zellen Das \u{2}Chlorophyll\u{3} fängt Licht.",
+            "modified": "2026-11-02T10:00:00Z"}])
+    );
+    // By name only, and across both services; the snippet is empty for a name.
+    let found = search(&s, "q=zell").await;
+    let mut both = ids(&found);
+    both.sort();
+    assert_eq!(both, ["drive:b!d:f1", "drive:b!d:f2", "moodle:file:5/mod_resource/content/1/zelle.txt"]);
+    let found = search(&s, "q=mitochondrien&course=moodle:7").await;
+    assert_eq!(
+        (ids(&found), &found["hits"][0]["place"]),
+        (vec!["moodle:file:5/mod_resource/content/1/zelle.txt"], &json!("Biologie"))
+    );
+    assert!(ids(&search(&s, "q=chlorophyll&course=moodle:7").await).is_empty());
+    assert!(ids(&search(&s, "q=chlorophyll&kind=book").await).is_empty());
+
+    // A hidden class drops out unless asked for; the own name shows.
+    let hide = json("PUT", "/api/v1/prefs/course/teams:t1", json!({"name": "Biologie Teams", "hidden": true}));
+    assert_eq!(s.send(hide).await.status(), 204);
+    assert!(ids(&search(&s, "q=chlorophyll").await).is_empty());
+    let found = search(&s, "q=chlorophyll&course=teams:t1").await;
+    assert_eq!(found["hits"][0]["place"], "Biologie Teams");
+
+    // The MCP tool searches the kinds its token may read.
+    let token = mcp_tokens(&s, &["files"]).await;
+    let token = token["access_token"].as_str().unwrap();
+    let call = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+        "params": {"name": "search", "arguments": {"query": "mitochondrien"}}});
+    let res = body_json(s.send(mcp(token, call)).await).await;
+    assert_eq!(
+        res["result"]["content"][0]["text"],
+        "- zelle.txt (Biologie) ref=file:moodle:file:5/mod_resource/content/1/zelle.txt\n  line 1: Die **Mitochondrien** atmen."
+    );
+    let books = json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+        "params": {"name": "search", "arguments": {"query": "x", "kind": "book"}}});
+    let res = body_json(s.send(mcp(token, books)).await).await;
+    assert_eq!(res["result"]["isError"], true);
+}
+
+#[tokio::test]
+async fn a_sync_follows_the_delta_and_drops_gone_files_and_their_text() {
+    let (mock, s) = both().await;
+    first_delta(&mock).await;
+    assert_eq!(ids(&search(&s, "q=chlorophyll").await), ["drive:b!d:f1"]);
+    assert_eq!((count(&s, "docs"), count(&s, "chunks")), (1, 1));
+
+    // Graph dropped the link: a full run, in which notes.txt is missing.
+    Mock::given(path(format!("{DRIVE}/root/delta")))
+        .and(query_param("token", "t2"))
+        .respond_with(ResponseTemplate::new(410))
+        .with_priority(1)
+        .mount(&mock)
+        .await;
+    let rest = page(&mock, json!([file("f2", "Zellatmung slides.pptx", "application/vnd.ms-powerpoint", "h2")]), "t3");
+    Mock::given(path(format!("{DRIVE}/root/delta")))
+        .respond_with(ResponseTemplate::new(200).set_body_json(rest))
+        .with_priority(2)
+        .mount(&mock)
+        .await;
+    resync(&s).await;
+    assert!(ids(&search(&s, "q=chlorophyll").await).is_empty());
+    assert_eq!(ids(&search(&s, "q=zellatmung").await), ["drive:b!d:f2"]);
+    // The text went with the last file that had it.
+    assert_eq!((count(&s, "docs"), count(&s, "chunks")), (0, 0));
+
+    // Then only the changes since.
+    let gone = page(&mock, json!([{"id": "f2", "deleted": {}}]), "t4");
+    Mock::given(path(format!("{DRIVE}/root/delta")))
+        .and(query_param("token", "t3"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(gone))
+        .with_priority(1)
+        .mount(&mock)
+        .await;
+    resync(&s).await;
+    assert!(ids(&search(&s, "q=zellatmung").await).is_empty());
+    assert_eq!(count(&s, "items"), 0);
+}

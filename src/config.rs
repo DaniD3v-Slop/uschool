@@ -51,6 +51,10 @@ pub struct Config {
     #[arg(long, env = "BOOK_QUOTA_GB", default_value_t = 10)]
     pub book_quota_gb: u64,
 
+    /// The largest file the search downloads to index, in MB.
+    #[arg(long, env = "RAG_FILE_LIMIT", default_value_t = 50)]
+    pub rag_file_limit: usize,
+
     #[arg(skip)]
     pub upstreams: Upstreams,
 }

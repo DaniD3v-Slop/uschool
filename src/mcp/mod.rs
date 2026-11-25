@@ -5,7 +5,8 @@
 mod list;
 mod read;
 mod refs;
-mod text;
+mod search;
+pub(crate) mod text;
 mod write;
 
 use std::sync::Arc;
@@ -111,19 +112,25 @@ impl ServerHandler for Mcp {
     }
 }
 
-/// `list` and `read` need any read scope and check the kind's; a write tool needs its own.
+/// `list` and `read` need any read scope and check the kind's, `search` files or books; a write tool needs its own.
 fn granted(context: &RequestContext<RoleServer>, tool: &str) -> bool {
     let Some(access) = context.extensions.get::<Parts>().and_then(|p| p.extensions.get::<Access>()) else {
         return false;
     };
     match tool {
         "list" | "read" => access.scopes.iter().any(|s| !s.writes()),
+        "search" => access.scopes.iter().any(|s| matches!(s, Scope::Files | Scope::Books)),
         tool => Scope::of_tool(tool).is_some_and(|s| access.scopes.contains(&s)),
     }
 }
 
 pub fn routes(app: &App) -> Router<App> {
-    let router = Arc::new(Mcp::list_tools() + Mcp::read_tools() + Mcp::write_tools());
+    let mut router = Mcp::list_tools() + Mcp::read_tools() + Mcp::search_tools() + Mcp::write_tools();
+    // 2020-12 is MCP's default dialect; the key would cost every turn's context about 50 bytes a tool.
+    for route in router.map.values_mut() {
+        Arc::make_mut(&mut route.attr.input_schema).remove("$schema");
+    }
+    let router = Arc::new(router);
     let app_for_tools = app.clone();
     let service = StreamableHttpService::new(
         move || Ok(Mcp { app: app_for_tools.clone(), router: router.clone() }),

@@ -34,8 +34,8 @@ const SERVICE: &str = "digi4school";
 const SHELF_TTL: Duration = Duration::from_secs(300);
 const COOLDOWN: Duration = Duration::from_secs(60);
 /// Search snippets mark hits with these, since brackets occur in book text.
-const MARK_ON: char = '\u{2}';
-const MARK_OFF: char = '\u{3}';
+pub(crate) const MARK_ON: char = '\u{2}';
+pub(crate) const MARK_OFF: char = '\u{3}';
 
 #[derive(Serialize, Deserialize)]
 struct Login {
@@ -256,11 +256,11 @@ pub struct Book {
 #[derive(Serialize, ToSchema)]
 #[schema(as = books::Hit)]
 pub struct Hit {
-    book: i64,
-    page: i64,
-    label: String,
-    snippet: String,
-    title: String,
+    pub book: i64,
+    pub page: i64,
+    pub label: String,
+    pub snippet: String,
+    pub title: String,
 }
 
 impl Books {
@@ -649,7 +649,7 @@ impl Books {
 
 /// Every word is a prefix, and ß and ss find each other (Strasse, Straße). AND, OR and NOT are words here, not
 /// operators: every word is quoted.
-fn fts_query(q: &str) -> String {
+pub(crate) fn fts_query(q: &str) -> String {
     static WORD: std::sync::LazyLock<regex::Regex> =
         std::sync::LazyLock::new(|| regex::Regex::new(r"\w+").expect("static regex"));
     WORD.find_iter(q)

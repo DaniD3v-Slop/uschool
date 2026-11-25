@@ -34,6 +34,11 @@ fn not_found(what: &str) -> Error {
 }
 
 /// Moodle answers "new" or nothing for an assignment the user hasn't touched yet.
+/// Whether the course hasn't ended.
+fn current(c: &ws::Course, now: i64) -> bool {
+    !c.enddate.is_some_and(|e| e != 0 && e < now)
+}
+
 fn status_name(s: &str) -> String {
     if matches!(s, "" | "new") { "none".into() } else { s.into() }
 }
@@ -352,7 +357,7 @@ impl Moodle {
         enrolled.sort_by_key(|c| Reverse(c.lastaccess));
         Ok(enrolled
             .iter()
-            .filter(|c| !c.enddate.is_some_and(|e| e != 0 && e < now))
+            .filter(|c| current(c, now))
             .map(|c| {
                 let id = format!("moodle:{}", c.id);
                 let original = plain(&c.fullname);
@@ -368,6 +373,23 @@ impl Moodle {
                 }
             })
             .collect())
+    }
+
+    /// Each current course with its name and the files of its open modules, for the search index.
+    pub async fn course_files(&self, user: UserId) -> Result<Vec<(i64, String, Result<Vec<FileLink>>)>> {
+        let now = now();
+        let enrolled = self.enrolled(user).await?;
+        Ok(stream::iter(enrolled.into_iter().filter(|c| current(c, now)))
+            .map(|c| async move {
+                let files = self.get(user, &ws::CourseContents { courseid: c.id }).await.map(|contents| {
+                    let modules = contents.iter().flat_map(|s| &s.modules).filter_map(|m| self.module(m));
+                    modules.filter(|m| m.restricted.is_none()).flat_map(|m| m.files).collect()
+                });
+                (c.id, plain(&c.fullname), files)
+            })
+            .buffered(2)
+            .collect()
+            .await)
     }
 
     /// Assignments due in the last 60 days or later (or opened then, when they have no due date), with the own

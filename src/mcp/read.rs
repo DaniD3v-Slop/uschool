@@ -274,12 +274,9 @@ impl Mcp {
     /// Text files as text, in parts; other types only by name until text extraction exists.
     async fn file(&self, user: UserId, id: FileId, page: usize) -> ToolResult {
         let mut f = file::open_file(&self.app, user, id).await.map_err(fail)?;
-        let mime = file::essence(&f.mime);
-        let html = matches!(&*mime, "text/html" | "application/xhtml+xml");
-        let text = html || mime.starts_with("text/") || matches!(&*mime, "application/json" | "application/xml");
-        if !text {
-            return Ok(format!("{} ({mime}): only text files can be read here so far.", f.name));
-        }
+        let Some(kind) = file::text(&f.mime, &f.name) else {
+            return Ok(format!("{} ({}): only text files can be read here so far.", f.name, file::essence(&f.mime)));
+        };
         let mut data = vec![];
         while let Some(chunk) = f.body.chunk().await.map_err(|e| fail(e.into()))? {
             data.extend_from_slice(&chunk);
@@ -288,6 +285,7 @@ impl Mcp {
             }
         }
         let body = String::from_utf8_lossy(&data);
-        Ok(format!("# {}\n{}", f.name, part(&if html { plain(&body) } else { body.into_owned() }, page)))
+        let text = if kind == file::Text::Html { plain(&body) } else { body.into_owned() };
+        Ok(format!("# {}\n{}", f.name, part(&text, page)))
     }
 }

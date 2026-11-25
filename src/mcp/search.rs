@@ -1,0 +1,108 @@
+//! `search` (AI-written): one line per hit with the ref to read it.
+
+use axum::http::request::Parts;
+use rmcp::{
+    handler::server::{common::Extension, wrapper::Parameters},
+    schemars::JsonSchema,
+    tool, tool_router,
+};
+use serde::Deserialize;
+
+use super::{
+    Mcp, ToolResult, fail,
+    refs::{Course, Ref},
+};
+use crate::{
+    books::{MARK_OFF, MARK_ON},
+    oauth::Scope,
+    search::{self, Kind},
+};
+
+#[derive(Deserialize, JsonSchema, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+#[schemars(inline)]
+pub enum SearchKind {
+    File,
+    Book,
+}
+
+#[derive(Deserialize, JsonSchema)]
+pub struct Search {
+    query: String,
+    /// Default both.
+    kind: Option<SearchKind>,
+    /// A course or book ref to search in.
+    #[serde(rename = "in")]
+    within: Option<String>,
+    /// At most 50, default 10.
+    limit: Option<usize>,
+    /// From the previous answer.
+    cursor: Option<usize>,
+}
+
+#[tool_router(router = search_tools, vis = "pub(crate)")]
+impl Mcp {
+    #[tool(
+        description = "Search course files (names, text file contents) and book pages, best first.",
+        annotations(read_only_hint = true)
+    )]
+    async fn search(&self, Extension(parts): Extension<Parts>, Parameters(p): Parameters<Search>) -> ToolResult {
+        let user = self.user(&parts)?;
+        let (mut course, mut book) = (None, None);
+        match p.within.as_deref().map(str::parse).transpose()? {
+            Some(Ref::Course(Course::Teams(t))) => course = Some(format!("teams:{t}")),
+            Some(Ref::Course(Course::Moodle(c))) => course = Some(format!("moodle:{c}")),
+            Some(Ref::Book(id)) => book = Some(id),
+            Some(_) => return Err("in: give a course or book ref".into()),
+            None => {}
+        }
+        // Without a kind, the granted ones.
+        let kind = match p.kind {
+            Some(SearchKind::File) => self.need(&parts, Scope::Files).map(|_| Some(Kind::File))?,
+            Some(SearchKind::Book) => self.need(&parts, Scope::Books).map(|_| Some(Kind::Book))?,
+            None => match (self.need(&parts, Scope::Files), self.need(&parts, Scope::Books)) {
+                (Ok(()), Ok(())) => None,
+                (Ok(()), Err(_)) => Some(Kind::File),
+                (Err(_), Ok(())) => Some(Kind::Book),
+                (Err(e), Err(_)) => return Err(e),
+            },
+        };
+
+        search::start(&self.app, user, true).map_err(fail)?;
+        let query = search::Query {
+            q: &p.query,
+            kind,
+            course: course.as_deref(),
+            book,
+            limit: p.limit.unwrap_or(10).clamp(1, 50),
+            offset: p.cursor.unwrap_or(0),
+        };
+        let found = self.app.search.find(&self.app.books, user, query).await.map_err(fail)?;
+
+        let mut lines: Vec<String> = found
+            .hits
+            .iter()
+            .map(|h| {
+                let mut line = match h.kind {
+                    Kind::File => format!("- {} ({}) ref=file:{}", h.title, h.place, h.id),
+                    Kind::Book => format!("- {} p. {} ref=book:{} page={}", h.title, h.at, h.id, h.page.unwrap_or(1)),
+                };
+                if !h.snippet.is_empty() {
+                    let at = if h.kind == Kind::File { format!("{}: ", h.at) } else { String::new() };
+                    line += &format!("\n  {at}{}", h.snippet.replace([MARK_ON, MARK_OFF], "**"));
+                }
+                line
+            })
+            .collect();
+        if lines.is_empty() {
+            lines.push("No hits.".into());
+        }
+        if let Some(next) = found.next {
+            lines.push(format!("(more: cursor={next})"));
+        }
+        if found.syncing {
+            lines.push("(the files are being indexed: search again in a minute for more)".into());
+        }
+        Ok(lines.join("\n"))
+    }
+}

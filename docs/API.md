@@ -220,6 +220,16 @@ Errors: 409 `not_connected`; `bad_request`, `not_found` and `upstream` with digi
 | `GET /api/v1/books/search?q=&book=` | full text search (word prefixes, all words, accents ignored, ß = ss): `[{book, page, label, snippet, title}]`, `\x02...\x03` marks the words; with `book` that book in page order, else the best over all books (200 max) |
 | `PUT /api/v1/connections/digi4school` | `{user (email), password}`, both needed |
 
+## Search
+
+One search over the files of the user's Teams classes and Moodle courses and their downloaded books. Files are found by name, and text files (text types, and code and data files by name) by their text; PDF and Office text comes later. A sync fetches what changed in each class's file library (Graph delta) and every current Moodle course's files, then downloads new versions of text files up to `RAG_FILE_LIMIT` MB (default 50). It runs every night at 03:00 UTC for users who used the app in the last 14 days, and on the user's first search. A service the user isn't connected to drops out of the index. Opening a hit fetches the file fresh.
+Words match as in the book search (prefixes, all words, accents ignored, ß = ss).
+
+| Route | What |
+|---|---|
+| `GET /api/v1/search?q=&kind=&course=&book=&limit=&cursor=` | `{hits[], next, syncing}`, best first (the text, name and book page rankings fused). A hit is `{kind (file, book), id, title, course, place, at, page, snippet, modified}`: `id` a file id or book id, `course` and `place` the file's course id and own course name, `at` where (`line 12`, or the printed page with `page` the viewer page), `snippet` with `\x02...\x03` around the words, empty for a name match. `kind` and `course` (`teams:{team}`, `moodle:{course}`) or `book` narrow it; hidden courses show only when asked for by `course`. `limit` 20, at most 50; `next` is the `cursor` of the next page, up to 200 hits. `syncing`: a sync runs and more hits may follow |
+| `POST /api/v1/search/sync` | syncs now unless a sync started in the last 10 minutes: 202 |
+
 ## MCP
 
 `POST /api/mcp`: MCP over streamable HTTP (stateless JSON-RPC) with an OAuth access token; needs `PUBLIC_URL`, else 404. Tools act for the user who connected the app. Without a valid token: 401 with `WWW-Authenticate: Bearer resource_metadata="<PUBLIC_URL>/.well-known/oauth-protected-resource/api/mcp", scope="..."` (plus `error="invalid_token"` for an unknown or expired one). `tools/list` holds only the granted tools; calling another answers a tool error.
@@ -258,7 +268,8 @@ Tools (written by an AI) answer compact text, one line per item. Items are named
 | Tool | Scope | Does |
 |---|---|---|
 | `list(kind, in?, query?, state?, since?, until?, cursor?, limit?)` | the kind's | `kind` one of `tasks courses chats messages files mail people absences choices books`; `in` a course (tasks, choices), chat or channel (messages), channel or folder (files) or mail folder; `state` `open` (tasks, absences; default) or `unread` (chats, mail); 30 lines, at most 100; a cursor line when there is more |
-| `read(ref, page?)` | the ref's kind's | details with the refs inside; a chat or channel shows its newest messages; text files as text in 20000-character parts (`page`), other types by name only; a book's contents, or its page `page` |
+| `search(query, kind?, in?, limit?, cursor?)` | `files`, `books` | the search above: `kind` `file` or `book`, without it the granted ones; `in` a course or book ref; 10 hits, at most 50, each with its ref (a book's with `page=`) and the snippet with `**` around the words |
+| `read(ref, page?)` | the ref's kind's | details with the refs inside; a chat or channel shows its newest messages; text files (text types, and code and data files by name) as text in 20000-character parts (`page`), other types by name only; a book's contents, or its page `page` |
 | `send(to, text)` | `send` | a Teams message to a chat, channel or person (opens the chat) |
 | `mail_send(to, subject, text, reply_to?)` | `mail_send` | a plain text mail; `reply_to` a mail ref, which also needs `mail` |
 | `edit(message, text)`, `delete(message)` | `edit`, `delete` | one of the user's own messages |
@@ -268,4 +279,4 @@ Tools (written by an AI) answer compact text, one line per item. Items are named
 | `excuse(day, reason)` | `excuse` | the reason for an absence day in the excuse letter; stays local |
 | `vote(choice, options)` | `vote` | answers a Moodle choice with `option=` ids |
 
-`list` and `read` show with any read scope. `tools/list` stays under 6000 bytes, since clients send it to the model on every turn. Own display names and order apply; hidden items are listed, marked `(hidden)`.
+`list` and `read` show with any read scope, `search` with `files` or `books`. `tools/list` stays under 6000 bytes, since clients send it to the model on every turn. Own display names and order apply; hidden items are listed, marked `(hidden)`.

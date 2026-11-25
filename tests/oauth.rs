@@ -97,7 +97,7 @@ async fn the_tool_list_stays_small() {
     let token = mcp_tokens(&s, &all).await;
     let token = token["access_token"].as_str().unwrap();
     let names = tool_names(&s, token).await;
-    assert_eq!(names.len(), 11, "{names:?}");
+    assert_eq!(names.len(), 12, "{names:?}");
     let res = s.send(mcp(token, json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}))).await;
     let size = body(res).await.len();
     // Every client sends the list to the model with each turn.

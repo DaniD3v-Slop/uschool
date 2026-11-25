@@ -91,6 +91,48 @@ struct List<T> {
     next: Option<String>,
 }
 
+/// A file of a team's library that is new, changed or gone since the last page.
+pub struct Change {
+    /// The file id.
+    pub id: String,
+    pub name: String,
+    pub mime: String,
+    pub size: Option<u64>,
+    pub modified: Option<String>,
+    /// Changes with the content: Graph's content hash, else the time and size.
+    pub version: String,
+    pub gone: bool,
+}
+
+/// A page of changes; `next` continues it, `done` (the last page) is where the next sync starts.
+pub struct Changes {
+    pub items: Vec<Change>,
+    pub next: Option<String>,
+    pub done: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct Delta {
+    #[serde(default)]
+    value: Vec<RawChange>,
+    #[serde(rename = "@odata.nextLink")]
+    next: Option<String>,
+    #[serde(rename = "@odata.deltaLink")]
+    done: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RawChange {
+    id: String,
+    #[serde(default)]
+    name: String,
+    size: Option<u64>,
+    last_modified_date_time: Option<String>,
+    file: Option<Value>,
+    deleted: Option<Value>,
+}
+
 #[derive(Deserialize)]
 struct Named {
     id: String,
@@ -223,6 +265,51 @@ impl Microsoft {
         }
         items.sort_by_cached_key(|i| (!i.folder, i.name.to_lowercase()));
         Ok(Folder { items })
+    }
+
+    /// The id of the team's file library, which holds every standard channel's files.
+    pub async fn team_drive(&self, team: &str) -> Result<String> {
+        let d: Named = self.graph(self.graph_url(&["groups", team, "drive"], Some("$select=id"))).await?;
+        DRIVE_ID.is_match(&d.id).then_some(d.id).ok_or_else(|| Error::upstream(Service::Microsoft, 502, "bad drive id"))
+    }
+
+    /// A page of the library's changes after `link` (a `next` or `done` of an earlier page), or of all its files
+    /// without. Folders are left out; a gone item may have been one.
+    pub async fn changes(&self, drive: &str, link: Option<&str>) -> Result<Changes> {
+        let url = match link {
+            // The link goes out with the token: only to Graph.
+            Some(l) if l.starts_with(self.up.graph.as_str()) => {
+                l.parse().map_err(|_| Error::upstream(Service::Microsoft, 502, "bad delta link"))?
+            }
+            Some(_) => return Err(Error::upstream(Service::Microsoft, 502, "delta link leaves Graph")),
+            None => {
+                let query = "$select=id,name,size,lastModifiedDateTime,file,folder,deleted";
+                self.graph_url(&["drives", drive, "root", "delta"], Some(query))
+            }
+        };
+        let page: Delta = self.graph(url).await?;
+        let items = page
+            .value
+            .into_iter()
+            .filter(|x| x.file.is_some() || x.deleted.is_some())
+            .map(|x| {
+                let hash = x.file.as_ref().and_then(|f| f["hashes"]["quickXorHash"].as_str());
+                let modified = x.last_modified_date_time;
+                Change {
+                    version: match hash {
+                        Some(h) => format!("qxh:{h}"),
+                        None => format!("{}:{}", modified.as_deref().unwrap_or(""), x.size.unwrap_or(0)),
+                    },
+                    mime: x.file.as_ref().and_then(|f| super::text(&f["mimeType"])).unwrap_or_default().to_owned(),
+                    id: FileId::drive(drive, &x.id),
+                    name: x.name,
+                    size: x.size,
+                    modified,
+                    gone: x.deleted.is_some(),
+                }
+            })
+            .collect();
+        Ok(Changes { items, next: page.next, done: page.done })
     }
 
     /// A file for viewing in the browser, streamed. Office files come converted to PDF.

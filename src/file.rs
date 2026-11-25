@@ -185,6 +185,32 @@ pub fn content_type(mime: &str) -> String {
     }
 }
 
+/// How a file reads as text.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Text {
+    Plain,
+    Html,
+}
+
+/// Source and data files that often come typed as bytes.
+const TEXT_NAMES: [&str; 22] = [
+    "c", "cpp", "cs", "css", "csv", "go", "h", "java", "js", "json", "kt", "md", "php", "py", "rs", "sh", "sql", "ts",
+    "tsv", "txt", "xml", "yml",
+];
+
+/// How the file reads as text, by its type or else its name.
+pub fn text(mime: &str, name: &str) -> Option<Text> {
+    let e = essence(mime);
+    let by_name = || name.rsplit_once('.').is_some_and(|(_, x)| TEXT_NAMES.contains(&x.to_lowercase().as_str()));
+    if matches!(&*e, "text/html" | "application/xhtml+xml") {
+        Some(Text::Html)
+    } else if e.starts_with("text/") || matches!(&*e, "application/json" | "application/xml") || by_name() {
+        Some(Text::Plain)
+    } else {
+        None
+    }
+}
+
 /// Whether a file of this type may open in the browser instead of downloading.
 pub fn shown(mime: &str) -> bool {
     let e = essence(mime);

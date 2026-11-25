@@ -1,0 +1,51 @@
+//! The search API (AI-written). docs/API.md has the shapes.
+
+use axum::{Json, extract::State, http::StatusCode};
+use serde::Deserialize;
+use utoipa::IntoParams;
+use utoipa_axum::{router::OpenApiRouter, routes};
+
+use super::{Found, Kind, Query as Find, sync};
+use crate::{App, db::UserId, error::Result, extract::Query};
+
+pub fn routes() -> OpenApiRouter<App> {
+    OpenApiRouter::new().routes(routes!(search)).routes(routes!(resync))
+}
+
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+struct SearchQuery {
+    q: String,
+    kind: Option<Kind>,
+    /// Only this course's files (`teams:{team}` or `moodle:{course}`), hidden or not.
+    course: Option<String>,
+    /// Only this book's pages.
+    book: Option<i64>,
+    /// At most 50.
+    limit: Option<usize>,
+    /// A `next` of the page before.
+    cursor: Option<usize>,
+}
+
+/// Files of the user's classes and courses by name and text, and book pages, best first. The first search starts
+/// the first sync of the files.
+#[utoipa::path(get, path = "/api/v1/search", params(SearchQuery), responses((status = 200, body = Found)))]
+async fn search(State(app): State<App>, user: UserId, Query(q): Query<SearchQuery>) -> Result<Json<Found>> {
+    sync::start(&app, user, true)?;
+    let find = Find {
+        q: &q.q,
+        kind: q.kind,
+        course: q.course.as_deref(),
+        book: q.book,
+        limit: q.limit.unwrap_or(20).clamp(1, 50),
+        offset: q.cursor.unwrap_or(0),
+    };
+    Ok(Json(app.search.find(&app.books, user, find).await?))
+}
+
+/// Syncs the user's files now, unless a sync ran in the last 10 minutes.
+#[utoipa::path(post, path = "/api/v1/search/sync", responses((status = 202, description = "Syncing")))]
+async fn resync(State(app): State<App>, user: UserId) -> Result<StatusCode> {
+    sync::start(&app, user, false)?;
+    Ok(StatusCode::ACCEPTED)
+}

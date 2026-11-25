@@ -185,11 +185,16 @@ AI-written (fullslop mode).
     brute force stays under 50 ms per query, else pgvector in its own container.
   - Xberg 1.5.2 (MIT): `pdf` is lopdf-based pure Rust, `office` and `excel` pull no C libraries; it releases several
     times a week, so it is pinned exactly and updated on purpose.
-  - Schema proposal (`0013_search.sql`): `docs (id, hash UNIQUE, state, error)` is text by content, shared;
-    `chunks (doc_id, n, at, text)` with an FTS5 table like `book_pages_fts`; `items (user_id, ref, kind, parent,
-    title, modified, version, doc_id)` is what one user's sync found, keyed by the MCP ref, `version` being the
-    upstream eTag or hash; `cursors (user_id, source, cursor, synced_at)`. Every search joins `items` on the user,
-    so shared docs are reachable only through an own item; a doc without items is deleted.
+  - Schema (`0013_search.sql`, fullslop): `docs (id, hash UNIQUE)` is file text by SHA-256, shared; `chunks (doc_id,
+    n, at, text)` of about 2000 characters cut at blank lines, with an FTS5 table like `book_pages_fts`; `items
+    (user_id, ref, kind, parent, place, title, mime, modified, version, size, doc_id)` is what one user's sync found,
+    keyed by file id, `version` being Graph's `quickXorHash` or Moodle's time and size, with an FTS5 table over
+    titles; `cursors (user_id, source, cursor, synced_at)` holds each class's delta link. Every search joins `items`
+    on the user, so shared docs are reachable only through an own item; a doc without items is deleted. Text is
+    reused across users only for the same file id and version, never by a hash the upstream reports.
+  - Search API (fullslop): `GET /api/v1/search` returns `{kind, id, title, course, place, at, page, snippet,
+    modified}` hits, the website's ids rather than MCP refs; the MCP `search` turns them into refs. Books are
+    searched in `book_pages_fts` directly, not copied into `chunks`. Hidden courses are left out unless asked for.
   - Extraction proposal: a second compose service from the same image, `school extract --listen`, on an internal
     network without internet, read-only, 256 MB; the server posts a file and gets `[{at, text}]` back. No container
     socket for the server.

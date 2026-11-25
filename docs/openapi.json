@@ -1964,6 +1964,97 @@
         }
       }
     },
+    "/api/v1/search": {
+      "get": {
+        "summary": "Files of the user's classes and courses by name and text, and book pages, best first. The first search starts\nthe first sync of the files.",
+        "operationId": "search",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/search.Kind"
+            }
+          },
+          {
+            "name": "course",
+            "in": "query",
+            "description": "Only this course's files (`teams:{team}` or `moodle:{course}`), hidden or not.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "book",
+            "in": "query",
+            "description": "Only this book's pages.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "At most 50.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "A `next` of the page before.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/search.Found"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ErrorBody"
+          }
+        }
+      }
+    },
+    "/api/v1/search/sync": {
+      "post": {
+        "summary": "Syncs the user's files now, unless a sync ran in the last 10 minutes.",
+        "operationId": "resync",
+        "responses": {
+          "202": {
+            "description": "Syncing"
+          },
+          "default": {
+            "$ref": "#/components/responses/ErrorBody"
+          }
+        }
+      }
+    },
     "/api/v1/sessions": {
       "get": {
         "summary": "The user's sessions, last used first; empty with `APP_AUTH=none`.",
@@ -4980,6 +5071,96 @@
           "toggle_turn_in",
           "excuse",
           "vote"
+        ]
+      },
+      "search.Found": {
+        "type": "object",
+        "required": [
+          "hits",
+          "syncing"
+        ],
+        "properties": {
+          "hits": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/search.Hit"
+            }
+          },
+          "next": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "The `cursor` of the next page.",
+            "minimum": 0
+          },
+          "syncing": {
+            "type": "boolean",
+            "description": "A sync of the user's files is running; hits may follow."
+          }
+        }
+      },
+      "search.Hit": {
+        "type": "object",
+        "required": [
+          "kind",
+          "id",
+          "title",
+          "place",
+          "at",
+          "snippet"
+        ],
+        "properties": {
+          "at": {
+            "type": "string",
+            "description": "Where in the file or book: `line 12`, or the page label."
+          },
+          "course": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The file's course id."
+          },
+          "id": {
+            "type": "string",
+            "description": "A file id for `/api/v1/files/{id}`, or a book id."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/search.Kind"
+          },
+          "modified": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "page": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The book page, from 1."
+          },
+          "place": {
+            "type": "string",
+            "description": "The course's name as the user named it."
+          },
+          "snippet": {
+            "type": "string",
+            "description": "Text around the match, marked with U+0002 and U+0003; empty when only the title matched."
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
+      "search.Kind": {
+        "type": "string",
+        "enum": [
+          "file",
+          "book"
         ]
       },
       "untis.Absence": {
