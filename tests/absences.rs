@@ -251,7 +251,10 @@ async fn the_letter_needs_a_reason_and_marks_its_days() {
     let res = s.send(letter(json!(["2026-09-29"]))).await;
     assert_eq!(res.status(), StatusCode::OK);
     assert_eq!(header(&res, "content-type"), "application/pdf");
-    assert!(header(&res, "content-disposition").starts_with("attachment; filename=\"Entschuldigung_Test_Person_20"));
+    assert!(
+        header(&res, "content-disposition")
+            .starts_with("attachment; filename*=UTF-8''Entschuldigung%5FTest%5FPerson%5F20")
+    );
     assert!(body(res).await.starts_with(b"%PDF-"));
 
     let page = body_json(s.get("/api/v1/untis/absences").await).await;

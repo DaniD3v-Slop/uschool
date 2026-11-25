@@ -3,7 +3,7 @@
 use axum::{
     Json, Router,
     extract::State,
-    http::header,
+    http::{HeaderValue, header},
     response::IntoResponse,
     routing::{delete, get, post, put},
 };
@@ -16,6 +16,7 @@ use crate::{
     db::UserId,
     error::{Error, Result, truncate},
     extract::{Json as Payload, Path, Query},
+    file,
 };
 
 pub fn routes() -> Router<App> {
@@ -80,9 +81,9 @@ async fn letter(State(app): State<App>, user: UserId, Payload(body): Payload<Dat
     let (pdf, name) = app.untis.letter(user, &body.dates).await?;
     Ok((
         [
-            (header::CONTENT_TYPE, "application/pdf".to_owned()),
-            (header::CONTENT_DISPOSITION, format!("attachment; filename=\"{name}\"")),
-            (header::CACHE_CONTROL, "no-store".to_owned()),
+            (header::CONTENT_TYPE, HeaderValue::from_static("application/pdf")),
+            (header::CONTENT_DISPOSITION, file::disposition(false, &name)),
+            (header::CACHE_CONTROL, HeaderValue::from_static("no-store")),
         ],
         pdf,
     ))

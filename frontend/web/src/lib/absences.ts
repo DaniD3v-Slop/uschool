@@ -83,7 +83,8 @@ export const absencesApi = {
       const body = (await res.json().catch(() => ({}))) as { error?: string; detail?: string }
       throw new ApiError(res.status, body.error ?? 'http_' + res.status, body.detail)
     }
-    const name = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') ?? '')?.[1] ?? 'Entschuldigung.pdf'
+    const encoded = /filename\*=UTF-8''([^;]+)/.exec(res.headers.get('Content-Disposition') ?? '')?.[1]
+    const name = encoded ? decodeURIComponent(encoded) : 'Entschuldigung.pdf'
     return { blob: await res.blob(), name }
   },
 }
