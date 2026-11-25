@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use url::Url;
 use utoipa::ToSchema;
 
-use super::{Microsoft, check, join, show, text};
+use super::{Capped, Microsoft, check, join, show, text};
 use crate::{
     error::{Error, Result, Service},
     prefs::{Kind, Prefs},
@@ -485,7 +485,7 @@ impl Microsoft {
                 .map(|(n, oid)| json!({"id": n.to_string(), "method": "GET", "url": format!("/users/{oid}?$select=id,displayName")}))
                 .collect();
             let res = self.bearer(Method::POST, self.graph_url(&["$batch"], None)).await?;
-            let body: Value = res.json(&json!({"requests": requests})).send().await?.json().await?;
+            let body: Value = res.json(&json!({"requests": requests})).send().await?.json_capped().await?;
             let mut known = self.names.lock().expect("lock");
             for r in body["responses"].as_array().into_iter().flatten() {
                 if let Some(oid) = r["id"].as_str().and_then(|i| i.parse::<usize>().ok()).and_then(|i| chunk.get(i)) {
@@ -504,7 +504,7 @@ impl Microsoft {
         let d: Value = self
             .chat(Method::GET, |b| Ok(join(b, &["v1", "users", "ME", "conversations"], query)), None)
             .await?
-            .json()
+            .json_capped()
             .await?;
 
         let mut out = vec![];
@@ -563,7 +563,7 @@ impl Microsoft {
             .map(|id| async move {
                 let url = |b: &Url| Ok(join(b, &["v1", "threads", &id], Some("view=msnp24Equivalent")));
                 let thread: Value = match self.chat(Method::GET, url, None).await {
-                    Ok(res) => res.json().await.unwrap_or_default(),
+                    Ok(res) => res.json_capped().await.unwrap_or_default(),
                     Err(_) => Value::Null,
                 };
                 let ids = thread["members"]
@@ -653,7 +653,7 @@ impl Microsoft {
                 Some("view=msnp24Equivalent|supportsMessageProperties&pageSize=50&startTime=1"),
             )),
         };
-        let d: Value = self.chat(Method::GET, url, None).await?.json().await?;
+        let d: Value = self.chat(Method::GET, url, None).await?.json_capped().await?;
 
         let mut messages: Vec<Message> =
             d["messages"].as_array().into_iter().flatten().filter_map(|m| message(m, &my)).collect();
@@ -681,7 +681,7 @@ impl Microsoft {
             "properties": {"importance": "", "subject": ""},
         });
         let res = self.chat(Method::POST, |b| Ok(conversation(b, conv, &["messages"], None)), Some(payload)).await?;
-        let d: Value = res.json().await.unwrap_or_default();
+        let d: Value = res.json_capped().await.unwrap_or_default();
         Ok(Sent { id: show(&d["OriginalArrivalTime"]), client_id })
     }
 

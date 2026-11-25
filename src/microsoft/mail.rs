@@ -19,7 +19,7 @@ use tokio::io::AsyncReadExt;
 use url::Url;
 use utoipa::ToSchema;
 
-use super::{COMPONENT, Microsoft, chats::escape, check, show, text};
+use super::{COMPONENT, Capped, Microsoft, chats::escape, check, show, text};
 use crate::{
     db::UserId,
     error::{Error, Result, Service, truncate},
@@ -281,7 +281,7 @@ impl Microsoft {
     }
 
     async fn outlook_json(&self, segments: &[&str], query: &str) -> Result<Value> {
-        Ok(self.outlook(Method::GET, segments, Some(query), None).await?.json().await?)
+        self.outlook(Method::GET, segments, Some(query), None).await?.json_capped().await
     }
 
     /// One page of `top` mails; the cursor keeps the page size.
@@ -343,7 +343,7 @@ impl Microsoft {
         }
 
         let res = self.outlook(Method::GET, &["me", "messages", mid, "attachments", aid, "$value"], None, None).await?;
-        let data = capped(res, MAX_SIGNED).await?;
+        let data = super::capped(res, MAX_SIGNED, "Signed mail").await?;
         let parts = tokio::task::spawn_blocking(move || signed_leaves(&data))
             .await
             .map_err(|e| Error::Internal(std::io::Error::other(e)))?
@@ -505,12 +505,12 @@ impl Microsoft {
                 let mut new = rcpt.clone();
                 new["subject"] = json!(subject);
                 new["body"] = json!({"contentType": "HTML", "content": html});
-                self.outlook(Method::POST, &["me", "messages"], None, Some(&new)).await?.json().await?
+                self.outlook(Method::POST, &["me", "messages"], None, Some(&new)).await?.json_capped().await?
             }
             Some(action) => {
                 self.outlook(Method::POST, &["me", "messages", mid, action], None, Some(&json!({})))
                     .await?
-                    .json()
+                    .json_capped()
                     .await?
             }
         };
@@ -558,7 +558,7 @@ impl Microsoft {
         let item =
             json!({"AttachmentItem": {"attachmentType": "file", "name": f.name, "size": size, "contentType": f.kind}});
         let segments = ["me", "messages", draft, "attachments", "createUploadSession"];
-        let session: Value = self.outlook(Method::POST, &segments, None, Some(&item)).await?.json().await?;
+        let session: Value = self.outlook(Method::POST, &segments, None, Some(&item)).await?.json_capped().await?;
         let Some(upload) = session["uploadUrl"].as_str().and_then(|u| Url::parse(u).ok()) else {
             return Err(Error::upstream(Service::Microsoft, 502, "No upload URL"));
         };
@@ -574,25 +574,6 @@ impl Microsoft {
         }
         Ok(())
     }
-}
-
-/// The whole body, refused past `max` bytes whatever the upstream announced.
-async fn capped(res: Response, max: usize) -> Result<Vec<u8>> {
-    let too_large = || Error::upstream(Service::Microsoft, 502, format!("Signed mail larger than {} MB", max >> 20));
-    if res.content_length().is_some_and(|n| n > max as u64) {
-        return Err(too_large());
-    }
-
-    let mut data = Vec::new();
-    let mut body = res.bytes_stream();
-    while let Some(chunk) = body.next().await {
-        let chunk = chunk?;
-        if data.len() + chunk.len() > max {
-            return Err(too_large());
-        }
-        data.extend_from_slice(&chunk);
-    }
-    Ok(data)
 }
 
 #[cfg(test)]

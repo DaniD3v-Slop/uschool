@@ -195,6 +195,18 @@ async fn a_thread_is_sorted_without_drafts_and_deleted_mails() {
     assert_eq!(sent_json(&mock, "/graph/me/messages/older000001").await, json!({"isRead": true}));
 }
 
+#[tokio::test]
+async fn an_oversized_answer_is_refused() {
+    let (mock, s) = mailbox().await;
+    let huge = format!("{{\"conversationId\": \"c\", \"subject\": \"{}\"}}", "a".repeat(33 << 20));
+    Mock::given(path("/graph/me/messages/opened00001"))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(huge, "application/json"))
+        .mount(&mock)
+        .await;
+
+    assert_eq!(s.get("/api/v1/microsoft/mail/opened00001/thread").await.status(), 502);
+}
+
 const SIGNED: &str = "Content-Type: multipart/signed; protocol=\"application/pkcs7-signature\"; boundary=\"s\"\r\n\r\n\
 --s\r\nContent-Type: multipart/mixed; boundary=\"m\"\r\n\r\n\
 --m\r\nContent-Type: multipart/related; boundary=\"r\"\r\n\r\n\

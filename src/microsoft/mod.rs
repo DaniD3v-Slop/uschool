@@ -15,6 +15,7 @@ use std::{
     time::Instant,
 };
 
+use futures_util::StreamExt;
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC};
 use reqwest::{Method, Response};
 use serde::de::DeserializeOwned;
@@ -119,7 +120,8 @@ async fn check(res: Response) -> Result<Response> {
         return Ok(res);
     }
 
-    let body = res.text().await.unwrap_or_default();
+    let body =
+        capped(res, 64 << 10, "Error").await.map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
     let detail = serde_json::from_str::<Value>(&body)
         .ok()
         .and_then(|v| match &v["error"]["message"] {
@@ -129,6 +131,40 @@ async fn check(res: Response) -> Result<Response> {
         })
         .unwrap_or(body);
     Err(Error::upstream(Service::Microsoft, status.as_u16(), detail))
+}
+
+/// The whole body, refused past `max` bytes whatever the upstream announced.
+async fn capped(res: Response, max: usize, what: &str) -> Result<Vec<u8>> {
+    let too_large = || Error::upstream(Service::Microsoft, 502, format!("{what} larger than {} MB", max >> 20));
+    if res.content_length().is_some_and(|n| n > max as u64) {
+        return Err(too_large());
+    }
+
+    let mut data = Vec::new();
+    let mut body = res.bytes_stream();
+    while let Some(chunk) = body.next().await {
+        let chunk = chunk?;
+        if data.len() + chunk.len() > max {
+            return Err(too_large());
+        }
+        data.extend_from_slice(&chunk);
+    }
+    Ok(data)
+}
+
+/// Graph, Teams and login answers are JSON far below this; a larger one is refused instead of held in memory.
+const MAX_ANSWER: usize = 32 << 20;
+
+trait Capped {
+    async fn json_capped<T: DeserializeOwned>(self) -> Result<T>;
+}
+
+impl Capped for Response {
+    async fn json_capped<T: DeserializeOwned>(self) -> Result<T> {
+        let body = capped(self, MAX_ANSWER, "Answer").await?;
+        serde_json::from_slice(&body)
+            .map_err(|e| Error::upstream(Service::Microsoft, 502, format!("Unreadable answer: {e}")))
+    }
 }
 
 impl Microsoft {
@@ -168,7 +204,7 @@ impl Microsoft {
     }
 
     async fn graph<T: DeserializeOwned>(&self, url: Url) -> Result<T> {
-        Ok(check(self.bearer(Method::GET, url).await?.send().await?).await?.json().await?)
+        check(self.bearer(Method::GET, url).await?.send().await?).await?.json_capped().await
     }
 
     /// A call to the Assignments backend; `body` goes as JSON.

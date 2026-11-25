@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use url::Url;
 use utoipa::ToSchema;
 
-use super::{COMPONENT, Microsoft, check, show, teams::DRIVE_ID, text};
+use super::{COMPONENT, Capped, Microsoft, check, show, teams::DRIVE_ID, text};
 use crate::{
     error::{Error, Result, Service},
     file::FileId,
@@ -130,7 +130,7 @@ impl Microsoft {
     async fn edu_json(&self, segments: &[&str], query: &str) -> Result<Value> {
         let url = super::join(&self.up.assignments, segments, Some(query));
         let req = self.bearer(Method::GET, url).await?.header("prefer", super::NEW_ENUMS);
-        Ok(super::check(req.send().await?).await?.json().await?)
+        super::check(req.send().await?).await?.json_capped().await
     }
 
     /// The own assignments of every class, with the own submission's status, and the class names.
@@ -189,8 +189,11 @@ impl Microsoft {
     }
 
     async fn my_submission(&self, class: &str, id: &str) -> Result<Value> {
-        let subs: Value =
-            self.edu(Method::GET, &["classes", class, "assignments", id, "submissions"], None).await?.json().await?;
+        let subs: Value = self
+            .edu(Method::GET, &["classes", class, "assignments", id, "submissions"], None)
+            .await?
+            .json_capped()
+            .await?;
         values(&subs).first().cloned().ok_or_else(|| Error::upstream(Service::Microsoft, 404, "no submission"))
     }
 
@@ -218,7 +221,7 @@ impl Microsoft {
         let res = self.bearer(Method::POST, session).await?;
         let res =
             check(res.json(&json!({"item": {"@microsoft.graph.conflictBehavior": "rename"}})).send().await?).await?;
-        let upload: Value = res.json().await?;
+        let upload: Value = res.json_capped().await?;
         let Some(upload_url) = upload["uploadUrl"].as_str().and_then(|u| Url::parse(u).ok()) else {
             return Err(Error::upstream(Service::Microsoft, 502, "no upload URL"));
         };
@@ -262,7 +265,7 @@ impl Microsoft {
             }
         };
 
-        let item: Value = last.ok_or_else(|| Error::bad("Empty file"))?.json().await?;
+        let item: Value = last.ok_or_else(|| Error::bad("Empty file"))?.json_capped().await?;
         let (Some(drive), Some(item_id)) = (item["parentReference"]["driveId"].as_str(), item["id"].as_str()) else {
             return Err(Error::upstream(Service::Microsoft, 502, "upload answered without an item"));
         };
@@ -272,7 +275,7 @@ impl Microsoft {
             "fileUrl": self.graph_url(&["drives", drive, "items", item_id], None).as_str(),
         }});
         let res = self.edu(Method::POST, &[&base[..], &["resources"]].concat(), Some(resource)).await?;
-        Ok(self.resource(&res.json().await?))
+        Ok(self.resource(&res.json_capped().await?))
     }
 
     pub async fn remove_file(&self, class: &str, id: &str, resource: &str) -> Result<()> {

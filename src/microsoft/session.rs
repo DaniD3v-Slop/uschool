@@ -15,7 +15,7 @@ use serde_json::Value;
 use url::Url;
 use utoipa::ToSchema;
 
-use super::{Microsoft, join};
+use super::{Capped, Microsoft, join};
 use crate::error::{Error, Result, Service};
 
 /// The `logins.service` of the Microsoft account.
@@ -124,7 +124,7 @@ impl Microsoft {
             .form(&[("client_id", CLIENT_ID), ("scope", &format!("{SPACES} offline_access openid profile"))])
             .send()
             .await?;
-        let code: DeviceCode = super::check(res).await?.json().await?;
+        let code: DeviceCode = super::check(res).await?.json_capped().await?;
         let device = Device {
             id: DEVICE_IDS.fetch_add(1, Ordering::Relaxed),
             state: DeviceState::Pending,
@@ -155,8 +155,8 @@ impl Microsoft {
             ];
             let res = self.http.post(join(&self.up.ms_login, &["token"], None)).form(&form).send().await;
             let Ok(body) = (match res {
-                Ok(res) => res.json::<Value>().await,
-                Err(e) => Err(e),
+                Ok(res) => res.json_capped::<Value>().await,
+                Err(e) => Err(e.into()),
             }) else {
                 continue;
             };
@@ -208,7 +208,7 @@ impl Microsoft {
         let form =
             [("client_id", CLIENT_ID), ("grant_type", "refresh_token"), ("refresh_token", &refresh), ("scope", scope)];
         let body: Value =
-            self.http.post(join(&self.up.ms_login, &["token"], None)).form(&form).send().await?.json().await?;
+            self.http.post(join(&self.up.ms_login, &["token"], None)).form(&form).send().await?.json_capped().await?;
 
         // A logout or a new sign-in while the exchange ran wins over its answer.
         let mut current = self.refresh.lock().expect("lock");
@@ -245,7 +245,7 @@ impl Microsoft {
 
         let bearer = self.token(SPACES).await?;
         let res = self.http.post(self.up.teams_authz.clone()).bearer_auth(bearer).send().await?;
-        let a: Value = super::check(res).await?.json().await?;
+        let a: Value = super::check(res).await?.json_capped().await?;
         let (Some(token), Some(service)) =
             (a["tokens"]["skypeToken"].as_str(), a["regionGtms"]["chatService"].as_str())
         else {

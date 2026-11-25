@@ -9,7 +9,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use utoipa::ToSchema;
 
-use super::{Microsoft, join, show, text};
+use super::{Capped, Microsoft, join, show, text};
 use crate::{
     error::{Error, Result, Service, truncate},
     prefs::{Kind, Prefs},
@@ -93,7 +93,7 @@ impl Microsoft {
         let location = res.headers().get(header::LOCATION).and_then(|l| l.to_str().ok()).map(str::to_owned);
         let id = match location {
             Some(l) => l.rsplit('/').next().map(|id| percent_decode_str(id).decode_utf8_lossy().into_owned()),
-            None => res.json::<Value>().await.ok().and_then(|d| text(&d["id"]).map(str::to_owned)),
+            None => res.json_capped::<Value>().await.ok().and_then(|d| text(&d["id"]).map(str::to_owned)),
         };
         id.filter(|id| id.starts_with("19:")).ok_or_else(|| Error::upstream(Service::Microsoft, 502, "No chat id"))
     }
