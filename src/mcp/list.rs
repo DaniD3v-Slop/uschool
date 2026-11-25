@@ -173,6 +173,8 @@ impl Mcp {
             }
             Kind::Chats => {
                 let unread = p.state == Some(State::Unread);
+                // The last message is a message: without that scope only the chats show.
+                let previews = self.need(&parts, Scope::Messages).is_ok();
                 let lines = self
                     .ms(&parts)?
                     .chats()
@@ -186,7 +188,8 @@ impl Mcp {
                             (chars(l.time.as_deref().unwrap_or_default(), 16), who, chars(&l.text, 120))
                         });
                         let unread = if c.unread { ", unread" } else { "" };
-                        format!("- {} [{}{unread}] ref=chat:{}\n  {time} {who}: {text}", c.name, c.kind, c.id)
+                        let line = format!("- {} [{}{unread}] ref=chat:{}", c.name, c.kind, c.id);
+                        if previews { format!("{line}\n  {time} {who}: {text}") } else { line }
                     })
                     .collect();
                 Ok(p.page(lines, "No chats."))

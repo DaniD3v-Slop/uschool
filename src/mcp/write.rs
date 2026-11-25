@@ -143,7 +143,11 @@ impl Mcp {
     )]
     async fn mail_send(&self, Extension(parts): Extension<Parts>, Parameters(p): Parameters<MailSend>) -> ToolResult {
         let id = match p.reply_to.as_deref().map(str::parse).transpose()? {
-            Some(Ref::Mail(id)) => Some(id),
+            // A reply quotes the original, so it reads mail.
+            Some(Ref::Mail(id)) => {
+                self.need(&parts, Scope::Mail)?;
+                Some(id)
+            }
             Some(_) => return Err("reply_to: give a mail ref".into()),
             None => None,
         };

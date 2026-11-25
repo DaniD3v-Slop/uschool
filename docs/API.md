@@ -230,8 +230,8 @@ OAuth 2.1 for public clients (MCP authorization 2025-11-25): PKCE S256, `resourc
 |---|---|---|
 | GET | `/.well-known/oauth-protected-resource[/api/mcp]` | RFC 9728 metadata: `resource`, `authorization_servers` (`PUBLIC_URL`), `scopes_supported` |
 | GET | `/.well-known/oauth-authorization-server` | RFC 8414 metadata; `client_id_metadata_document_supported: true` |
-| POST | `/oauth/register` | RFC 7591: `{client_name?, redirect_uris}` (1 to 5, https or http loopback, no fragment): 201 `{client_id, ...}`; unused clients go after a day |
-| GET | `/oauth/authorize` | `response_type=code`, `client_id`, `redirect_uri`, `code_challenge`, `code_challenge_method=S256`, `state?`, `scope?`, `resource?`: 303 to `/auth/login` when signed out, else to `/consent?request=` |
+| POST | `/oauth/register` | RFC 7591: `{client_name?, redirect_uris}` (1 to 5, https or http loopback, no fragment): 201 `{client_id, ...}`; unused clients go after a day, and at 10,000 clients the least recently used one without a grant makes room |
+| GET | `/oauth/authorize` | `response_type=code`, `client_id`, `redirect_uri`, `code_challenge`, `code_challenge_method=S256`, `state?`, `scope?`, `resource?`: 303 to `/auth/login` when signed out, else to `/consent?request=`; a bad request (`state` over 1024 bytes too) is `400 bad_request` here, never sent on to the client |
 | POST | `/oauth/token` | form: `grant_type=authorization_code` (`code`, `client_id`, `code_verifier`, `redirect_uri?`) or `refresh_token` (`refresh_token`, `client_id`): `{access_token, token_type, expires_in, refresh_token, scope}` |
 | GET | `/api/v1/oauth/requests/{id}` | the consent page's request: `{name, site?, redirectHost, scopes: [{scope, write, ticked}]}`; 404 for another user's |
 | POST | `/api/v1/oauth/requests/{id}` | `{scopes}` (at least one): `{redirect}` back to the client with `code`, `state`, `iss` |
@@ -241,7 +241,7 @@ OAuth 2.1 for public clients (MCP authorization 2025-11-25): PKCE S256, `resourc
 
 A `client_id` is either an id from `/oauth/register` or the https URL of a client metadata document (public addresses only, no redirects, at most 16 KB, cached 10 minutes); `site` is its host. Loopback redirect URIs match on any port. Codes and consent requests last 10 minutes and work once. Access tokens last an hour; refresh tokens 30 days from their last use and rotate on every use, and a reused one ends the grant. Token errors are `{error, error_description}` (RFC 6749). A user keeps at most 50 grants; the least recently used goes first.
 
-Scopes: one read scope per kind (`tasks`, `courses`, `chats`, `messages`, `files`, `mail`, `people`, `absences`, `choices`, `books`) and one write scope per write tool, named like it. The consent page ticks what the client asked for, or every read scope when it asked for none; the challenge's `scope` names the reads.
+Scopes: one read scope per kind (`tasks`, `courses`, `chats`, `messages`, `files`, `mail`, `people`, `absences`, `choices`, `books`) and one write scope per write tool, named like it. The consent page ticks what the client asked for, or every read scope when it asked for none; the challenge's `scope` names the reads. Chats show their last message only with `messages`.
 
 Tools (written by an AI) answer compact text, one line per item. Items are named by refs `{kind}:{API v1 id}`, which `list` and `read` show as `ref=`:
 
@@ -260,7 +260,7 @@ Tools (written by an AI) answer compact text, one line per item. Items are named
 | `list(kind, in?, query?, state?, since?, until?, cursor?, limit?)` | the kind's | `kind` one of `tasks courses chats messages files mail people absences choices books`; `in` a course (tasks, choices), chat or channel (messages), channel or folder (files) or mail folder; `state` `open` (tasks, absences; default) or `unread` (chats, mail); 30 lines, at most 100; a cursor line when there is more |
 | `read(ref, page?)` | the ref's kind's | details with the refs inside; a chat or channel shows its newest messages; text files as text in 20000-character parts (`page`), other types by name only; a book's contents, or its page `page` |
 | `send(to, text)` | `send` | a Teams message to a chat, channel or person (opens the chat) |
-| `mail_send(to, subject, text, reply_to?)` | `mail_send` | a plain text mail; `reply_to` a mail ref |
+| `mail_send(to, subject, text, reply_to?)` | `mail_send` | a plain text mail; `reply_to` a mail ref, which also needs `mail` |
 | `edit(message, text)`, `delete(message)` | `edit`, `delete` | one of the user's own messages |
 | `upload(target, name, text \| from)` | `upload` | a file into the own work on a task or a publication (`target`), from `text` or copied from a file ref (`from`, which also needs `files`); Moodle replaces a file of the same name |
 | `remove_file(target, file)` | `remove_file` | a file of the own work on a task or publication (the `file=` that `read` shows) |

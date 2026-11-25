@@ -83,21 +83,26 @@ async fn delete_account(State(app): State<App>, jar: CookieJar, user: UserId) ->
         return Err(Error::bad("The local user of APP_AUTH=none can't be deleted"));
     }
 
-    // Each service drops what it keeps in memory along with the stored login.
+    // Dropping the user ends its sessions and grants first, so no new request comes in. A placeholder keeps the id
+    // taken, so nothing still cached under it can reach a later user. Requests already running may still write under
+    // it while the services forget their copies, so the rows go a second time.
+    let purge = || {
+        app.db.write(|c| {
+            let tx = c.unchecked_transaction()?;
+            tx.execute("DELETE FROM users WHERE id = ?1", [user])?;
+            tx.execute(
+                "INSERT INTO users (id, issuer, subject, created_at) VALUES (?1, 'deleted', ?2, ?3)",
+                (user, user.0.to_string(), now()),
+            )?;
+            tx.commit()
+        })
+    };
+    purge()?;
     app.ms.get(user)?.logout()?;
     app.untis.forget(user).await?;
     app.moodle.forget(user).await?;
     app.books.forget(user).await?;
-    // A placeholder keeps the id taken, so nothing still cached under it can reach a later user.
-    app.db.write(|c| {
-        let tx = c.unchecked_transaction()?;
-        tx.execute("DELETE FROM users WHERE id = ?1", [user])?;
-        tx.execute(
-            "INSERT INTO users (id, issuer, subject, created_at) VALUES (?1, 'deleted', ?2, ?3)",
-            (user, user.0.to_string(), now()),
-        )?;
-        tx.commit()
-    })?;
+    purge()?;
     for dir in ["uploads", "books"] {
         match tokio::fs::remove_dir_all(app.config.data_dir.join(dir).join(user.0.to_string())).await {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),

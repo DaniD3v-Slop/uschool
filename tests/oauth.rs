@@ -165,6 +165,21 @@ async fn a_code_needs_its_verifier_and_works_once() {
     let code = consent(&s, &authorize(&s, &client, "https://app.example/cb", "").await, &["tasks"]).await;
     assert_eq!(s.send(exchange(code.clone(), VERIFIER)).await.status(), 200);
     assert_eq!(body_json(s.send(exchange(code, VERIFIER)).await).await["error"], "invalid_grant");
+
+    // A code issued just before its account was deleted grants nothing.
+    let code = consent(&s, &authorize(&s, &client, "https://app.example/cb", "").await, &["tasks"]).await;
+    s.app.db.write(|c| c.execute("UPDATE users SET issuer = 'deleted'", [])).unwrap();
+    assert_eq!(body_json(s.send(exchange(code, VERIFIER)).await).await["error"], "invalid_grant");
+}
+
+#[tokio::test]
+async fn a_reply_needs_the_mail_it_quotes() {
+    let s = app();
+    let tokens = mcp_tokens(&s, &["mail_send"]).await;
+    let call = json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "mail_send",
+        "arguments": {"to": ["a@school.example"], "text": "hi", "reply_to": "mail:AAMk"}}});
+    let res = body_json(s.send(mcp(tokens["access_token"].as_str().unwrap(), call)).await).await;
+    assert_eq!(res["result"]["content"][0]["text"], "Not granted: connect the app again and allow mail");
 }
 
 #[tokio::test]
@@ -179,14 +194,17 @@ async fn bad_requests_never_reach_a_foreign_redirect() {
     assert_eq!(res.status(), 400);
     assert_eq!(s.get("/oauth/authorize?client_id=nope&redirect_uri=https://app.example/cb").await.status(), 400);
 
-    // Once the redirect is the client's, errors go back to it.
+    // Anyone can register a client, so a bad request never sends the browser on to its redirect URI.
     let res = s
         .get(&format!(
             "/oauth/authorize?response_type=code&client_id={client}&redirect_uri=https://app.example/cb&state=s"
         ))
         .await;
-    assert_eq!(res.status(), 303);
-    assert!(header(&res, "location").starts_with("https://app.example/cb?error=invalid_request&"));
+    assert_eq!(res.status(), 400);
+    let long = "s".repeat(1025);
+    let res =
+        s.get(&format!("/oauth/authorize?client_id={client}&redirect_uri=https://app.example/cb&state={long}")).await;
+    assert_eq!(res.status(), 400);
 
     let bad = ["http://app.example/cb", "myapp://cb", "https://app.example/cb#frag"];
     for uri in bad {

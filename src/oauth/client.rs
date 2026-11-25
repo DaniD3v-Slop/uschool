@@ -100,7 +100,10 @@ impl Clients {
                 redirect_uris: serde_json::from_str(&uris).unwrap_or_default(),
             })),
             Ok(None) => Err("Unknown client; register it again".to_owned()),
-            Err(e) => Err(e.to_string()),
+            Err(e) => {
+                tracing::error!("client lookup: {e}");
+                Err("The client can't be looked up right now".to_owned())
+            }
         }
     }
 
@@ -151,8 +154,16 @@ impl Clients {
                  AND NOT EXISTS (SELECT 1 FROM oauth_grants WHERE client_id = oauth_clients.id)",
                 [now() - UNUSED],
             )?;
+            // Full: the oldest client without a grant makes room, so registering in bulk can't lock new clients out.
             let count: i64 = c.query_row("SELECT count(*) FROM oauth_clients", [], |r| r.get(0))?;
-            if count >= MAX_REGISTERED {
+            if count >= MAX_REGISTERED
+                && c.execute(
+                    "DELETE FROM oauth_clients WHERE id = (SELECT id FROM oauth_clients
+                     WHERE NOT EXISTS (SELECT 1 FROM oauth_grants WHERE client_id = oauth_clients.id)
+                     ORDER BY used_at LIMIT 1)",
+                    [],
+                )? == 0
+            {
                 return Ok(false);
             }
             c.execute(
@@ -165,7 +176,7 @@ impl Clients {
             return Err(Refusal {
                 status: StatusCode::SERVICE_UNAVAILABLE,
                 error: "temporarily_unavailable",
-                description: "Too many registered clients, try again tomorrow".to_owned(),
+                description: "Every registered client has a grant; none can make room".to_owned(),
             });
         }
         Ok(client)

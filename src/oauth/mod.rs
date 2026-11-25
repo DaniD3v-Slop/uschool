@@ -242,14 +242,16 @@ impl Oauth {
         url.into()
     }
 
-    fn create(&self, db: &Db, code: &Issued) -> Result<Tokens> {
+    fn create(&self, db: &Db, code: &Issued) -> Result<Option<Tokens>> {
         let tokens = Tokens::new(&code.scopes);
-        db.write(|c| {
+        // A code issued before its account was deleted grants nothing.
+        let granted = db.write(|c| {
             let tx = c.unchecked_transaction()?;
             tx.execute("DELETE FROM oauth_grants WHERE refresh_expires <= ?1", [now()])?;
-            tx.execute(
+            let granted = tx.execute(
                 "INSERT INTO oauth_grants (user_id, client_id, client_name, scopes, created_at, used_at, access_hash,
-                 access_expires, refresh_hash, refresh_expires) VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6, ?7, ?8, ?9)",
+                 access_expires, refresh_hash, refresh_expires) SELECT ?1, ?2, ?3, ?4, ?5, ?5, ?6, ?7, ?8, ?9
+                 WHERE EXISTS (SELECT 1 FROM users WHERE id = ?1 AND issuer != 'deleted')",
                 (
                     code.user,
                     &code.client_id,
@@ -267,10 +269,14 @@ impl Oauth {
                  (SELECT id FROM oauth_grants WHERE user_id = ?1 ORDER BY used_at DESC, id DESC LIMIT ?2)",
                 (code.user, MAX_GRANTS),
             )?;
-            tx.commit()
+            tx.commit()?;
+            Ok(granted == 1)
         })?;
+        if !granted {
+            return Ok(None);
+        }
         self.clients.used(&code.client_id)?;
-        Ok(tokens)
+        Ok(Some(tokens))
     }
 
     /// New tokens for a refresh token, which then stops working; presenting it again ends the grant, since one of
@@ -421,8 +427,8 @@ struct Authorize {
     resource: Option<String>,
 }
 
-/// Checks the request, signs the user in when needed and hands over to the consent page. Until the redirect URI is
-/// known to be the client's, errors stay here; after that they go back to the client.
+/// Checks the request, signs the user in when needed and hands over to the consent page. Errors stay here: anyone can
+/// register a client, so sending a bad request on to its redirect URI would make this an open redirect.
 async fn authorize(State(app): State<App>, jar: CookieJar, uri: Uri, Query(q): Query<Authorize>) -> Result<Response> {
     let o = oauth(&app)?;
     let client = o.clients.get(q.client_id.as_deref().unwrap_or_default()).await.map_err(Error::bad)?;
@@ -430,21 +436,19 @@ async fn authorize(State(app): State<App>, jar: CookieJar, uri: Uri, Query(q): Q
         .redirect_uri
         .filter(|r| client.redirects_to(r))
         .ok_or_else(|| Error::bad("This redirect URI isn't one of the client's"))?;
-
     let state = q.state;
-    let back = |error, description| {
-        let to = o.back(&redirect_uri, &[("error", error), ("error_description", description)], state.as_deref());
-        Ok(Redirect::to(&to).into_response())
-    };
+    if state.as_ref().is_some_and(|s| s.len() > 1024) {
+        return Err(Error::bad("The state is longer than 1024 bytes"));
+    }
     if q.response_type.as_deref() != Some("code") {
-        return back("unsupported_response_type", "Only the code flow");
+        return Err(Error::bad("Only the code flow (response_type=code)"));
     }
     let Some(challenge) = q.code_challenge.filter(|c| q.code_challenge_method.as_deref() == Some("S256") && pkce(c))
     else {
-        return back("invalid_request", "PKCE with S256 is required");
+        return Err(Error::bad("PKCE with S256 is required"));
     };
     if q.resource.as_ref().is_some_and(|r| *r != o.resource) {
-        return back("invalid_target", "The only resource here is its MCP server");
+        return Err(Error::bad("The only resource here is its MCP server"));
     }
 
     let Some(user) = app.auth.session(&app.db, &jar)?.map(|s| s.user) else {
@@ -615,7 +619,7 @@ async fn token(State(app): State<App>, form: Result<Form<TokenRequest>, FormReje
             if code.client_id != client_id || !redirect || !verified {
                 return Err(invalid());
             }
-            o.create(&app.db, &code)?
+            o.create(&app.db, &code)?.ok_or_else(invalid)?
         }
         "refresh_token" => {
             let token = f.refresh_token.as_deref().unwrap_or_default();

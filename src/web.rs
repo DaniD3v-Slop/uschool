@@ -50,7 +50,8 @@ pub async fn canonical_host(State(app): State<App>, req: Request, next: Next) ->
     if let Some(target) =
         app.config.canonical_host.as_deref().filter(|h| !h.is_empty()).and_then(|canonical| redirect(canonical, &req))
     {
-        return Redirect::permanent(&target).into_response();
+        // The answer depends on X-Forwarded-Host, which a cache in between may not key on.
+        return ([(header::CACHE_CONTROL, "no-store")], Redirect::permanent(&target)).into_response();
     }
     next.run(req).await
 }

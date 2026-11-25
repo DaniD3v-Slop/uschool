@@ -147,7 +147,7 @@ impl Auth {
 
     /// Takes the session cookie off a response.
     pub fn sign_out(&self, jar: CookieJar) -> CookieJar {
-        jar.remove(Cookie::build(self.session).path("/"))
+        jar.remove(Cookie::build(self.session).path("/").secure(self.secure))
     }
 
     fn cookie(&self, name: &'static str, value: String, same_site: SameSite, max_age: Duration) -> Cookie<'static> {

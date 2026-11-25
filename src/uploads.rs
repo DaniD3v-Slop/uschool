@@ -124,8 +124,12 @@ impl Uploads {
         name: &str,
         body: impl Stream<Item = Result<Bytes, E>>,
     ) -> Result<Taken> {
-        let path = self.user_dir(user).await?.join(format!("{}.data", store::token(18)));
-        let size = write(&path, body, MAX_UPLOAD).await?;
+        let busy = self.busy.lock().expect("lock").entry(user).or_default().clone();
+        let _one = busy.lock().await;
+        let dir = self.user_dir(user).await?;
+        let limit = MAX_UPLOAD.min(self.quota.saturating_sub(used(&dir).await));
+        let path = dir.join(format!("{}.data", store::token(18)));
+        let size = write(&path, body, limit).await?;
         Ok(Taken { name: name.to_owned(), kind: OCTET.to_owned(), path, size })
     }
 
