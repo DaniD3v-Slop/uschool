@@ -117,7 +117,8 @@ function mailCss(html: string): string {
   return [...doc.querySelectorAll('style')]
     .map((s) => s.textContent ?? '')
     .join('\n')
-    .replace(/<\/?style/gi, '')
+    // it goes raw into the frame's <style>: an escaped < can't end it (stripping "</style" once can be nested around)
+    .replace(/</g, '\\3c ')
     .replace(/@import[^;]*;?/gi, '')
 }
 
