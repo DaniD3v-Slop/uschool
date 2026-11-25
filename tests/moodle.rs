@@ -221,6 +221,14 @@ async fn tasks_hold_recent_assignments_with_the_own_state() {
     assert_eq!(items[0]["course"], json!({"id": "moodle:3", "name": "Mathe"}));
     assert_eq!((&items[0]["source"], items[0]["closes"].is_string()), (&json!("moodle"), true));
     assert!(sent(&mock, "assignid=12").await.is_empty());
+
+    // A task takes an own name and a hidden flag; hidden ones still list.
+    let pref = json!({"name": "Hausübung", "hidden": true});
+    assert_eq!(s.send(json("PUT", "/api/v1/prefs/task/moodle:3:104", pref)).await.status(), 204);
+    let list = body_json(s.get("/api/v1/tasks").await).await;
+    let t = &list["items"][0];
+    assert_eq!((&t["title"], &t["original"], &t["hidden"]), (&json!("Hausübung"), &json!("Tomorrow"), &json!(true)));
+    assert_eq!(list["items"][1]["hidden"], false);
 }
 
 #[tokio::test]

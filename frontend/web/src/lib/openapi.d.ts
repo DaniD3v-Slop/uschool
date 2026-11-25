@@ -1183,12 +1183,16 @@ export interface components {
                 closes?: string | null;
                 course: components["schemas"]["CourseRef"];
                 due?: string | null;
+                hidden: boolean;
                 /** @description `teams:{class}:{assignment}` or `moodle:{course}:{cmid}`. */
                 id: string;
                 /** Format: double */
                 maxPoints?: number | null;
+                /** @description The service's title. */
+                original: string;
                 source: components["schemas"]["Service"];
                 state: components["schemas"]["TaskState"];
+                /** @description The own name when one is set. */
                 title: string;
             }[];
         };
@@ -1215,12 +1219,16 @@ export interface components {
             closes?: string | null;
             course: components["schemas"]["CourseRef"];
             due?: string | null;
+            hidden: boolean;
             /** @description `teams:{class}:{assignment}` or `moodle:{course}:{cmid}`. */
             id: string;
             /** Format: double */
             maxPoints?: number | null;
+            /** @description The service's title. */
+            original: string;
             source: components["schemas"]["Service"];
             state: components["schemas"]["TaskState"];
+            /** @description The own name when one is set. */
             title: string;
         };
         /** @enum {string} */
@@ -3312,7 +3320,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                kind: "channel" | "chat" | "course" | "book" | "person";
+                kind: "channel" | "chat" | "course" | "book" | "person" | "task";
             };
             cookie?: never;
         };
@@ -3337,7 +3345,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                kind: "channel" | "chat" | "course" | "book" | "person";
+                kind: "channel" | "chat" | "course" | "book" | "person" | "task";
                 item: string;
             };
             cookie?: never;

@@ -149,7 +149,8 @@ impl Mcp {
                     .filter(|t| p.named(&t.title) && p.within_days(t.due.as_deref()))
                     .map(|t| {
                         let due = t.due.as_deref().map_or("none".into(), |d| chars(d, 16).to_owned());
-                        format!("- {} [{:?}] {} due {due} ref=task:{}", t.title, t.state, t.course.name, t.id)
+                        let hidden = if t.hidden { " (hidden)" } else { "" };
+                        format!("- {}{hidden} [{:?}] {} due {due} ref=task:{}", t.title, t.state, t.course.name, t.id)
                     })
                     .collect();
                 let mut out = p.page(lines, "No tasks.");

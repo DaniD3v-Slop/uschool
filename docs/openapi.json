@@ -1922,7 +1922,8 @@
                 "chat",
                 "course",
                 "book",
-                "person"
+                "person",
+                "task"
               ]
             }
           }
@@ -1964,7 +1965,8 @@
                 "chat",
                 "course",
                 "book",
-                "person"
+                "person",
+                "task"
               ]
             }
           },
@@ -2815,6 +2817,8 @@
                 "id",
                 "source",
                 "title",
+                "original",
+                "hidden",
                 "course",
                 "state"
               ],
@@ -2835,6 +2839,9 @@
                     "null"
                   ]
                 },
+                "hidden": {
+                  "type": "boolean"
+                },
                 "id": {
                   "type": "string",
                   "description": "`teams:{class}:{assignment}` or `moodle:{course}:{cmid}`."
@@ -2846,6 +2853,10 @@
                   ],
                   "format": "double"
                 },
+                "original": {
+                  "type": "string",
+                  "description": "The service's title."
+                },
                 "source": {
                   "$ref": "#/components/schemas/Service"
                 },
@@ -2853,7 +2864,8 @@
                   "$ref": "#/components/schemas/TaskState"
                 },
                 "title": {
-                  "type": "string"
+                  "type": "string",
+                  "description": "The own name when one is set."
                 }
               }
             }
@@ -2909,6 +2921,8 @@
           "id",
           "source",
           "title",
+          "original",
+          "hidden",
           "course",
           "state"
         ],
@@ -2929,6 +2943,9 @@
               "null"
             ]
           },
+          "hidden": {
+            "type": "boolean"
+          },
           "id": {
             "type": "string",
             "description": "`teams:{class}:{assignment}` or `moodle:{course}:{cmid}`."
@@ -2940,6 +2957,10 @@
             ],
             "format": "double"
           },
+          "original": {
+            "type": "string",
+            "description": "The service's title."
+          },
           "source": {
             "$ref": "#/components/schemas/Service"
           },
@@ -2947,7 +2968,8 @@
             "$ref": "#/components/schemas/TaskState"
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "The own name when one is set."
           }
         }
       },

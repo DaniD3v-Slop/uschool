@@ -94,7 +94,8 @@ Team and channel: `{id, name, original, hidden}`. `original` is always Microsoft
 
 ## Own names, hidden flags and order
 
-Courses (Teams teams and Moodle courses), channels, chats and books take an own name, a hidden flag and an own order. They live only in
+Courses (Teams teams and Moodle courses), channels, chats and books take an own name, a hidden flag and an own order;
+people and tasks take an own name and a hidden flag. They live only in
 the hub; the school services never see them.
 
 | Method | Path | Returns |
@@ -102,7 +103,7 @@ the hub; the school services never see them.
 | PUT | `/api/v1/prefs/{kind}/{id}` | body `{name?, hidden?}`, 204. `name` empty or null puts the service's name back (max 80 characters); only the keys you send change |
 | PUT | `/api/v1/prefs/{kind}` | body `{order: [id]}` (max 1000), 204. The given items come first in this order; items left out keep their place |
 
-- `kind`: `course`, `channel`, `chat`, `book` or `person`; anything else is `bad_request`. `id` is the item's id from its listing (`teams:{teamId}` or `moodle:{courseId}` for a course, a book id as a string, a person's `id`); a bad one is `bad_request`.
+- `kind`: `course`, `channel`, `chat`, `book`, `person` or `task`; anything else is `bad_request`. `id` is the item's id from its listing (`teams:{teamId}` or `moodle:{courseId}` for a course, a book id as a string, a person's `id`, a task's `id`); a bad one is `bad_request`.
 - Each list keeps at most 5000 items with a name, hidden flag or position per user; a change past that is `bad_request` and changes nothing.
 - Teams and Moodle courses share one order. Channels are ordered within their team: send one team's channels.
 - Listings carry the own name in `name`, the service's in `original`, and `hidden`. Hidden items are still listed; the website folds them away. A hidden team, channel or chat is never `unread`; a hidden team hides and mutes all its channels.
@@ -115,10 +116,11 @@ the hub; the school services never see them.
 (none last). A service that isn't connected is left out; one that fails adds its error body (`{error, detail, service}`)
 to `failed` while the others still list.
 
-`Task` = `{id, source, title, course {id, name}, due, closes, state, maxPoints}`:
+`Task` = `{id, source, title, original, hidden, course {id, name}, due, closes, state, maxPoints}`:
 
 - `id` is `teams:{classId}:{assignmentId}` or `moodle:{courseId}:{cmid}`, `course.id` is `teams:{classId}` or
   `moodle:{courseId}`, `source` is `microsoft` or `moodle`. Each opens in its own service's routes below.
+- `title` is the own name (prefs kind `task`), `original` the service's; hidden tasks still list.
 - `state`: `open`, `submitted`, `returned` (Teams: returned or excused) or `graded` (Moodle: a released grade).
 - `closes`: after it nothing can be handed in (Teams' close date, Moodle's cut-off). `maxPoints` is null for none or a
   Moodle scale.

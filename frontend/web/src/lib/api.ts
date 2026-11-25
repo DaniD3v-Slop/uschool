@@ -51,7 +51,7 @@ export const WRITE_SCOPES = new Set<Scope>(['send', 'mail_send', 'edit', 'delete
 export const SCOPES = Object.keys(SCOPE_TEXT) as Scope[]
 
 /** The lists that take an own name, a hidden flag and an own order. */
-export type PrefKind = 'channel' | 'chat' | 'course' | 'book' | 'person'
+export type PrefKind = 'channel' | 'chat' | 'course' | 'book' | 'person' | 'task'
 
 const put = (path: string, body: unknown) =>
   request<void>(path, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })

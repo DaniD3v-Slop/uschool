@@ -431,6 +431,8 @@ impl Moodle {
                     id: format!("{course}:{}", a.cmid),
                     source: Service::Moodle,
                     title: plain(&a.name),
+                    original: plain(&a.name),
+                    hidden: false,
                     course: CourseRef { name: prefs.name(Kind::Course, &course, &plain(&c.fullname)), id: course },
                     due: iso(a.duedate),
                     closes: iso(a.cutoffdate),

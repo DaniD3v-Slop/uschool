@@ -319,10 +319,13 @@ fn task(a: &Value, classes: &HashMap<String, String>) -> Task {
         None if a["isCompleted"].as_bool() == Some(true) => TaskState::Submitted,
         None => TaskState::Open,
     };
+    let title = a["displayName"].as_str().unwrap_or_default().to_owned();
     Task {
         id: format!("teams:{class}:{}", show(&a["id"])),
         source: Service::Microsoft,
-        title: a["displayName"].as_str().unwrap_or_default().to_owned(),
+        original: title.clone(),
+        title,
+        hidden: false,
         course: CourseRef { id: format!("teams:{class}"), name: classes.get(class).cloned().unwrap_or_default() },
         due: string(&a["dueDateTime"]),
         closes: string(&a["closeDateTime"]),

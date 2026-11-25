@@ -10,7 +10,7 @@ use crate::{
     db::UserId,
     error::{Result, Service},
     list::Page,
-    prefs::Prefs,
+    prefs::{Kind, Prefs},
 };
 
 #[derive(Serialize, ToSchema)]
@@ -19,7 +19,11 @@ pub struct Task {
     /// `teams:{class}:{assignment}` or `moodle:{course}:{cmid}`.
     pub id: String,
     pub source: Service,
+    /// The own name when one is set.
     pub title: String,
+    /// The service's title.
+    pub original: String,
+    pub hidden: bool,
     pub course: CourseRef,
     pub due: Option<String>,
     /// After this nothing can be handed in any more.
@@ -62,6 +66,10 @@ pub async fn list(app: &App, user: UserId) -> Result<Page<Task>> {
     let (teams, moodle) = tokio::join!(teams, app.moodle.tasks(user, &prefs));
 
     let mut page = Page::merge([teams, moodle]);
+    for t in &mut page.items {
+        t.title = prefs.name(Kind::Task, &t.id, &t.original);
+        t.hidden = prefs.hidden(Kind::Task, &t.id);
+    }
     page.items.sort_by(|a, b| a.due.as_deref().unwrap_or("9999").cmp(b.due.as_deref().unwrap_or("9999")));
     Ok(page)
 }

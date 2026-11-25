@@ -1,7 +1,8 @@
-import { Link, useNavigate, useSearch } from '@tanstack/react-router'
+import { useNavigate, useSearch } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
 import { CheckCircle2 } from 'lucide-react'
 import { ErrorView, FailedServices } from '@/components/ErrorView'
+import { PrefList, Row } from '@/components/PrefList'
 import { Skeleton } from '@/components/ui/skeleton'
 import { dueText } from '@/lib/format'
 import { q } from '@/lib/query'
@@ -14,21 +15,25 @@ const STALE = 60 * 86_400_000
 /** Still worth doing: open, and not abandoned long ago. */
 const worthDoing = (t: Task) => isOpen(t) && (!t.due || Date.parse(t.due) > Date.now() - STALE)
 
-/** Each task opens in its own service's page. */
-function TaskLink({ t, className, children }: { t: Task; className: string; children: React.ReactNode }) {
+/** The due date, or a tick once handed in. */
+function DueMark({ t }: { t: Task }) {
+  if (t.state !== 'open') return <CheckCircle2 className="size-5 shrink-0 text-primary" />
+  const due = dueText(t.due)
+  return (
+    <span className={cn('shrink-0 text-right text-xs', due.late ? 'text-destructive' : due.soon ? 'text-amber-400' : 'text-muted-foreground')}>
+      {due.text}
+    </span>
+  )
+}
+
+/** Each task opens in its own service's page; the menu's props go to the row. */
+function TaskRow({ t, ...menu }: { t: Task & { name: string } } & React.HTMLAttributes<HTMLElement>) {
+  const props = { ...menu, className: 'px-3', lead: null, name: t.name, sub: t.course.name, end: <DueMark t={t} /> }
   if (t.source === 'moodle') {
     const { courseId, cmid } = moodleIds(t)
-    return (
-      <Link to="/moodle/$courseId" params={{ courseId }} search={{ a: cmid }} className={className}>
-        {children}
-      </Link>
-    )
+    return <Row {...props} link={{ to: '/moodle/$courseId', params: { courseId }, search: { a: cmid } }} />
   }
-  return (
-    <Link to="/assignments/$classId/$id" params={teamsIds(t)} className={className}>
-      {children}
-    </Link>
-  )
+  return <Row {...props} link={{ to: '/assignments/$classId/$id', params: teamsIds(t) }} />
 }
 
 export function AssignmentsPage() {
@@ -36,7 +41,7 @@ export function AssignmentsPage() {
   const navigate = useNavigate()
   const list = useQuery(q.tasks())
   const shown = (list.data?.items ?? []).filter((t) => all || worthDoing(t))
-  const ordered = all ? [...shown].sort((a, b) => (b.due ?? '').localeCompare(a.due ?? '')) : shown
+  const ordered = (all ? [...shown].sort((a, b) => (b.due ?? '').localeCompare(a.due ?? '')) : shown).map((t) => ({ ...t, name: t.title }))
 
   return (
     <div className="tm-scroll mx-auto h-full max-w-2xl overflow-y-auto p-3 md:p-6">
@@ -61,30 +66,8 @@ export function AssignmentsPage() {
       {list.isError && <ErrorView error={list.error} retry={() => void list.refetch()} />}
       <FailedServices failed={list.data?.failed} />
       {list.isPending && Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="mb-2 h-16 rounded-lg" />)}
-      {list.data && !ordered.length && <p className="p-10 text-center text-muted-foreground">Nothing open</p>}
-      {ordered.map((t) => {
-        const due = dueText(t.due)
-        return (
-          <TaskLink key={t.id} t={t} className="flex items-center gap-3 rounded-lg px-3 py-2.5 transition-colors hover:bg-white/5">
-            <span className="min-w-0 flex-1">
-              <span className="block truncate font-medium">{t.title}</span>
-              <span className="block truncate text-[13px] text-muted-foreground">{t.course.name}</span>
-            </span>
-            {t.state !== 'open' ? (
-              <CheckCircle2 className="size-5 shrink-0 text-primary" />
-            ) : (
-              <span
-                className={cn(
-                  'shrink-0 text-right text-xs',
-                  due.late ? 'text-destructive' : due.soon ? 'text-amber-400' : 'text-muted-foreground',
-                )}
-              >
-                {due.text}
-              </span>
-            )}
-          </TaskLink>
-        )
-      })}
+      {list.data && ordered.every((t) => t.hidden) && <p className="p-10 text-center text-muted-foreground">Nothing open</p>}
+      <PrefList kind="task" items={ordered} lead={() => null} row={(t) => <TaskRow t={t} />} />
     </div>
   )
 }

@@ -36,14 +36,17 @@ pub enum Kind {
     Book,
     /// A user of the school directory by object id; the own name shows in chat titles and as sender.
     Person,
+    /// A Teams or Moodle assignment by task id.
+    Task,
 }
 
-const KINDS: [(Kind, &str); 5] = [
+const KINDS: [(Kind, &str); 6] = [
     (Kind::Channel, "channel"),
     (Kind::Chat, "chat"),
     (Kind::Course, "course"),
     (Kind::Book, "book"),
     (Kind::Person, "person"),
+    (Kind::Task, "task"),
 ];
 
 impl ToSql for Kind {
