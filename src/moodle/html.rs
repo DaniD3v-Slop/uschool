@@ -3,8 +3,9 @@
 use std::borrow::Cow;
 
 use jiff::Timestamp;
-use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
 use url::Url;
+
+use crate::file::FileId;
 
 /// Moodle sends names with HTML entities such as `&amp;`.
 pub fn plain(s: &str) -> String {
@@ -35,32 +36,37 @@ pub fn iso(unix: Option<i64>) -> Option<String> {
     Some(t.strftime("%Y-%m-%dT%H:%M:%SZ").to_string())
 }
 
-/// Moodle files need the token, so the browser fetches them through the hub.
-pub fn view_url(file_url: &str) -> String {
-    format!("/api/v1/moodle/file?url={}", utf8_percent_encode(file_url, NON_ALPHANUMERIC))
+/// The file id of a file of the site; Moodle files need the token, so the browser fetches them through the hub.
+pub fn file_id(base: &Url, raw: &str) -> Option<String> {
+    moodle::file_path(base, raw).ok().map(|path| format!("moodle:file:{path}"))
 }
 
 /// Sanitizes Moodle HTML and points images and links to the site's files at the hub. The website sanitizes
 /// again before showing it.
-pub struct Html(ammonia::Builder<'static>);
+pub struct Html {
+    clean: ammonia::Builder<'static>,
+    base: Url,
+}
 
 impl Html {
     pub fn new(base: &Url) -> Self {
-        let origin = base.origin();
-        let mut b = ammonia::Builder::default();
-        b.attribute_filter(move |_, attr, value| {
-            if !matches!(attr, "src" | "href") {
+        let site = base.clone();
+        let mut clean = ammonia::Builder::default();
+        clean.attribute_filter(move |_, attr, value| {
+            if !matches!(attr, "src" | "href") || Url::parse(value).is_err() {
                 return Some(Cow::Borrowed(value));
             }
-            let site_file =
-                Url::parse(value).is_ok_and(|u| u.origin() == origin && u.path().contains("/pluginfile.php/"));
-            Some(if site_file { Cow::Owned(view_url(value)) } else { Cow::Borrowed(value) })
+            Some(file_id(&site, value).map_or(Cow::Borrowed(value), |id| Cow::Owned(FileId::href(&id))))
         });
-        Self(b)
+        Self { clean, base: base.clone() }
     }
 
     pub fn local(&self, s: &str) -> String {
-        if s.is_empty() { String::new() } else { self.0.clean(s).to_string() }
+        if s.is_empty() { String::new() } else { self.clean.clean(s).to_string() }
+    }
+
+    pub fn file_id(&self, raw: &str) -> Option<String> {
+        file_id(&self.base, raw)
     }
 }
 
@@ -74,7 +80,7 @@ mod tests {
         let out = h.local(
             r#"<p onclick="x()">Hi<script>alert(1)</script><img src="https://moodle.test/pluginfile.php/5/a%20b.png?x=1&amp;y=2"><a href="https://other.test/pluginfile.php/1/f">f</a></p>"#,
         );
-        assert!(out.contains(r#"src="/api/v1/moodle/file?url=https%3A%2F%2Fmoodle%2Etest%2Fpluginfile%2Ephp%2F5%2Fa%2520b%2Epng%3Fx%3D1%26y%3D2""#), "{out}");
+        assert!(out.contains(r#"src="/api/v1/files/moodle%3Afile%3A5%2Fa%2520b%2Epng%3Fx%3D1%26y%3D2""#), "{out}");
         assert!(out.contains(r#"href="https://other.test/pluginfile.php/1/f""#), "{out}");
         assert!(!out.contains("script") && !out.contains("onclick"), "{out}");
     }

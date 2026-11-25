@@ -2,7 +2,7 @@
 import { queryOptions } from '@tanstack/react-query'
 import { post, request } from './api'
 
-export type MoodleFile = { name: string; url: string; view: string; mime: string; size: number; modified: string | null }
+export type MoodleFile = { id: string; name: string; mime: string; size: number; modified: string | null }
 export type MoodleDue = {
   cmid: number | null
   name: string
@@ -14,20 +14,7 @@ export type MoodleDue = {
   action: string | null
   url: string
 }
-export type MoodleCourse = {
-  id: number
-  /** the own name when one is set */
-  name: string
-  original: string
-  hidden: boolean
-  short: string
-  progress: number | null
-  lastAccess: string | null
-  ended: boolean
-  favourite: boolean
-  grade: string | null
-}
-export type MoodleHome = { due: MoodleDue[]; courses: MoodleCourse[] }
+export type MoodleHome = { due: MoodleDue[] }
 export type MoodleModule = {
   cmid: number
   name: string
@@ -107,8 +94,8 @@ export type MoodleChoice = {
 }
 export type MoodlePublication = {
   cmid: number
-  own: { id: number; name: string; state: string }[]
-  files: { id: number; name: string; modified: string; by: string }[]
+  own: { id: string; name: string; state: string }[]
+  files: { id: string; name: string; modified: string; by: string }[]
   canUpload: boolean
 }
 export type MoodleLogin = { configured: boolean; url: string; user: string; blocked: boolean }
@@ -127,7 +114,7 @@ export const moodleApi = {
   changePublication: (cmid: number, change: { add?: string[]; remove?: string[] }) => post<MoodlePublication>(`${base}/publications/${cmid}`, change),
   choice: (cmid: number, course: number) => request<MoodleChoice>(`${base}/choices/${cmid}?course=${course}`),
   answerChoice: (cmid: number, course: number, options: number[]) => post<MoodleChoice>(`${base}/choices/${cmid}?course=${course}`, { options }),
-  page: (url: string) => request<{ html: string }>(`${base}/page?url=${enc(url)}`),
+  page: (file: string) => request<{ html: string }>(`${base}/page?file=${enc(file)}`),
   upload: (file: File) =>
     request<{ id: string; size: number }>(`${base}/uploads?name=${enc(file.name)}`, {
       method: 'POST',
@@ -196,7 +183,7 @@ export const moodleQ = {
     queryOptions({ queryKey: ['moodle', 'publication', cmid], queryFn: () => moodleApi.publication(cmid), staleTime: STALE }),
   choice: (cmid: number, course: number) =>
     queryOptions({ queryKey: ['moodle', 'choice', cmid], queryFn: () => moodleApi.choice(cmid, course), staleTime: STALE }),
-  page: (url: string) => queryOptions({ queryKey: ['moodle', 'page', url], queryFn: () => moodleApi.page(url), staleTime: 5 * STALE }),
+  page: (file: string) => queryOptions({ queryKey: ['moodle', 'page', file], queryFn: () => moodleApi.page(file), staleTime: 5 * STALE }),
   login: () => queryOptions({ queryKey: ['moodle-login'], queryFn: moodleApi.login, staleTime: 5 * STALE }),
 }
 

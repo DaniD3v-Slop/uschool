@@ -7,6 +7,7 @@ use common::{
     body, body_json, json,
     ms::{bodies, connected, graph, stored, tokens},
 };
+use school::file::FileId;
 use serde_json::{Value, json};
 use wiremock::{
     Mock, MockServer, ResponseTemplate,
@@ -289,7 +290,7 @@ async fn teams_apply_own_names_and_hidden_flags() {
 }
 
 #[tokio::test]
-async fn files_list_view_and_open() {
+async fn files_list_open_and_go_to_the_web() {
     let mock = MockServer::start().await;
     tokens(&mock).await;
     graph(
@@ -307,6 +308,7 @@ async fn files_list_view_and_open() {
         ]}),
     )
     .await;
+    graph(&mock, "/graph/drives/b!drive/items/f1/children", json!({"value": [{"id": "f3", "name": "a.txt"}]})).await;
     graph(&mock, "/graph/drives/b!drive/items/f2", json!({"name": "z.docx", "file": {"mimeType": "application/vnd.openxmlformats"}, "webUrl": "https://school.sharepoint.com/z"})).await;
     Mock::given(method("GET"))
         .and(path("/graph/drives/b!drive/items/f2/content"))
@@ -317,35 +319,33 @@ async fn files_list_view_and_open() {
     let s = connected(&mock, Some("rt")).await;
 
     let folder = body_json(s.get("/api/v1/microsoft/teams/t1/channels/19%3Ac1%40thread.tacv2/files").await).await;
-    assert_eq!(folder["drive"], "b!drive");
-    let names: Vec<&Value> = folder["items"].as_array().unwrap().iter().map(|i| &i["name"]).collect();
-    assert_eq!(names, [&json!("Sub"), &json!("z.docx")]);
+    assert_eq!(folder["id"], "drive:b!drive:root");
+    let items: Vec<(&Value, &Value)> =
+        folder["items"].as_array().unwrap().iter().map(|i| (&i["id"], &i["name"])).collect();
+    assert_eq!(items, [(&json!("drive:b!drive:f1"), &json!("Sub")), (&json!("drive:b!drive:f2"), &json!("z.docx"))]);
     assert_eq!(folder["items"][0]["count"], 2);
+    let sub = body_json(s.get(&format!("{}/children", FileId::href("drive:b!drive:f1"))).await).await;
+    assert_eq!(sub["items"][0]["id"], "drive:b!drive:f3");
 
-    let res = s.get("/api/v1/microsoft/drives/b!drive/items/f2/view").await;
+    let file = FileId::href("drive:b!drive:f2");
+    let res = s.get(&file).await;
     assert_eq!(res.status(), 200);
     assert_eq!(res.headers()["content-type"], "application/pdf");
     assert_eq!(res.headers()["content-disposition"], "inline; filename*=UTF-8''z%2Epdf");
     assert_eq!(body(res).await, b"%PDF-1");
-    let res = s.get("/api/v1/microsoft/drives/b!drive/items/f2/view?download=true").await;
+    let res = s.get(&format!("{file}?download=true")).await;
     assert!(res.headers()["content-disposition"].to_str().unwrap().starts_with("attachment;"));
-    assert_eq!(s.get("/api/v1/microsoft/drives/b!drive/items/..%2Fme/children").await.status(), 400);
-
-    let graph_url = format!("{}/graph/drives/b!drive/items/f2", mock.uri());
-    let open = |u: &str| {
-        format!(
-            "/api/v1/microsoft/files/open?url={}",
-            percent_encoding::utf8_percent_encode(u, percent_encoding::NON_ALPHANUMERIC)
-        )
-    };
-    let res = s.get(&open(&graph_url)).await;
+    let res = s.get(&format!("{file}?web=true")).await;
     assert_eq!(res.status(), 302);
     assert_eq!(res.headers()["location"], "https://school.sharepoint.com/z");
+
     for bad in [
-        format!("{}/graph/drives/b!drive/items/f2/../../me", mock.uri()),
-        "https://evil.example/drives/a/items/b".to_owned(),
+        format!("{}/children", FileId::href("drive:../me:x")),
+        format!("{}/children", FileId::href("moodle:file:5/a")),
+        format!("{}?web=true", FileId::href("moodle:pub:9:3")),
+        FileId::href("teams:t1"),
     ] {
-        assert_eq!(s.get(&open(&bad)).await.status(), 400, "{bad}");
+        assert_eq!(s.get(&bad).await.status(), 400, "{bad}");
     }
 }
 
@@ -391,8 +391,8 @@ async fn assignments_list_and_detail() {
     assert_eq!((&a["canEdit"], &a["canUndo"], &a["lateAllowed"]), (&json!(true), &json!(false), &json!(true)));
     assert_eq!(a["submission"]["feedback"], json!(["<p>good</p>"]));
     assert_eq!(a["submission"]["points"], 7);
-    let url = a["submission"]["resources"][0]["url"].as_str().unwrap();
-    assert!(url.starts_with("/api/v1/microsoft/files/open?url=http%3A%2F%2F"), "{url}");
+    let mine = &a["submission"]["resources"][0];
+    assert_eq!((&mine["file"], &mine["url"]), (&json!("drive:b!sub:i1"), &Value::Null));
     assert_eq!(a["submission"]["resources"][0]["kind"], "educationFileResource");
 }
 
@@ -473,7 +473,7 @@ async fn upload_goes_in_chunks_to_the_upload_session() {
 
     let size = 5 * 1024 * 1024 + 3;
     let res = body_json(s.send(upload("a%20b.txt", size, vec![7; size])).await).await;
-    assert_eq!(res, json!({"id": "r9", "name": "a b.txt", "kind": "", "url": null}));
+    assert_eq!(res, json!({"id": "r9", "name": "a b.txt", "kind": "", "file": null, "url": null}));
     let attached =
         bodies(&mock.received_requests().await.unwrap(), "/edu/classes/t1/assignments/a2/submissions/s1/resources");
     assert_eq!(attached[0]["resource"]["fileUrl"], format!("{}/graph/drives/b!sub/items/new", mock.uri()));
@@ -538,7 +538,7 @@ async fn mcp_needs_its_token_and_lists_chats() {
         "- A class team_id=t2\n- b class team_id=t1\n  # General channel_id=19:c1@thread.tacv2"
     );
 
-    let call = json!({"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "list_files", "arguments": {"drive_id": "../x", "folder_id": "y"}}});
+    let call = json!({"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "list_files", "arguments": {"folder_id": "drive:../x:y"}}});
     let res = body_json(s.send(rpc(&auth, call)).await).await;
     assert_eq!(res["result"]["isError"], true);
 }

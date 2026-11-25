@@ -65,6 +65,9 @@ export function post<T = void>(path: string, body?: unknown): Promise<T> {
 
 const enc = encodeURIComponent
 
+/** Opens a file of any service by its file id; `web` goes to its Office page (Teams files only). */
+export const fileUrl = (id: string, open?: 'download' | 'web') => `/api/v1/files/${enc(id)}${open ? `?${open}=true` : ''}`
+
 export const api = {
   me: () => request<{ authenticated: boolean }>('/api/v1/me'),
   msStatus: () => request<MsStatus>('/api/v1/microsoft/status'),
@@ -91,7 +94,7 @@ export const api = {
   setOrder: (kind: PrefKind, order: string[]) => put(`/api/v1/prefs/${kind}`, { order }),
   channelFiles: (teamId: string, channelId: string) =>
     request<ChannelFolder>(`/api/v1/microsoft/teams/${enc(teamId)}/channels/${enc(channelId)}/files`),
-  folder: (drive: string, item: string) => request<Folder>(`/api/v1/microsoft/drives/${enc(drive)}/items/${enc(item)}/children`),
+  folder: (id: string) => request<Folder>(`/api/v1/files/${enc(id)}/children`),
   tasks: () => request<Page<Task>>('/api/v1/tasks'),
   courses: () => request<Page<Course>>('/api/v1/courses'),
   assignment: (classId: string, id: string) => request<AssignmentDetail>(`/api/v1/microsoft/assignments/${enc(classId)}/${enc(id)}`),

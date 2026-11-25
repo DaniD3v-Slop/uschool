@@ -11,7 +11,7 @@ use bytes::Bytes;
 use serde::{Deserialize, Serialize, de::IgnoredAny};
 use url::Url;
 
-pub use files::File;
+pub use files::{File, file_path};
 pub use ws::Function;
 
 const SERVICE: &str = "moodle_mobile_app";

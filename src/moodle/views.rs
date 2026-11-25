@@ -3,16 +3,13 @@
 use std::{cmp::Reverse, collections::HashMap, sync::LazyLock};
 
 use futures_util::{StreamExt, stream};
-use moodle::{
-    publication::{OwnFile, Published},
-    ws::{self, FileInfo},
-};
+use moodle::ws::{self, FileInfo};
 use regex::Regex;
 use serde::Serialize;
 
 use super::{
     Moodle,
-    html::{iso, plain, text, view_url},
+    html::{Html, iso, plain, text},
 };
 use crate::{
     courses::Course,
@@ -54,30 +51,27 @@ fn courses(course: i64) -> Vec<i64> {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FileLink {
+    /// The file id for `/api/v1/files/{id}`.
+    id: String,
     name: String,
-    url: String,
-    view: String,
     mime: String,
     size: u64,
     modified: Option<String>,
 }
 
-impl From<&FileInfo> for FileLink {
-    fn from(f: &FileInfo) -> Self {
+/// The files of the site; Moodle lists no others here.
+fn links<'a>(html: &Html, files: impl IntoIterator<Item = &'a FileInfo>) -> Vec<FileLink> {
+    let link = |f: &FileInfo| {
         let dir = f.filepath.trim_matches('/');
-        Self {
+        Some(FileLink {
+            id: html.file_id(&f.fileurl)?,
             name: if dir.is_empty() { f.filename.0.clone() } else { format!("{dir}/{}", &*f.filename) },
-            url: f.fileurl.0.clone(),
-            view: view_url(&f.fileurl),
             mime: f.mimetype.0.clone(),
             size: f.filesize.unwrap_or(0),
             modified: iso(f.timemodified),
-        }
-    }
-}
-
-fn links<'a>(files: impl IntoIterator<Item = &'a FileInfo>) -> Vec<FileLink> {
-    files.into_iter().map(FileLink::from).collect()
+        })
+    };
+    files.into_iter().filter_map(link).collect()
 }
 
 #[derive(Serialize)]
@@ -252,9 +246,29 @@ pub struct ChoiceOption {
 #[serde(rename_all = "camelCase")]
 pub struct Publication {
     cmid: i64,
-    own: Vec<OwnFile>,
-    files: Vec<Published>,
+    own: Vec<Own>,
+    files: Vec<Shared>,
     can_upload: bool,
+}
+
+/// An own file; everyone in the course sees it.
+#[derive(Serialize)]
+pub struct Own {
+    /// The file id: `moodle:pub:{cmid}:{id}`.
+    id: String,
+    name: String,
+    /// Moodle's approval note, "" when none.
+    state: String,
+}
+
+/// A file everyone in the course sees.
+#[derive(Serialize)]
+pub struct Shared {
+    /// The file id: `moodle:pub:{cmid}:{id}`.
+    id: String,
+    name: String,
+    modified: String,
+    by: String,
 }
 
 impl Moodle {
@@ -413,7 +427,7 @@ impl Moodle {
             instance: m.instance,
             url: m.url.0.clone(),
             description: self.html.local(&m.description),
-            files: links(m.contents.iter().filter(|c| &*c.kind == "file" && !c.isexternalfile.0)),
+            files: links(&self.html, m.contents.iter().filter(|c| &*c.kind == "file" && !c.isexternalfile.0)),
             link: m.contents.iter().rfind(|c| &*c.kind == "url").map(|c| c.fileurl.0.clone()),
             done: m.completiondata.as_ref().is_some_and(|c| c.state > 0),
             restricted,
@@ -527,7 +541,7 @@ impl Moodle {
                 can_edit: last.canedit.0,
                 needs_submit: a.submissiondrafts.0 && &*sub.status == "draft",
                 locked: last.locked.0,
-                files: links(sub.files("file")),
+                files: links(&self.html, sub.files("file")),
                 text: sub.text("onlinetext").to_owned(),
             }
         });
@@ -539,7 +553,7 @@ impl Moodle {
                 .map(|f| &*f.text)
                 .filter(|t| !text(t).is_empty())
                 .collect();
-            let files = links(fb.plugins.iter().flat_map(|p| p.files()));
+            let files = links(&self.html, fb.plugins.iter().flat_map(|p| p.files()));
             let grade = text(&fb.gradefordisplay);
             (!grade.is_empty() || !comments.is_empty() || !files.is_empty()).then(|| Feedback {
                 grade,
@@ -561,7 +575,7 @@ impl Moodle {
             cutoff: iso(a.cutoffdate),
             extension_due: status.lastattempt.as_ref().and_then(|l| iso(l.extensionduedate)),
             description: self.html.local(&a.intro),
-            attachments: links(&a.introattachments),
+            attachments: links(&self.html, &a.introattachments),
             files: a.takes_files(),
             max_files: number("maxfilesubmissions"),
             max_bytes: number("maxsubmissionsizebytes").filter(|n| *n > 0),
@@ -664,7 +678,18 @@ impl Moodle {
 
     pub async fn publication(&self, user: UserId, cmid: i64) -> Result<Publication> {
         let p = self.web(user, |w| async move { w.publication(cmid).await }).await?;
-        Ok(Publication { cmid, own: p.own, files: p.files, can_upload: p.can_upload })
+        let id = |f| format!("moodle:pub:{cmid}:{f}");
+        let own = p.own.into_iter().map(|f| Own { id: id(f.id), name: f.name, state: f.state }).collect();
+        let files = p
+            .files
+            .into_iter()
+            .map(|f| Shared { id: id(f.id), name: f.name, modified: f.modified, by: f.by })
+            .collect();
+        Ok(Publication { cmid, own, files, can_upload: p.can_upload })
+    }
+
+    pub async fn publication_file(&self, user: UserId, cmid: i64, id: i64) -> Result<moodle::File> {
+        self.web(user, |w| async move { w.publication_file(cmid, id).await }).await
     }
 
     pub async fn open_file(&self, user: UserId, url: &str) -> Result<moodle::File> {

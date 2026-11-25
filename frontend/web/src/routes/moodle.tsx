@@ -24,7 +24,7 @@ import { toast } from 'sonner'
 import { ErrorView } from '@/components/ErrorView'
 import { Lightbox } from '@/components/Lightbox'
 import { Skeleton } from '@/components/ui/skeleton'
-import { errorText } from '@/lib/api'
+import { errorText, fileUrl } from '@/lib/api'
 import { dueText, safeHtml } from '@/lib/format'
 import { q } from '@/lib/query'
 import {
@@ -110,7 +110,8 @@ export function HitRow({ hit }: { hit: Hit }) {
     </>
   )
   const cls = 'flex items-center gap-3 rounded-lg px-3 py-2 transition-colors hover:bg-white/5'
-  const href = file?.view ?? (module.files.length === 1 && module.type === 'resource' ? module.files[0].view : module.link)
+  const target = file ?? (module.files.length === 1 && module.type === 'resource' ? module.files[0] : undefined)
+  const href = target ? fileUrl(target.id) : module.link
   if (href)
     return (
       <a href={href} target="_blank" rel="noopener noreferrer" className={cls}>
@@ -343,13 +344,13 @@ function FileRow({ f, indent, target }: { f: MoodleFile; indent?: boolean; targe
   const Icon = iconFor(f.name)
   return (
     <div className={cn('group relative flex items-center rounded-lg text-sm transition-colors hover:bg-white/5', indent && 'ml-10', target && 'bg-white/10')}>
-      <a className={rowCls} href={f.view} target="_blank" rel="noopener noreferrer">
+      <a className={rowCls} href={fileUrl(f.id)} target="_blank" rel="noopener noreferrer">
         <Tile icon={Icon} tone={TONES.resource} />
         <span className="min-w-0 flex-1 truncate">{f.name}</span>
         <span className="hidden shrink-0 text-xs text-muted-foreground group-hover:invisible sm:block">{sizeText(f.size)}</span>
       </a>
       <a
-        href={`${f.view}&download=true`}
+        href={fileUrl(f.id, 'download')}
         className="absolute top-1/2 right-1 hidden -translate-y-1/2 rounded p-1.5 text-muted-foreground group-hover:block hover:bg-white/10 hover:text-foreground"
         aria-label="Download"
       >
@@ -431,7 +432,7 @@ function ModuleRow({
         <span className="shrink-0 text-xs text-muted-foreground">{m.files.length}</span>
         <ChevronRight className={cn('size-4 shrink-0 text-muted-foreground transition-transform', expanded && 'rotate-90')} />
       </button>,
-      expanded && m.files.map((f) => <FileRow key={f.url} f={f} indent />),
+      expanded && m.files.map((f) => <FileRow key={f.id} f={f} indent />),
     )
   if (m.type === 'page' && m.files.length)
     return wrap(
@@ -439,7 +440,7 @@ function ModuleRow({
         {name}
         <ChevronRight className={cn('size-4 shrink-0 text-muted-foreground transition-transform', expanded && 'rotate-90')} />
       </button>,
-      expanded && <PageBody url={m.files.find((f) => f.name === 'index.html')?.url ?? m.files[0].url} />,
+      expanded && <PageBody file={(m.files.find((f) => f.name === 'index.html') ?? m.files[0]).id} />,
     )
   if (m.type === 'choice')
     return wrap(
@@ -466,8 +467,8 @@ function ModuleRow({
   )
 }
 
-function PageBody({ url }: { url: string }) {
-  const page = useQuery(moodleQ.page(url))
+function PageBody({ file }: { file: string }) {
+  const page = useQuery(moodleQ.page(file))
   if (page.isPending) return <Skeleton className="mx-2 my-2 ml-12 h-16 rounded-lg" />
   if (page.isError) return <ErrorView error={page.error} retry={() => void page.refetch()} />
   return <Html html={page.data.html} className="mb-2 ml-12 rounded-lg bg-card p-3 text-sm" />

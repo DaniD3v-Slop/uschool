@@ -54,30 +54,32 @@ struct Uploaded {
     itemid: i64,
 }
 
+/// The part of a file address of this site after `pluginfile.php/`, with its query but without token and
+/// `forcedownload`. Errors when `raw` is no file of this site, so the token never leaves it.
+pub fn file_path(base: &Url, raw: &str) -> Result<String> {
+    let url = base.join(raw).map_err(|_| Error::BadUrl("Not a Moodle file address"))?;
+    if url.origin() != base.origin() {
+        return Err(Error::BadUrl("Not a file on this Moodle"));
+    }
+    let rest = url.path().strip_prefix(base.path()).unwrap_or_default();
+    let path = rest
+        .strip_prefix("pluginfile.php/")
+        .or_else(|| rest.strip_prefix("webservice/pluginfile.php/"))
+        .or_else(|| rest.strip_prefix("tokenpluginfile.php/").and_then(|r| Some(r.split_once('/')?.1)))
+        .filter(|p| !p.is_empty())
+        .ok_or(Error::BadUrl("Not a Moodle file (pluginfile.php)"))?;
+    let mut query = url::form_urlencoded::Serializer::new(String::new());
+    query.extend_pairs(url.query_pairs().filter(|(k, _)| k != "token" && k != "forcedownload"));
+    let query = query.finish();
+    Ok(if query.is_empty() { path.to_owned() } else { format!("{path}?{query}") })
+}
+
 impl Client {
-    /// Checks that `raw` is a file of this site (the token must never leave it) and adds the token.
+    /// The web service address of a file of this site (see `file_path`), with the token.
     pub fn file_url(&self, raw: &str, token: &str) -> Result<Url> {
-        let mut url = self.base.join(raw).map_err(|_| Error::BadUrl("Not a Moodle file address"))?;
-        if url.origin() != self.base.origin() {
-            return Err(Error::BadUrl("Not a file on this Moodle"));
-        }
-        let root = self.base.path();
-        let rest = url.path().strip_prefix(root).ok_or(Error::BadUrl("Not a Moodle file (pluginfile.php)"))?;
-        let path = if rest.starts_with("pluginfile.php/") {
-            format!("{root}webservice/{rest}")
-        } else if rest.starts_with("webservice/pluginfile.php/") || rest.starts_with("tokenpluginfile.php/") {
-            url.path().to_owned()
-        } else {
-            return Err(Error::BadUrl("Not a Moodle file (pluginfile.php)"));
-        };
-        url.set_path(&path);
-        url.set_fragment(None);
-        let query: Vec<(String, String)> = url
-            .query_pairs()
-            .filter(|(k, _)| k != "token" && k != "forcedownload")
-            .map(|(k, v)| (k.into_owned(), v.into_owned()))
-            .collect();
-        url.query_pairs_mut().clear().extend_pairs(query).append_pair("token", token);
+        let path = file_path(&self.base, raw)?;
+        let mut url = self.url(&format!("webservice/pluginfile.php/{path}"));
+        url.query_pairs_mut().append_pair("token", token);
         Ok(url)
     }
 
@@ -134,7 +136,9 @@ mod tests {
         let c = client("https://moodle.test/sub");
         let url = c.file_url("/sub/pluginfile.php/5/a.pdf?forcedownload=1&token=old", "TK").unwrap();
         assert_eq!(url.as_str(), "https://moodle.test/sub/webservice/pluginfile.php/5/a.pdf?token=TK");
-        assert!(c.file_url("https://moodle.test/sub/tokenpluginfile.php/x/5/a.pdf", "TK").is_ok());
+        let key = "https://moodle.test/sub/tokenpluginfile.php/key/5/a%20b.pdf?forcedownload=1&v=2";
+        assert_eq!(file_path(&c.base, key).unwrap(), "5/a%20b.pdf?v=2");
+        assert_eq!(file_path(&c.base, "pluginfile.php/5/a%20b.pdf?v=2").unwrap(), "5/a%20b.pdf?v=2");
         for bad in [
             "https://evil.test/sub/pluginfile.php/5/a",
             "http://moodle.test/sub/pluginfile.php/5/a",

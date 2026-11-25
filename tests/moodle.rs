@@ -4,6 +4,7 @@ mod common;
 
 use axum::{body::Body, http::Request};
 use common::{body, body_json, json};
+use school::file::FileId;
 use serde_json::{Value, json};
 use url::Url;
 use wiremock::{
@@ -381,11 +382,9 @@ async fn files_stream_from_the_site_only() {
         .mount(&mock)
         .await;
 
-    let other = s.get("/api/v1/moodle/file?url=https%3A%2F%2Fevil.example%2Fpluginfile.php%2F1%2Fa").await;
-    assert_eq!(other.status(), 400);
+    assert_eq!(s.get(&FileId::href("moodle:file:1/../../login/index.php")).await.status(), 400);
 
-    let url = format!("{}/pluginfile.php/1/a.html", mock.uri());
-    let res = s.get(&format!("/api/v1/moodle/file?url={}", urlencoding(&url))).await;
+    let res = s.get(&FileId::href("moodle:file:1/a.html")).await;
     assert_eq!(res.status(), 200);
     // HTML downloads instead of running on the hub's origin.
     assert!(common::header(&res, "content-disposition").starts_with("attachment"));
@@ -393,10 +392,6 @@ async fn files_stream_from_the_site_only() {
     let seen = mock.received_requests().await.unwrap();
     let get = seen.iter().find(|r| r.url.path().ends_with("a.html")).unwrap();
     assert!(get.url.query().unwrap().contains("token=TK1"));
-}
-
-fn urlencoding(s: &str) -> String {
-    url::form_urlencoded::byte_serialize(s.as_bytes()).collect()
 }
 
 /// The website session: its cookie rides along through on-site redirects, an off-site one is refused.
@@ -436,11 +431,11 @@ async fn the_website_session_keeps_its_cookie_on_the_site() {
         .mount(&mock)
         .await;
 
-    let res = s.get("/api/v1/moodle/publications/9/files/3").await;
+    let res = s.get(&FileId::href("moodle:pub:9:3")).await;
     assert_eq!(res.status(), 200);
     assert_eq!(body(res).await, b"PDF");
 
     let away = ResponseTemplate::new(302).insert_header("location", "https://elsewhere.example/x");
     Mock::given(path("/mod/publication/view.php")).respond_with(away).with_priority(1).mount(&mock).await;
-    assert_eq!(s.get("/api/v1/moodle/publications/9/files/4").await.status(), 502);
+    assert_eq!(s.get(&FileId::href("moodle:pub:9:4")).await.status(), 502);
 }

@@ -66,7 +66,7 @@ Two ways in, both with that login:
 
 ## Files
 
-Moodle file addresses (`pluginfile.php`) only work with the key, so the browser never gets them: every file goes through `/api/v1/moodle/file?url=`, which only fetches addresses on the Moodle host itself and adds the key there. Embedded images and links in teacher text are rewritten to that route while the HTML is sanitized (ammonia). Redirects aren't followed and transport errors drop the address: never log a file address yourself.
+Moodle file addresses (`pluginfile.php`) only work with the key, so the browser never gets them: every file goes through `/api/v1/files/{id}` with a `moodle:file:` id, the part of the address after `pluginfile.php/`. The server only fetches it on the Moodle host itself and adds the key there. Embedded images and links in teacher text are rewritten to that route while the HTML is sanitized (ammonia). Redirects aren't followed and transport errors drop the address: never log a file address yourself.
 
 ## Hand-in (assignments)
 

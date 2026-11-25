@@ -19,9 +19,9 @@ use super::{
 use crate::{
     App,
     db::UserId,
-    error::Result,
+    error::{Error, Result},
     extract::{Json as Payload, Path, Query},
-    file,
+    file::{self, FileId},
 };
 
 pub fn routes() -> Router<App> {
@@ -36,9 +36,7 @@ pub fn routes() -> Router<App> {
         .route("/api/v1/moodle/choices/{cmid}", get(choice).post(answer_choice))
         .route("/api/v1/moodle/publications/{cmid}", get(publication).post(change_publication))
         .route("/api/v1/moodle/publications/{cmid}/zip", get(publication_zip))
-        .route("/api/v1/moodle/publications/{cmid}/files/{id}", get(publication_file))
         .route("/api/v1/moodle/uploads", post(upload))
-        .route("/api/v1/moodle/file", get(file))
         .route("/api/v1/moodle/page", get(page))
         .route("/api/v1/moodle/login", get(login).post(set_login))
 }
@@ -157,25 +155,9 @@ async fn change_publication(
     Ok(Json(m.publication(user, cmid).await?))
 }
 
-#[derive(Deserialize)]
-struct Download {
-    #[serde(default)]
-    download: bool,
-}
-
 async fn publication_zip(State(app): State<App>, user: UserId, Path(cmid): Path<i64>) -> Result<Response> {
     let f = app.moodle.web(user, |w| async move { w.publication_zip(cmid).await }).await?;
-    Ok(stream(f, true))
-}
-
-async fn publication_file(
-    State(app): State<App>,
-    user: UserId,
-    Path((cmid, id)): Path<(i64, i64)>,
-    Query(q): Query<Download>,
-) -> Result<Response> {
-    let f = app.moodle.web(user, |w| async move { w.publication_file(cmid, id).await }).await?;
-    Ok(stream(f, q.download))
+    Ok(file::moodle(f, true))
 }
 
 #[derive(Deserialize)]
@@ -197,37 +179,16 @@ async fn upload(
 }
 
 #[derive(Deserialize)]
-struct FileQuery {
-    url: String,
-    #[serde(default)]
-    download: bool,
-}
-
-/// Moodle drops the charset; its text files are UTF-8.
-fn stream(f: moodle::File, download: bool) -> Response {
-    let mime = if f.mime.starts_with("text/") { format!("{}; charset=utf-8", f.mime) } else { f.mime };
-    file::response(
-        &mime,
-        &f.name,
-        !download,
-        f.size,
-        "private, max-age=300",
-        Body::from_stream(f.response.bytes_stream()),
-    )
-}
-
-async fn file(State(app): State<App>, user: UserId, Query(q): Query<FileQuery>) -> Result<Response> {
-    Ok(stream(app.moodle.open_file(user, &q.url).await?, q.download))
-}
-
-#[derive(Deserialize)]
 struct PageQuery {
-    url: String,
+    file: FileId,
 }
 
 /// The website sanitizes the HTML again before showing it.
 async fn page(State(app): State<App>, user: UserId, Query(q): Query<PageQuery>) -> Result<Json<Value>> {
-    Ok(Json(json!({"html": app.moodle.page_html(user, &q.url).await?})))
+    let FileId::Moodle(path) = q.file else {
+        return Err(Error::bad("Not a Moodle file"));
+    };
+    Ok(Json(json!({"html": app.moodle.page_html(user, &format!("pluginfile.php/{path}")).await?})))
 }
 
 async fn login(State(app): State<App>, user: UserId) -> Result<Json<Value>> {

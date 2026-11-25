@@ -54,15 +54,27 @@ that isn't connected is left out and one that fails lands in `failed`.
 (`[{id, name, original, hidden}]` in the own order) a team's. A team opens with its channels' chat routes, a Moodle
 course with `/api/v1/moodle/courses/{courseId}`.
 
+## Files
+
+Every file of every service opens at one route by its file id, which listings carry and which names its source:
+`drive:{drive}:{item}` (Teams channel files and assignment files, through Graph), `moodle:file:{path}` (a file of the
+Moodle site) and `moodle:pub:{cmid}:{id}` (a file of a Moodle publication). Pasted chat images
+(`/api/v1/microsoft/media`) and book pages belong to their message and book and stay there.
+
+| Method | Path | Returns |
+|---|---|---|
+| GET | `/api/v1/files/{id}?download=&web=` | the file: PDF, images, text, video and audio inline, Office files from Teams converted to PDF, the rest as download; `download=true` always downloads. `web=true` redirects (302) to the file's Office page (Teams files only) |
+| GET | `/api/v1/files/{id}/children` | `{items}` of a Teams folder, folders first |
+
+A Teams folder item: `{id, name, folder, count, size, modified, webUrl}` (`count` for folders). An unknown id is
+`bad_request`. Files of Moodle go through the server because they need the Moodle key, which the browser never sees.
+
 ## Teams, names, files
 
 | Method | Path | Returns |
 |---|---|---|
 | GET | `/api/v1/microsoft/teams` | `Team[]` with channels, in the order and with the names of the course list (Microsoft's list is cached 10 min, prefs apply at once). A channel id opens with the chat routes |
-| GET | `/api/v1/microsoft/teams/{teamId}/channels/{channelId}/files` | the channel's folder: `{drive, id, name, webUrl, items}` |
-| GET | `/api/v1/microsoft/drives/{drive}/items/{item}/children` | `{items}` of a subfolder, folders first |
-| GET | `/api/v1/microsoft/drives/{drive}/items/{item}/view?download=` | the file itself: PDF, images, text, video, audio inline; Office files converted to PDF; the rest as download |
-| GET | `/api/v1/microsoft/files/open?url=` | 302 to the SharePoint page of a Graph drive item (assignment material) |
+| GET | `/api/v1/microsoft/teams/{teamId}/channels/{channelId}/files` | the channel's folder: `{id, name, webUrl, items}`; its files and subfolders open with the files routes |
 
 Team and channel: `{id, name, original, hidden}`. `original` is always Microsoft's name (use it for logic such as finding the main channel `General` / `Allgemein`).
 
@@ -101,7 +113,7 @@ to `failed` while the others still list.
 
 | Method | Path | Returns |
 |---|---|---|
-| GET | `/api/v1/microsoft/assignments/{classId}/{id}` | assignment with instructions, resources and own submission; `canEdit` (add files, turn in) while the work is `working`, `returned` or `reassigned` (returned for revision) |
+| GET | `/api/v1/microsoft/assignments/{classId}/{id}` | assignment with instructions, resources and own submission; `canEdit` (add files, turn in) while the work is `working`, `returned` or `reassigned` (returned for revision). A resource is `{id, name, kind, file, url}`: `file` is the file id of a Teams file, `url` any other link |
 | POST | `/api/v1/microsoft/assignments/{classId}/{id}/files?name=` | raw file body (max 250 MB) -> added to the own work |
 | DELETE | `/api/v1/microsoft/assignments/{classId}/{id}/files/{rid}` | removes a file from the own work |
 | POST | `/api/v1/microsoft/assignments/{classId}/{id}/turn-in`, `/undo-turn-in` | 204 |
@@ -153,6 +165,8 @@ The school Moodle (`MOODLE_URL`, default moodle.spengergasse.at) through its mob
 login (in `school.db`), checked once at Moodle before it is stored; a rejected login blocks that user's Moodle calls until
 the login is changed. Reads are cached for 60 s on the server; `POST /api/v1/moodle/refresh` drops the user's cache (the
 reload button). Times are ISO UTC.
+A file in a listing is `{id, name, mime, size, modified}` with its file id; images and links to the site's files in
+teacher HTML point at the files route.
 Errors: 409 `not_connected` (no login, or Moodle rejects it); `bad_request`, `not_found` and `upstream` with Moodle's message.
 
 | Route | What |
@@ -163,16 +177,14 @@ Errors: 409 `not_connected` (no login, or Moodle rejects it); `bad_request`, `no
 | `GET /api/v1/moodle/courses/{id}/grades` | every grade item, graded or not (the website uses `grades` of the course instead): `name, type, total, cmid, grade, range, percentage, weight, feedback, gradedAt` |
 | `GET /api/v1/moodle/assignments/{cmid}?course=` | the assignment: `description (HTML), attachments, due, cutoff, files, maxFiles, maxBytes, onlineText, submitButton, submission {status, canEdit, needsSubmit, files, text}, feedback` |
 | `GET /api/v1/moodle/choices/{cmid}?course=` | a choice activity: `{name, intro (HTML), multiple, answered, canAnswer, note, options[], unanswered[]}`, an option has `id, text, checked, disabled, count, max, people[]` |
-| `GET /api/v1/moodle/publications/{cmid}` | a publication (student files): `{own[] {id, name, state}, files[] {id, name, modified, by}, canUpload}`. The plugin has no app API: read from the Moodle website with a session logged in with the stored password |
-| `GET /api/v1/moodle/publications/{cmid}/files/{id}?download=` | one of its files, inline like `/file` |
+| `GET /api/v1/moodle/publications/{cmid}` | a publication (student files): `{own[] {id, name, state}, files[] {id, name, modified, by}, canUpload}`, `id` the file id. The plugin has no app API: read from the Moodle website with a session logged in with the stored password |
 | `POST /api/v1/moodle/publications/{cmid}` | `{add: [upload ids], remove: [file names]}` changes the own files through Moodle's own Edit/upload form (limits checked first; a new file with a taken name replaces it; visible to everyone) -> the publication afterwards |
 | `GET /api/v1/moodle/publications/{cmid}/zip` | all published files as one zip (Moodle builds it) |
 | `POST /api/v1/moodle/choices/{cmid}?course=` | `{options: [ids]}` picks for real -> the choice afterwards |
 | `POST /api/v1/moodle/uploads?name=` | raw file body (max 100 MB) -> `{id, size}`; waits an hour at most for a submission |
 | `POST /api/v1/moodle/assignments/{cmid}/submission?course=` | `{add: [upload ids], remove: [file names], text}` -> the assignment afterwards. Files already there are kept |
 | `POST /api/v1/moodle/assignments/{cmid}/submit?course=` | submits a draft for grading (assignments with a submit button) -> the assignment afterwards |
-| `GET /api/v1/moodle/file?url=&download=` | a Moodle file (`view` of a file): PDF, images, text, media inline, the rest as download. Only addresses on the Moodle itself |
-| `GET /api/v1/moodle/page?url=` | `{html}` of a page activity (untrusted: sanitize) |
+| `GET /api/v1/moodle/page?file=` | `{html}` of a page activity (untrusted: sanitize); `file` is the file id of its `index.html` |
 | `GET/POST /api/v1/moodle/login` | `{configured, url, user, blocked}` / `{user, password, url?}`; the password is never returned, empty keeps it |
 
 ## Books (digi4school)

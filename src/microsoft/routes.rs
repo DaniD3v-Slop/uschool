@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 
 use std::sync::Arc;
 
-use super::{Microsoft, chats, mail, teams::DRIVE_ID};
+use super::{Microsoft, chats, mail};
 use crate::{
     App,
     db::UserId,
@@ -51,14 +51,11 @@ pub fn routes() -> Router<App> {
         .route("/api/v1/microsoft/media", get(media))
         .route("/api/v1/microsoft/teams", get(async |Ms(ms): Ms| Ok::<_, Error>(Json(ms.teams().await?))))
         .route("/api/v1/microsoft/teams/{team}/channels/{channel}/files", get(channel_files))
-        .route("/api/v1/microsoft/drives/{drive}/items/{item}/children", get(folder))
-        .route("/api/v1/microsoft/drives/{drive}/items/{item}/view", get(view))
         .route("/api/v1/microsoft/assignments/{class}/{id}", get(assignment))
         .route("/api/v1/microsoft/assignments/{class}/{id}/files", post(upload))
         .route("/api/v1/microsoft/assignments/{class}/{id}/files/{resource}", delete(remove_file))
         .route("/api/v1/microsoft/assignments/{class}/{id}/turn-in", post(turn_in))
         .route("/api/v1/microsoft/assignments/{class}/{id}/undo-turn-in", post(undo_turn_in))
-        .route("/api/v1/microsoft/files/open", get(open_file))
         .route("/api/v1/microsoft/mail", get(mails))
         .route(
             "/api/v1/microsoft/mail/unread",
@@ -90,10 +87,6 @@ pub fn routes() -> Router<App> {
 
 fn mail_ids(ids: &[&str]) -> Result<()> {
     if ids.iter().all(|i| mail::ID.is_match(i)) { Ok(()) } else { Err(Error::bad_id()) }
-}
-
-fn ids(ids: &[&str]) -> Result<()> {
-    if ids.iter().all(|i| DRIVE_ID.is_match(i)) { Ok(()) } else { Err(Error::bad_id()) }
 }
 
 async fn status(Ms(ms): Ms) -> Result<Json<Value>> {
@@ -181,22 +174,10 @@ async fn channel_files(
     Ok(Json(ms.channel_folder(&team, &channel).await?))
 }
 
-async fn folder(Ms(ms): Ms, Path((drive, item)): Path<(String, String)>) -> Result<Json<super::teams::Folder>> {
-    ids(&[&drive, &item])?;
-    Ok(Json(ms.folder(&drive, &item).await?))
-}
-
 #[derive(Deserialize)]
 struct Download {
     #[serde(default)]
     download: bool,
-}
-
-async fn view(Ms(ms): Ms, Path((drive, item)): Path<(String, String)>, Query(q): Query<Download>) -> Result<Response> {
-    ids(&[&drive, &item])?;
-    let d = ms.download(&drive, &item).await?;
-    let (len, body) = (d.body.content_length(), Body::from_stream(d.body.bytes_stream()));
-    Ok(file::response(&d.mime, &d.name, d.inline && !q.download, len, "private, max-age=300", body))
 }
 
 async fn assignment(Ms(ms): Ms, Path((class, id)): Path<(String, String)>) -> Result<Json<super::assignments::Detail>> {
@@ -239,12 +220,6 @@ async fn undo_turn_in(Ms(ms): Ms, Path((class, id)): Path<(String, String)>) -> 
 }
 
 /// Assignment files are Graph drive item URLs; the browser goes to their SharePoint page.
-async fn open_file(Ms(ms): Ms, Query(q): Query<UrlQuery>) -> Result<Response> {
-    let (drive, item) = ms.drive_item(&q.url).ok_or_else(|| Error::bad("Not a drive item"))?;
-    let target = ms.web_url(&drive, &item).await?;
-    Ok((StatusCode::FOUND, [(header::LOCATION, target.to_string())]).into_response())
-}
-
 #[derive(Deserialize)]
 struct MailQuery {
     #[serde(default)]

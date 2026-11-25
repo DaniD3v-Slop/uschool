@@ -4,6 +4,7 @@ import { ChevronRight, Download, ExternalLink, File, FileImage, FileSpreadsheet,
 import { ErrorView } from '@/components/ErrorView'
 import { Skeleton } from '@/components/ui/skeleton'
 import { shortTime } from '@/lib/format'
+import { fileUrl } from '@/lib/api'
 import { q } from '@/lib/query'
 import type { DriveItem } from '@/lib/types'
 import { cn } from '@/lib/utils'
@@ -25,16 +26,12 @@ function size(n: number | null) {
   return `${(n / 1024 ** 2).toFixed(1)} MB`
 }
 
-const viewUrl = (drive: string, id: string, download = false) =>
-  `/api/v1/microsoft/drives/${encodeURIComponent(drive)}/items/${encodeURIComponent(id)}/view${download ? '?download=true' : ''}`
-
 /** Files tab of a channel: its SharePoint folder, browsable, files open in the browser. */
 export function ChannelFiles({ teamId, channelId }: { teamId: string; channelId: string }) {
   const root = useQuery(q.channelFiles(teamId, channelId))
   const [path, setPath] = useState<{ id: string; name: string }[]>([])
-  const drive = root.data?.drive ?? ''
   const current = path[path.length - 1]
-  const sub = useQuery({ ...q.folder(drive, current?.id ?? ''), enabled: !!current && !!drive })
+  const sub = useQuery({ ...q.folder(current?.id ?? ''), enabled: !!current })
   const list = current ? sub : root
 
   return (
@@ -69,14 +66,14 @@ export function ChannelFiles({ teamId, channelId }: { teamId: string; channelId:
         {list.isPending && Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="mx-2 mb-2 h-10 rounded-lg" />)}
         {list.data && !list.data.items.length && <p className="p-10 text-center text-muted-foreground">Empty</p>}
         {list.data?.items.map((it) => (
-          <Row key={it.id} it={it} drive={drive} open={() => setPath([...path, { id: it.id, name: it.name }])} />
+          <Row key={it.id} it={it} open={() => setPath([...path, { id: it.id, name: it.name }])} />
         ))}
       </div>
     </div>
   )
 }
 
-function Row({ it, drive, open }: { it: DriveItem; drive: string; open: () => void }) {
+function Row({ it, open }: { it: DriveItem; open: () => void }) {
   const Icon = it.folder ? Folder : iconFor(it.name)
   const body = (
     <>
@@ -96,13 +93,13 @@ function Row({ it, drive, open }: { it: DriveItem; drive: string; open: () => vo
           {body}
         </button>
       ) : (
-        <a className={cls} href={viewUrl(drive, it.id)} target="_blank" rel="noopener noreferrer">
+        <a className={cls} href={fileUrl(it.id)} target="_blank" rel="noopener noreferrer">
           {body}
         </a>
       )}
       {!it.folder && (
         <a
-          href={viewUrl(drive, it.id, true)}
+          href={fileUrl(it.id, 'download')}
           className="mr-1 rounded p-1.5 text-muted-foreground opacity-0 group-hover:opacity-100 hover:bg-white/10 hover:text-foreground"
           aria-label="Download"
         >

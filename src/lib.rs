@@ -94,6 +94,7 @@ pub fn router(app: App) -> Router {
         .merge(books::routes::routes())
         .merge(tasks::routes())
         .merge(courses::routes())
+        .merge(file::routes())
         .merge(mcp::token_routes())
         .route_layer(middleware::from_fn_with_state(app.clone(), auth::require));
 

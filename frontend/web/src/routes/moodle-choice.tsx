@@ -6,7 +6,7 @@ import { ErrorView } from '@/components/ErrorView'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
-import { errorText } from '@/lib/api'
+import { errorText, fileUrl } from '@/lib/api'
 import { safeHtml } from '@/lib/format'
 import { moodleApi, moodleQ } from '@/lib/moodle'
 import { cn } from '@/lib/utils'
@@ -139,7 +139,6 @@ export function PublicationBody({ cmid }: { cmid: number; url: string }) {
   if (pub.isPending) return <Skeleton className="my-2 ml-12 h-24 rounded-lg" />
   if (pub.isError || !pub.data) return <ErrorView error={pub.error} retry={() => void pub.refetch()} />
   const p = pub.data
-  const file = (id: number) => `/api/v1/moodle/publications/${cmid}/files/${id}`
   const t = term.trim().toLowerCase()
   const shown = t ? p.files.filter((f) => f.name.toLowerCase().includes(t) || f.by.toLowerCase().includes(t)) : p.files
 
@@ -162,15 +161,15 @@ export function PublicationBody({ cmid }: { cmid: number; url: string }) {
     )
   }
 
-  const row = (f: { id: number; name: string; by?: string; state?: string }, remove?: () => void) => (
+  const row = (f: { id: string; name: string; by?: string; state?: string }, remove?: () => void) => (
     <div key={f.id} className="group flex items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-white/5">
       <FileText className="size-4 shrink-0 text-muted-foreground" />
-      <a href={file(f.id)} target="_blank" rel="noopener noreferrer" className="flex min-w-0 flex-1 items-center gap-3">
+      <a href={fileUrl(f.id)} target="_blank" rel="noopener noreferrer" className="flex min-w-0 flex-1 items-center gap-3">
         <span className="min-w-0 flex-1 truncate">{f.name}</span>
         {f.by && <span className="hidden max-w-40 shrink-0 truncate text-xs text-muted-foreground sm:block">{f.by}</span>}
       </a>
       {f.state && <CheckCircle2 className="size-4 shrink-0 text-primary" aria-label={f.state} />}
-      <a href={`${file(f.id)}?download=true`} className="shrink-0 rounded p-1 text-muted-foreground hover:bg-white/10 hover:text-foreground" aria-label="Download">
+      <a href={fileUrl(f.id, 'download')} className="shrink-0 rounded p-1 text-muted-foreground hover:bg-white/10 hover:text-foreground" aria-label="Download">
         <Download className="size-4" />
       </a>
       {remove && (

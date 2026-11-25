@@ -1,12 +1,113 @@
-//! Files passed on from a school service (AI-written). Whoever uploaded a file chose its type, so only types that
-//! can't run script open in the browser, and a sandbox CSP covers a type the browser reads differently.
+//! Files passed on from a school service, all at `/api/v1/files/{id}` (AI-written). Whoever uploaded a file chose
+//! its type, so only types that can't run script open in the browser, and a sandbox CSP covers a type the browser
+//! reads differently.
 
 use axum::{
+    Json, Router,
     body::Body,
-    http::{HeaderMap, HeaderValue, header},
+    extract::State,
+    http::{HeaderMap, HeaderValue, StatusCode, header},
     response::{IntoResponse, Response},
+    routing::get,
 };
 use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
+use serde::Deserialize;
+
+use crate::{
+    App,
+    db::UserId,
+    error::{Error, Result},
+    extract::{Path, Query},
+    microsoft::teams::{DRIVE_ID, Folder},
+};
+
+/// A file id names its source: `drive:{drive}:{item}` (Teams and OneDrive through Graph), `moodle:file:{path}` (a
+/// file of the Moodle site, the part after `pluginfile.php/`) or `moodle:pub:{cmid}:{id}` (a publication's file).
+#[derive(Deserialize, Debug, PartialEq, Eq)]
+#[serde(try_from = "String")]
+pub enum FileId {
+    Drive(String, String),
+    Moodle(String),
+    Published(i64, i64),
+}
+
+impl TryFrom<String> for FileId {
+    type Error = &'static str;
+
+    fn try_from(id: String) -> Result<Self, Self::Error> {
+        let parsed = if let Some(rest) = id.strip_prefix("drive:") {
+            rest.split_once(':')
+                .filter(|(d, i)| DRIVE_ID.is_match(d) && DRIVE_ID.is_match(i))
+                .map(|(d, i)| Self::Drive(d.to_owned(), i.to_owned()))
+        } else if let Some(path) = id.strip_prefix("moodle:file:") {
+            (!path.is_empty()).then(|| Self::Moodle(path.to_owned()))
+        } else {
+            id.strip_prefix("moodle:pub:")
+                .and_then(|rest| rest.split_once(':'))
+                .and_then(|(cmid, f)| Some(Self::Published(cmid.parse().ok()?, f.parse().ok()?)))
+        };
+        parsed.ok_or("unknown file id")
+    }
+}
+
+impl FileId {
+    pub fn drive(drive: &str, item: &str) -> String {
+        format!("drive:{drive}:{item}")
+    }
+
+    /// The website's address of the file.
+    pub fn href(id: &str) -> String {
+        format!("/api/v1/files/{}", utf8_percent_encode(id, NON_ALPHANUMERIC))
+    }
+}
+
+pub fn routes() -> Router<App> {
+    Router::new().route("/api/v1/files/{id}", get(open)).route("/api/v1/files/{id}/children", get(children))
+}
+
+#[derive(Deserialize)]
+struct Open {
+    /// As a download even when the browser could show it.
+    #[serde(default)]
+    download: bool,
+    /// A redirect to the file's own web page (Office on the web); Graph files only.
+    #[serde(default)]
+    web: bool,
+}
+
+async fn open(State(app): State<App>, user: UserId, Path(id): Path<FileId>, Query(q): Query<Open>) -> Result<Response> {
+    match id {
+        FileId::Drive(drive, item) => {
+            let ms = app.ms.get(user)?;
+            if q.web {
+                let target = ms.web_url(&drive, &item).await?;
+                return Ok((StatusCode::FOUND, [(header::LOCATION, target.to_string())]).into_response());
+            }
+            let d = ms.download(&drive, &item).await?;
+            let (len, body) = (d.body.content_length(), Body::from_stream(d.body.bytes_stream()));
+            Ok(response(&d.mime, &d.name, d.inline && !q.download, len, "private, max-age=300", body))
+        }
+        _ if q.web => Err(Error::bad("Only Teams files have a web page")),
+        FileId::Moodle(path) => {
+            Ok(moodle(app.moodle.open_file(user, &format!("pluginfile.php/{path}")).await?, q.download))
+        }
+        FileId::Published(cmid, f) => Ok(moodle(app.moodle.publication_file(user, cmid, f).await?, q.download)),
+    }
+}
+
+/// A Graph folder's files, folders first.
+async fn children(State(app): State<App>, user: UserId, Path(id): Path<FileId>) -> Result<Json<Folder>> {
+    let FileId::Drive(drive, item) = id else {
+        return Err(Error::bad("Only Teams folders have children"));
+    };
+    Ok(Json(app.ms.get(user)?.folder(&drive, &item).await?))
+}
+
+/// A Moodle file; Moodle drops the charset, and its text files are UTF-8.
+pub fn moodle(f: moodle::File, download: bool) -> Response {
+    let mime = if f.mime.starts_with("text/") { format!("{}; charset=utf-8", f.mime) } else { f.mime };
+    response(&mime, &f.name, !download, f.size, "private, max-age=300", Body::from_stream(f.response.bytes_stream()))
+}
 
 /// Images any `<img>` may show; the Teams media proxy serves only these.
 pub const RASTER: [&str; 4] = ["image/png", "image/jpeg", "image/gif", "image/webp"];
@@ -53,4 +154,20 @@ pub fn disposition(inline: bool, name: &str) -> HeaderValue {
     let kind = if inline { "inline" } else { "attachment" };
     let value = format!("{kind}; filename*=UTF-8''{}", utf8_percent_encode(name, NON_ALPHANUMERIC));
     HeaderValue::try_from(value).expect("percent-encoded header value")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::FileId;
+
+    #[test]
+    fn file_ids_name_their_source() {
+        let parse = |s: &str| FileId::try_from(s.to_owned()).ok();
+        assert_eq!(parse("drive:b!x-1:01AB"), Some(FileId::Drive("b!x-1".into(), "01AB".into())));
+        assert_eq!(parse("moodle:file:5/a%20b.pdf?v=2"), Some(FileId::Moodle("5/a%20b.pdf?v=2".into())));
+        assert_eq!(parse("moodle:pub:9:3"), Some(FileId::Published(9, 3)));
+        for bad in ["drive:a/b:c", "drive:a", "moodle:file:", "moodle:pub:9", "moodle:pub:x:3", "teams:1", ""] {
+            assert_eq!(parse(bad), None, "{bad}");
+        }
+    }
 }

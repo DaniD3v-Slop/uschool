@@ -18,8 +18,7 @@ export const q = {
   teams: () => queryOptions({ queryKey: ['teams'], queryFn: api.teams, staleTime: 10 * 60_000 }),
   channelFiles: (teamId: string, channelId: string) =>
     queryOptions({ queryKey: ['files', teamId, channelId], queryFn: () => api.channelFiles(teamId, channelId), staleTime: 60_000 }),
-  folder: (drive: string, item: string) =>
-    queryOptions({ queryKey: ['folder', drive, item], queryFn: () => api.folder(drive, item), staleTime: 60_000 }),
+  folder: (id: string) => queryOptions({ queryKey: ['folder', id], queryFn: () => api.folder(id), staleTime: 60_000 }),
   mailList: (folder: string, search: string) =>
     infiniteQueryOptions({
       queryKey: ['mail', folder, search],

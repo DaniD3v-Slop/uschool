@@ -6,7 +6,7 @@ import { ErrorView } from '@/components/ErrorView'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Textarea } from '@/components/ui/textarea'
-import { errorText } from '@/lib/api'
+import { errorText, fileUrl } from '@/lib/api'
 import { dueText, longTime, safeHtml } from '@/lib/format'
 import { moodleApi, moodleQ, sizeText, type MoodleAssignment, type MoodleFile } from '@/lib/moodle'
 import { cn } from '@/lib/utils'
@@ -93,7 +93,7 @@ export function MoodleAssignmentView({ cmid, courseId, onClose }: { cmid: number
                   <div className="tm-msg text-sm" dangerouslySetInnerHTML={{ __html: safeHtml(a.data.feedback.comments) }} />
                 )}
                 {a.data.feedback.files.map((f) => (
-                  <FileLink key={f.url} f={f} />
+                  <FileLink key={f.id} f={f} />
                 ))}
               </section>
             )}
@@ -108,7 +108,7 @@ function FileLink({ f, onRemove, busy }: { f: MoodleFile; onRemove?: () => void;
   return (
     <div className="flex items-center gap-2 rounded-lg bg-white/5 px-3 py-2 text-sm">
       <FileText className="size-4 shrink-0 text-muted-foreground" />
-      <a href={f.view} target="_blank" rel="noopener noreferrer" className="min-w-0 flex-1 truncate hover:underline">
+      <a href={fileUrl(f.id)} target="_blank" rel="noopener noreferrer" className="min-w-0 flex-1 truncate hover:underline">
         {f.name}
       </a>
       <span className="shrink-0 text-xs text-muted-foreground">{sizeText(f.size)}</span>
@@ -132,7 +132,7 @@ function Files({ title, items }: { title: string; items: MoodleFile[] }) {
       <h3 className="mb-2 text-xs font-medium tracking-wide text-muted-foreground uppercase">{title}</h3>
       <div className="flex flex-col gap-1.5">
         {items.map((f) => (
-          <FileLink key={f.url} f={f} />
+          <FileLink key={f.id} f={f} />
         ))}
       </div>
     </section>
@@ -218,7 +218,7 @@ function MyWork({ a }: { a: MoodleAssignment }) {
       <div className="flex flex-col gap-1.5">
         {sub.files.map((f) => (
           <FileLink
-            key={f.url}
+            key={f.id}
             f={f}
             busy={busy}
             onRemove={sub.canEdit ? () => void run(() => moodleApi.change(a.cmid, a.courseId, { remove: [f.name] })) : undefined}

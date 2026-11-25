@@ -14,6 +14,7 @@ use url::Url;
 use super::{COMPONENT, Microsoft, check, show, teams::DRIVE_ID, text};
 use crate::{
     error::{Error, Result, Service},
+    file::FileId,
     tasks::{CourseRef, Task, TaskState},
 };
 
@@ -73,6 +74,9 @@ pub struct Resource {
     pub id: Option<String>,
     pub name: String,
     pub kind: String,
+    /// A Graph file, opened at `/api/v1/files/{file}`.
+    pub file: Option<String>,
+    /// Any other link.
     pub url: Option<String>,
 }
 
@@ -101,14 +105,15 @@ impl Microsoft {
         let res = &r["resource"];
         let mut url =
             text(&res["link"]).or_else(|| text(&res["fileUrl"])).or_else(|| text(&r["webUrl"])).map(str::to_owned);
-        if let Some(u) = url.as_mut().filter(|u| u.starts_with(&self.drives_prefix())) {
-            // Graph items open through our redirect.
-            *u = format!("/api/v1/microsoft/files/open?url={}", utf8_percent_encode(u, COMPONENT));
+        let file = url.as_deref().and_then(|u| self.drive_item(u)).map(|(drive, item)| FileId::drive(&drive, &item));
+        if file.is_some() {
+            url = None;
         }
         Resource {
             id: string(&r["id"]),
             name: res["displayName"].as_str().unwrap_or_default().to_owned(),
             kind: res["@odata.type"].as_str().unwrap_or_default().rsplit('.').next().unwrap_or_default().to_owned(),
+            file,
             url,
         }
     }

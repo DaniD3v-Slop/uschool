@@ -6,7 +6,7 @@ import { toast } from 'sonner'
 import { ErrorView } from '@/components/ErrorView'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
-import { api, errorText } from '@/lib/api'
+import { api, errorText, fileUrl } from '@/lib/api'
 import { dueText, longTime, safeHtml } from '@/lib/format'
 import { q, queryClient } from '@/lib/query'
 import type { AssignmentDetail, Resource } from '@/lib/types'
@@ -18,6 +18,9 @@ const STATUS: Record<string, string> = {
   returned: 'Returned',
   reassigned: 'Returned for revision',
 }
+
+/** Teams files open on their Office page, as in Teams, so own work can be edited there. */
+const link = (r: Resource) => (r.file ? fileUrl(r.file, 'web') : r.url)
 
 export function AssignmentPage() {
   const { classId, id } = useParams({ from: '/shell/assignments/$classId/$id' })
@@ -206,8 +209,8 @@ function MyWork({ a }: { a: AssignmentDetail }) {
         {sub.resources.map((r) => (
           <div key={r.id} className="flex items-center gap-2 rounded-lg bg-white/5 px-3 py-2 text-sm">
             <FileText className="size-4 shrink-0 text-muted-foreground" />
-            {r.url ? (
-              <a href={r.url} target="_blank" rel="noopener noreferrer" className="flex-1 truncate hover:underline">
+            {link(r) ? (
+              <a href={link(r) ?? undefined} target="_blank" rel="noopener noreferrer" className="flex-1 truncate hover:underline">
                 {r.name || 'File'}
               </a>
             ) : (
@@ -273,10 +276,10 @@ function Files({ title, items }: { title: string; items: Resource[] }) {
               <span className="truncate">{r.name || 'File'}</span>
             </>
           )
-          return r.url ? (
+          return link(r) ? (
             <a
               key={r.id}
-              href={r.url}
+              href={link(r) ?? undefined}
               target="_blank"
               rel="noopener noreferrer"
               className="flex items-center gap-2 rounded-lg bg-card px-3 py-2 text-sm hover:bg-accent"

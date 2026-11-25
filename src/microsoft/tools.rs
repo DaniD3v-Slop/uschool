@@ -12,31 +12,19 @@ use rmcp::{
 };
 use serde::Deserialize;
 
-use super::teams::DRIVE_ID;
+use crate::file::FileId;
 use crate::mcp::{Mcp, ToolResult, fail};
 
 static BLOCK: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)</?(p|div|br|li|tr|h[1-6]|blockquote)[^>]*>").expect("static regex"));
 static TAG: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"<[^>]+>").expect("static regex"));
 static BLANK_LINES: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\n{3,}").expect("static regex"));
-static DRIVE_REF: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"/drives/([^/]+)/items/([^/?]+)").expect("static regex"));
 
 /// HTML to readable text: block tags become line breaks, other tags go.
 pub fn plain(html: &str) -> String {
     let text = BLOCK.replace_all(html, "\n");
     let text = html_escape::decode_html_entities(&TAG.replace_all(&text, "")).into_owned();
     BLANK_LINES.replace_all(&text, "\n\n").trim().to_owned()
-}
-
-/// Graph drive item URL, also wrapped in `/api/v1/microsoft/files/open?url=`, to `(drive_id, item_id)`.
-fn drive_ref(url: &str) -> Option<(String, String)> {
-    let url = match url.strip_prefix("/api/v1/microsoft/files/open?url=") {
-        Some(wrapped) => percent_encoding::percent_decode_str(wrapped).decode_utf8_lossy().into_owned(),
-        None => url.to_owned(),
-    };
-    let caps = DRIVE_REF.captures(&url)?;
-    Some((caps[1].to_owned(), caps[2].to_owned()))
 }
 
 fn chars(s: &str, n: usize) -> &str {
@@ -77,8 +65,6 @@ pub struct ListFiles {
     team_id: String,
     #[serde(default)]
     channel_id: String,
-    #[serde(default)]
-    drive_id: String,
     #[serde(default)]
     folder_id: String,
 }
@@ -227,32 +213,31 @@ impl Mcp {
     }
 
     #[tool(
-        description = "List a channel's files (team_id + channel_id) or a subfolder (drive_id + folder_id).",
+        description = "List a channel's files (team_id + channel_id) or a subfolder (folder_id).",
         annotations(read_only_hint = true)
     )]
     async fn list_files(&self, Extension(parts): Extension<Parts>, Parameters(p): Parameters<ListFiles>) -> ToolResult {
         let ms = self.ms(&parts)?;
-        let (items, drive, head) = if !p.drive_id.is_empty() && !p.folder_id.is_empty() {
-            if !DRIVE_ID.is_match(&p.drive_id) || !DRIVE_ID.is_match(&p.folder_id) {
-                return Err("Bad arguments: bad id".to_owned());
-            }
-            (ms.folder(&p.drive_id, &p.folder_id).await.map_err(fail)?.items, p.drive_id, String::new())
+        let (items, head) = if !p.folder_id.is_empty() {
+            let Ok(FileId::Drive(drive, item)) = FileId::try_from(p.folder_id) else {
+                return Err("Bad arguments: bad folder_id".to_owned());
+            };
+            (ms.folder(&drive, &item).await.map_err(fail)?.items, String::new())
         } else if !p.team_id.is_empty() && !p.channel_id.is_empty() {
             let d = ms.channel_folder(&p.team_id, &p.channel_id).await.map_err(fail)?;
-            let head = format!("Folder {} (drive_id={} folder_id={})\n", d.name, d.drive, d.id);
-            (d.items, d.drive, head)
+            let head = format!("Folder {} (folder_id={})\n", d.name, d.id);
+            (d.items, head)
         } else {
-            return Err("Bad arguments: give team_id + channel_id, or drive_id + folder_id".to_owned());
+            return Err("Bad arguments: give team_id + channel_id, or folder_id".to_owned());
         };
 
         let rows: Vec<String> = items
             .iter()
             .map(|i| {
                 let folder = if i.folder { "[folder] " } else { "" };
-                let drive = if head.is_empty() { format!("drive_id={drive} ") } else { String::new() };
-                let key = if i.folder { "folder_id" } else { "item_id" };
+                let key = if i.folder { "folder_id" } else { "file_id" };
                 let modified = chars(i.modified.as_deref().unwrap_or("None"), 10);
-                format!("- {folder}{}  {drive}{key}={}  modified {modified}", i.name, i.id)
+                format!("- {folder}{}  {key}={}  modified {modified}", i.name, i.id)
             })
             .collect();
         Ok(head + &if rows.is_empty() { "Empty folder.".to_owned() } else { rows.join("\n") })
@@ -345,14 +330,8 @@ impl Mcp {
                 if let Some(id) = r.id.as_ref().filter(|_| title == "My work") {
                     let _ = write!(line, "  resource_id={id}");
                 }
-                match (r.url.as_deref().and_then(drive_ref), &r.url) {
-                    (Some((drive, item)), _) => {
-                        let _ = write!(line, "  drive_id={drive} item_id={item}");
-                    }
-                    (None, Some(url)) => {
-                        let _ = write!(line, "  {url}");
-                    }
-                    (None, None) => {}
+                if let Some(id) = r.file.as_ref().or(r.url.as_ref()) {
+                    let _ = write!(line, "  {id}");
                 }
                 lines.push(line);
             }

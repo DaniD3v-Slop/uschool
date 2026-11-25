@@ -14,6 +14,7 @@ use serde_json::Value;
 use super::{Microsoft, check};
 use crate::{
     error::{Error, Result, Service},
+    file::FileId,
     prefs::{Kind, Prefs},
 };
 
@@ -44,6 +45,7 @@ pub struct Team {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Item {
+    /// The file id: `/api/v1/files/{id}` opens a file, `/api/v1/files/{id}/children` lists a folder.
     pub id: String,
     pub name: String,
     pub folder: bool,
@@ -56,7 +58,6 @@ pub struct Item {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ChannelFolder {
-    pub drive: String,
     pub id: String,
     pub name: String,
     pub web_url: Option<String>,
@@ -102,12 +103,12 @@ struct RawItem {
     web_url: Option<String>,
 }
 
-impl From<RawItem> for Item {
-    fn from(x: RawItem) -> Self {
+impl Item {
+    fn new(drive: &str, x: RawItem) -> Self {
         Self {
             count: x.folder.as_ref().and_then(|f| f["childCount"].as_u64()),
             folder: x.folder.is_some(),
-            id: x.id,
+            id: FileId::drive(drive, &x.id),
             name: x.name,
             size: x.size,
             modified: x.last_modified_date_time,
@@ -197,8 +198,7 @@ impl Microsoft {
         };
         Ok(ChannelFolder {
             items: self.folder(drive, id).await?.items,
-            drive: drive.to_owned(),
-            id: id.to_owned(),
+            id: FileId::drive(drive, id),
             name: f["name"].as_str().unwrap_or_default().to_owned(),
             web_url: f["webUrl"].as_str().map(str::to_owned),
         })
@@ -211,7 +211,7 @@ impl Microsoft {
         let mut items: Vec<Item> = vec![];
         while let Some(u) = url {
             let page: List<RawItem> = self.graph(u).await?;
-            items.extend(page.value.into_iter().map(Item::from));
+            items.extend(page.value.into_iter().map(|x| Item::new(drive, x)));
             url = page.next.filter(|n| n.starts_with(self.up.graph.as_str())).and_then(|n| n.parse().ok());
         }
         items.sort_by_cached_key(|i| (!i.folder, i.name.to_lowercase()));
