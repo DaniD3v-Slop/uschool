@@ -290,8 +290,8 @@ async fn index(app: &App, user: UserId) -> Result<()> {
         if app.db.write(|c| c.execute(link, (user, &id, &version)))? > 0 {
             continue;
         }
-        let data = match read(app, user, &id, limit).await {
-            Ok(data) => data,
+        let (data, got) = match read(app, user, &id, limit).await {
+            Ok(read) => read,
             // Graph asks to slow down: the rest waits for the next sync.
             Err(e @ Error::Upstream { status: 429, .. }) => return Err(e),
             Err(e) => {
@@ -304,6 +304,8 @@ async fn index(app: &App, user: UserId) -> Result<()> {
                 tokio::task::spawn_blocking(move || Doc::new(data, kind)).await.expect("chunking panicked")
             }
             How::Extract(f) => {
+                // Teams gives Office files as PDF.
+                let f = extract::format(&got.0, &got.1).unwrap_or(f);
                 let hash = Sha256::digest(&data).to_vec();
                 let sql = "SELECT 1 FROM docs WHERE hash = ?1";
                 let known = app.db.read(|c| c.query_row(sql, [&hash], |_| Ok(())).optional())?;
@@ -320,7 +322,8 @@ async fn index(app: &App, user: UserId) -> Result<()> {
     Ok(())
 }
 
-async fn read(app: &App, user: UserId, id: &str, limit: usize) -> Result<Vec<u8>> {
+/// The file's content with the type and name it came as.
+async fn read(app: &App, user: UserId, id: &str, limit: usize) -> Result<(Vec<u8>, (String, String))> {
     let id = FileId::try_from(id.to_owned()).map_err(|_| Error::bad_id())?;
     let mut f = file::open_file(app, user, id).await?;
     let mut data = vec![];
@@ -330,7 +333,7 @@ async fn read(app: &App, user: UserId, id: &str, limit: usize) -> Result<Vec<u8>
             return Err(Error::bad("Too large to index"));
         }
     }
-    Ok(data)
+    Ok((data, (f.mime, f.name)))
 }
 
 /// A file's content as the index stores it.

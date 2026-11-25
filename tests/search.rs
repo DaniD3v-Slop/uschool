@@ -215,7 +215,7 @@ async fn course_files_rank_before_equally_good_book_pages() {
     assert_eq!(kinds, ["file", "book"]);
 }
 
-/// A PDF and the slides of `first_delta`, and the extractor's answers: the PDF's pages, and 422 for the slides.
+/// A PDF and the slides of `first_delta`; each test mounts the extractor's answers.
 async fn pdf_and_slides(mock: &MockServer) {
     let items = json!([
         {"id": "root", "name": "root", "folder": {}, "root": {}},
@@ -244,18 +244,19 @@ async fn pdf_and_slides(mock: &MockServer) {
 async fn pdf_text_is_found_on_its_page_and_unreadable_files_are_not_sent_again() {
     let (mock, s) = with_extractor(Some("/extract")).await;
     pdf_and_slides(&mock).await;
+    // Teams gives Office files as PDF.
     let pages = json!([{"page": 1, "text": "Einleitung"}, {"page": 2, "text": "Die Photosynthese braucht Licht."}]);
     Mock::given(method("POST"))
         .and(path("/extract"))
         .and(header("content-type", "application/pdf"))
-        .and(body_string("%PDF-1.7 skript"))
+        .and(body_string("PK slides"))
         .respond_with(ResponseTemplate::new(200).set_body_json(pages))
         .expect(1)
         .mount(&mock)
         .await;
     Mock::given(method("POST"))
         .and(path("/extract"))
-        .and(body_string("PK slides"))
+        .and(body_string("%PDF-1.7 skript"))
         .respond_with(ResponseTemplate::new(422))
         .expect(1)
         .mount(&mock)
@@ -264,11 +265,11 @@ async fn pdf_text_is_found_on_its_page_and_unreadable_files_are_not_sent_again()
     let found = search(&s, "q=photosynthese").await;
     assert_eq!(
         (&found["hits"][0]["id"], &found["hits"][0]["at"], &found["hits"][0]["page"]),
-        (&json!("drive:b!d:f3"), &json!("p. 2"), &json!(2))
+        (&json!("drive:b!d:f2"), &json!("p. 2"), &json!(2))
     );
-    // The slides are stored without text: the next sync leaves them be.
+    // The script is stored without text: the next sync leaves it be.
     resync(&s).await;
-    assert_eq!(ids(&search(&s, "q=zellatmung").await), ["drive:b!d:f2"]);
+    assert_eq!(ids(&search(&s, "q=skript").await), ["drive:b!d:f3"]);
 }
 
 #[tokio::test]

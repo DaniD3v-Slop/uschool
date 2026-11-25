@@ -1,8 +1,9 @@
 //! `school-extract` (AI-written): the text of PDF and Office files, page by page, for the school hub's search.
 //!
-//! `POST /` with the file as the body and its type as `Content-Type` answers `[{page, text}]`, `page` from 1 or null
-//! when the format has none, or 422 when the file can't be read. It reads one file at a time and needs no network or
-//! disk: run it on an internal network, read-only, with a memory limit.
+//! `POST /` with the file as the body answers `[{page, text}]`, `page` from 1 or null when the format has none, or 422
+//! when the file can't be read. The type comes from the bytes, else from `Content-Type`: names and listed types can be
+//! wrong. It reads one file at a time and needs no network or disk: run it on an internal network, read-only, with a
+//! memory limit.
 
 use std::{net::SocketAddr, sync::Arc, time::Duration};
 
@@ -59,7 +60,8 @@ async fn extract(
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Json<Vec<Part>>, (StatusCode, String)> {
-    let mime = headers.get(CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or_default().to_owned();
+    let mime = xberg::detect_mime_type_from_bytes(&body)
+        .unwrap_or_else(|_| headers.get(CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or_default().to_owned());
     let turn = turn.acquire_owned().await.expect("never closed");
     let config = ExtractionConfig {
         use_cache: false,
