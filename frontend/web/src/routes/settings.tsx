@@ -16,7 +16,7 @@ export function SettingsPage() {
   const navigate = useNavigate()
   const [perm, setPerm] = useState(typeof Notification === 'undefined' ? 'denied' : Notification.permission)
 
-  const signOut = async () => {
+  const disconnect = async () => {
     try {
       await api.disconnect('microsoft')
       queryClient.clear()
@@ -29,15 +29,16 @@ export function SettingsPage() {
   return (
     <div className="mx-auto max-w-xl p-3 md:p-6">
       <h1 className="mb-4 px-1 text-xl font-semibold">Settings</h1>
+      <Account />
       {connected && profile && (
-        <section className="flex items-center gap-3 rounded-xl bg-card p-4">
+        <section className="mt-3 flex items-center gap-3 rounded-xl bg-card p-4">
           <Avatar name={profile.name} />
           <span className="min-w-0 flex-1">
             <span className="block truncate font-medium">{profile.name}</span>
             <span className="block truncate text-sm text-muted-foreground">{profile.mail}</span>
           </span>
-          <Button variant="secondary" size="sm" onClick={signOut}>
-            Sign out
+          <Button variant="secondary" size="sm" onClick={disconnect}>
+            Disconnect
           </Button>
         </section>
       )}
@@ -59,6 +60,8 @@ export function SettingsPage() {
       {LOGINS.map((l) => (
         <LoginCard key={l.service} {...l} />
       ))}
+      <Devices />
+      <DeleteAccount />
     </div>
   )
 }
@@ -172,6 +175,125 @@ function LoginCard({ service, title, fields, keepsPassword, cached }: (typeof LO
             </Button>
           </div>
         </form>
+      )}
+    </section>
+  )
+}
+
+/** Who is signed in to this website; with APP_AUTH=none there is nobody to show. */
+function Account() {
+  const account = useQuery({ ...q.me(), select: (m) => m.account }).data
+  if (!account || (!account.name && !account.email)) return null
+
+  const signOut = async () => {
+    try {
+      const { to } = await api.logout()
+      queryClient.clear()
+      window.location.assign(to)
+    } catch (e) {
+      toast.error(errorText(e))
+    }
+  }
+
+  return (
+    <section className="flex items-center gap-3 rounded-xl bg-card p-4">
+      <Avatar name={account.name || account.email} />
+      <span className="min-w-0 flex-1">
+        <span className="block truncate font-medium">{account.name || account.email}</span>
+        {account.name && <span className="block truncate text-sm text-muted-foreground">{account.email}</span>}
+      </span>
+      <Button variant="secondary" size="sm" onClick={() => void signOut()}>
+        Sign out
+      </Button>
+    </section>
+  )
+}
+
+/** The browsers signed in to this website; each can be signed out from here. */
+function Devices() {
+  const qc = useQueryClient()
+  const sessions = useQuery(q.sessions()).data
+  if (!sessions?.length) return null
+
+  const end = async (call: () => Promise<void>) => {
+    try {
+      await call()
+      await qc.invalidateQueries({ queryKey: ['sessions'] })
+    } catch (e) {
+      toast.error(errorText(e))
+    }
+  }
+
+  return (
+    <section className="mt-3 rounded-xl bg-card p-4">
+      <div className="flex items-center gap-3">
+        <span className="flex-1 font-medium">Signed-in devices</span>
+        {sessions.length > 1 && (
+          <Button variant="secondary" size="sm" onClick={() => void end(api.endOtherSessions)}>
+            Sign out the others
+          </Button>
+        )}
+      </div>
+      {sessions.map((s) => (
+        <div key={s.id} className="mt-3 flex items-center gap-3">
+          <span className="min-w-0 flex-1">
+            <span className="block truncate">{s.device}</span>
+            <span className="block text-sm text-muted-foreground">
+              {s.current ? 'This device' : `Last used ${shortTime(new Date(s.usedAt * 1000).toISOString())}`}
+            </span>
+          </span>
+          {!s.current && (
+            <Button variant="secondary" size="sm" onClick={() => void end(() => api.endSession(s.id))}>
+              Sign out
+            </Button>
+          )}
+        </div>
+      ))}
+    </section>
+  )
+}
+
+/** Deletes the account here after a second click; the school accounts stay. */
+function DeleteAccount() {
+  const signedIn = useQuery({ ...q.me(), select: (m) => !!(m.account.name || m.account.email) }).data
+  const [asking, setAsking] = useState(false)
+  if (!signedIn) return null
+
+  const remove = async () => {
+    try {
+      await api.deleteAccount()
+      queryClient.clear()
+      window.location.assign('/')
+    } catch (e) {
+      toast.error(errorText(e))
+    }
+  }
+
+  return (
+    <section className="mt-3 rounded-xl bg-card p-4">
+      <div className="flex items-center gap-3">
+        <span className="flex-1 font-medium">Delete account</span>
+        {!asking && (
+          <Button variant="destructive" size="sm" onClick={() => setAsking(true)}>
+            Delete
+          </Button>
+        )}
+      </div>
+      {asking && (
+        <>
+          <p className="mt-2 text-sm text-muted-foreground">
+            Removes the stored logins, names and order, absences, books and connected apps from this website. Your school
+            accounts stay as they are.
+          </p>
+          <div className="mt-3 flex gap-2">
+            <Button variant="ghost" size="sm" className="ml-auto" onClick={() => setAsking(false)}>
+              Cancel
+            </Button>
+            <Button variant="destructive" size="sm" onClick={() => void remove()}>
+              Delete everything
+            </Button>
+          </div>
+        </>
       )}
     </section>
   )

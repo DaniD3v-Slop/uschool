@@ -219,7 +219,11 @@ export interface paths {
         get: operations["me"];
         put?: never;
         post?: never;
-        delete?: never;
+        /**
+         * Deletes the account: the stored logins, prefs, absences, books, uploads, MCP grants and sessions. The school
+         *     accounts themselves stay. The next login with the same identity starts a new, empty account.
+         */
+        delete: operations["delete_account"];
         options?: never;
         head?: never;
         patch?: never;
@@ -828,6 +832,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The user's sessions, last used first; empty with `APP_AUTH=none`. */
+        get: operations["sessions"];
+        put?: never;
+        post?: never;
+        /** Signs every other session of the user out. */
+        delete: operations["end_others"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sessions/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Signs one session out. */
+        delete: operations["end"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tasks": {
         parameters: {
             query?: never;
@@ -987,6 +1026,11 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @description Who is signed in, as the IdP names them; empty with `APP_AUTH=none`. */
+        Account: {
+            email: string;
+            name: string;
+        };
         /** @description `name`: the own name, empty or null puts the service's back. `hidden`: true or false. Absent fields stay. */
         Change: {
             hidden?: boolean | null;
@@ -1046,6 +1090,7 @@ export interface components {
         /** @description The service's own login form. */
         LoginForm: components["schemas"]["untis.LoginInput"] | components["schemas"]["moodle.LoginInput"] | components["schemas"]["books.LoginInput"];
         Me: {
+            account: components["schemas"]["Account"];
             connections: components["schemas"]["Connections"];
         };
         MicrosoftConnection: {
@@ -1097,6 +1142,19 @@ export interface components {
          * @enum {string}
          */
         Service: "microsoft" | "untis" | "moodle" | "digi4school";
+        /** @description A signed-in browser. */
+        SessionInfo: {
+            /** Format: int64 */
+            createdAt: number;
+            /** @description The session of this request. */
+            current: boolean;
+            /** @description Browser and system, such as "Firefox on Linux". */
+            device: string;
+            /** Format: int64 */
+            id: number;
+            /** Format: int64 */
+            usedAt: number;
+        };
         Task: {
             /** @description After this nothing can be handed in any more. */
             closes?: string | null;
@@ -2146,6 +2204,25 @@ export interface operations {
             default: components["responses"]["ErrorBody"];
         };
     };
+    delete_account: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["ErrorBody"];
+        };
+    };
     assignment: {
         parameters: {
             query?: never;
@@ -3150,6 +3227,66 @@ export interface operations {
         };
         responses: {
             /** @description Saved */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["ErrorBody"];
+        };
+    };
+    sessions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionInfo"][];
+                };
+            };
+            default: components["responses"]["ErrorBody"];
+        };
+    };
+    end_others: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Signed out */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["ErrorBody"];
+        };
+    };
+    end: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Signed out */
             204: {
                 headers: {
                     [name: string]: unknown;

@@ -462,6 +462,18 @@
             "$ref": "#/components/responses/ErrorBody"
           }
         }
+      },
+      "delete": {
+        "summary": "Deletes the account: the stored logins, prefs, absences, books, uploads, MCP grants and sessions. The school\naccounts themselves stay. The next login with the same identity starts a new, empty account.",
+        "operationId": "delete_account",
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "default": {
+            "$ref": "#/components/responses/ErrorBody"
+          }
+        }
       }
     },
     "/api/v1/microsoft/assignments/{class}/{id}": {
@@ -1952,6 +1964,66 @@
         }
       }
     },
+    "/api/v1/sessions": {
+      "get": {
+        "summary": "The user's sessions, last used first; empty with `APP_AUTH=none`.",
+        "operationId": "sessions",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SessionInfo"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ErrorBody"
+          }
+        }
+      },
+      "delete": {
+        "summary": "Signs every other session of the user out.",
+        "operationId": "end_others",
+        "responses": {
+          "204": {
+            "description": "Signed out"
+          },
+          "default": {
+            "$ref": "#/components/responses/ErrorBody"
+          }
+        }
+      }
+    },
+    "/api/v1/sessions/{id}": {
+      "delete": {
+        "summary": "Signs one session out.",
+        "operationId": "end",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Signed out"
+          },
+          "default": {
+            "$ref": "#/components/responses/ErrorBody"
+          }
+        }
+      }
+    },
     "/api/v1/tasks": {
       "get": {
         "summary": "Teams and Moodle assignments by due date, undated last.",
@@ -2227,6 +2299,22 @@
   },
   "components": {
     "schemas": {
+      "Account": {
+        "type": "object",
+        "description": "Who is signed in, as the IdP names them; empty with `APP_AUTH=none`.",
+        "required": [
+          "name",
+          "email"
+        ],
+        "properties": {
+          "email": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
       "Change": {
         "type": "object",
         "description": "`name`: the own name, empty or null puts the service's back. `hidden`: true or false. Absent fields stay.",
@@ -2431,9 +2519,13 @@
       "Me": {
         "type": "object",
         "required": [
+          "account",
           "connections"
         ],
         "properties": {
+          "account": {
+            "$ref": "#/components/schemas/Account"
+          },
           "connections": {
             "$ref": "#/components/schemas/Connections"
           }
@@ -2622,6 +2714,39 @@
           "moodle",
           "digi4school"
         ]
+      },
+      "SessionInfo": {
+        "type": "object",
+        "description": "A signed-in browser.",
+        "required": [
+          "id",
+          "device",
+          "createdAt",
+          "usedAt",
+          "current"
+        ],
+        "properties": {
+          "createdAt": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "current": {
+            "type": "boolean",
+            "description": "The session of this request."
+          },
+          "device": {
+            "type": "string",
+            "description": "Browser and system, such as \"Firefox on Linux\"."
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "usedAt": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
       },
       "Task": {
         "type": "object",

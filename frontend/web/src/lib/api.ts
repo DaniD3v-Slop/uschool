@@ -103,7 +103,13 @@ export const fresh: RequestInit = { headers: { 'Cache-Control': 'no-cache' } }
 export const fileUrl = (id: string, open?: 'download' | 'web') => `/api/v1/files/${enc(id)}${open ? `?${open}=true` : ''}`
 
 export const api = {
-  me: () => request<{ connections: Connections }>('/api/v1/me'),
+  me: () => request<{ account: Schemas['Account']; connections: Connections }>('/api/v1/me'),
+  /** Ends this session; `to` is the IdP's sign-out page, or `/`. */
+  logout: () => post<{ to: string }>('/auth/logout'),
+  deleteAccount: () => request<void>('/api/v1/me', { method: 'DELETE' }),
+  sessions: () => request<Schemas['SessionInfo'][]>('/api/v1/sessions'),
+  endSession: (id: number) => request<void>(`/api/v1/sessions/${id}`, { method: 'DELETE' }),
+  endOtherSessions: () => request<void>('/api/v1/sessions', { method: 'DELETE' }),
   /** Stores a login once the service accepted it. */
   connect: (service: Exclude<Service, 'microsoft'>, login: object) => put(`/api/v1/connections/${service}`, login),
   disconnect: (service: Service) => request<void>(`/api/v1/connections/${service}`, { method: 'DELETE' }),

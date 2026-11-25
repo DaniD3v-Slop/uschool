@@ -447,7 +447,7 @@ async fn authorize(State(app): State<App>, jar: CookieJar, uri: Uri, Query(q): Q
         return back("invalid_target", "The only resource here is its MCP server");
     }
 
-    let Some(user) = app.auth.user(&app.db, &jar)? else {
+    let Some(user) = app.auth.session(&app.db, &jar)?.map(|s| s.user) else {
         let here = uri.path_and_query().map_or("/", |p| p.as_str());
         let login = format!("/auth/login?redirect={}", utf8_percent_encode(here, NON_ALPHANUMERIC));
         return Ok(Redirect::to(&login).into_response());

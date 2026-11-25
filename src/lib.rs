@@ -1,5 +1,6 @@
 //! School hub server (AI-written Rust port of the Python server). Contract: docs/API.md.
 
+pub mod account;
 pub mod auth;
 pub mod books;
 pub mod config;
@@ -102,6 +103,7 @@ impl App {
 
 pub fn router(app: App) -> Router {
     let (guarded, api) = OpenApiRouter::with_openapi(openapi::Doc::openapi())
+        .merge(account::routes())
         .merge(connections::routes())
         .merge(prefs::routes())
         .merge(microsoft::routes::routes())

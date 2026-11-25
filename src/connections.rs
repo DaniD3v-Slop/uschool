@@ -21,7 +21,15 @@ pub fn routes() -> OpenApiRouter<App> {
 
 #[derive(Serialize, ToSchema)]
 pub struct Me {
+    account: Account,
     connections: Connections,
+}
+
+/// Who is signed in, as the IdP names them; empty with `APP_AUTH=none`.
+#[derive(Serialize, ToSchema)]
+struct Account {
+    name: String,
+    email: String,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -51,7 +59,13 @@ pub enum LoginForm {
 /// Every connection's state from the app's own records: it never waits on a school service.
 #[utoipa::path(get, path = "/api/v1/me", responses((status = 200, body = Me)))]
 async fn me(State(app): State<App>, user: UserId, Ms(ms): Ms) -> Result<axum::Json<Me>> {
+    let account = app.db.read(|c| {
+        c.query_row("SELECT name, email FROM users WHERE id = ?1", [user], |r| {
+            Ok(Account { name: r.get(0)?, email: r.get(1)? })
+        })
+    })?;
     Ok(axum::Json(Me {
+        account,
         connections: Connections {
             microsoft: MicrosoftConnection { connected: ms.connected(), device: ms.device() },
             untis: app.untis.login_info(user)?,

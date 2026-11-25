@@ -14,6 +14,7 @@ export const q = {
   me: () => queryOptions({ queryKey: ['me'], queryFn: api.me, staleTime: 5 * 60_000 }),
   msMe: () => queryOptions({ queryKey: ['ms-me'], queryFn: api.msMe, staleTime: 5 * 60_000 }),
   grants: () => queryOptions({ queryKey: ['grants'], queryFn: api.grants }),
+  sessions: () => queryOptions({ queryKey: ['sessions'], queryFn: api.sessions }),
   chats: () => queryOptions({ queryKey: ['chats'], queryFn: api.chats, refetchInterval: 10_000 }),
   messages: (id: string) =>
     queryOptions({ queryKey: ['messages', id], queryFn: () => api.messages(id), refetchInterval: 4_000, staleTime: 0 }),

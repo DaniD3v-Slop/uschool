@@ -11,8 +11,8 @@ use axum::{
 use chrono::{Duration, Utc};
 use common::{Server, body_json, header, json, server, set_cookie};
 use openidconnect::{
-    Audience, EmptyAdditionalClaims, IssuerUrl, JsonWebKeyId, Nonce, PrivateSigningKey, StandardClaims,
-    SubjectIdentifier,
+    Audience, EmptyAdditionalClaims, EndUserEmail, EndUserUsername, IssuerUrl, JsonWebKeyId, Nonce, PrivateSigningKey,
+    StandardClaims, SubjectIdentifier,
     core::{CoreIdToken, CoreIdTokenClaims, CoreJwsSigningAlgorithm, CoreRsaPrivateSigningKey},
 };
 use school::{
@@ -42,6 +42,7 @@ async fn idp() -> Idp {
         "authorization_endpoint": format!("{base}/authorize"),
         "token_endpoint": format!("{base}/token"),
         "jwks_uri": format!("{base}/jwks"),
+        "end_session_endpoint": format!("{base}/end-session"),
         "response_types_supported": ["code"],
         "subject_types_supported": ["public"],
         "id_token_signing_alg_values_supported": ["RS256"],
@@ -85,7 +86,9 @@ fn id_token(idp: &Idp, audience: &str, sub: &str, nonce: &str) -> String {
         vec![Audience::new(audience.into())],
         Utc::now() + Duration::hours(1),
         Utc::now(),
-        StandardClaims::new(SubjectIdentifier::new(sub.into())),
+        StandardClaims::new(SubjectIdentifier::new(sub.into()))
+            .set_preferred_username(Some(EndUserUsername::new(sub.into())))
+            .set_email(Some(EndUserEmail::new(format!("{sub}@school.example")))),
         EmptyAdditionalClaims {},
     )
     .set_nonce(Some(Nonce::new(nonce.into())));
@@ -107,7 +110,8 @@ async fn start(s: &Server, redirect: &str) -> (HashMap<String, String>, String) 
 }
 
 async fn finish(s: &Server, state: &str, cookie: Option<&str>) -> Response<Body> {
-    let mut req = Request::get(format!("/auth/callback?code=the-code&state={state}"));
+    let mut req = Request::get(format!("/auth/callback?code=the-code&state={state}"))
+        .header("user-agent", "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0");
     if let Some(cookie) = cookie {
         req = req.header("cookie", cookie);
     }
@@ -143,6 +147,11 @@ async fn authenticated(s: &Server, cookie: &str) -> bool {
     s.send(me).await.status() == 200
 }
 
+/// A request with the session cookie.
+async fn call(s: &Server, method: &str, path: &str, cookie: &str) -> Response<Body> {
+    s.send(Request::builder().method(method).uri(path).header("cookie", cookie).body(Body::empty()).unwrap()).await
+}
+
 fn user(s: &Server, sub: &str) -> UserId {
     s.app.db.write(|c| c.query_row("SELECT id FROM users WHERE subject = ?1", [sub], |r| r.get(0))).unwrap()
 }
@@ -172,10 +181,77 @@ async fn login_opens_a_session_per_user() {
     assert!(Prefs::load(&s.app.db, user(&s, "alice")).unwrap().hidden(Kind::Course, "teams:0123456789"));
     assert!(!Prefs::load(&s.app.db, user(&s, "bob")).unwrap().has(Kind::Course));
 
-    let out = Request::post("/auth/logout").header("cookie", &alice).body(Body::empty()).unwrap();
-    assert_eq!(s.send(out).await.status(), 204);
+    let me = body_json(call(&s, "GET", "/api/v1/me", &alice).await).await;
+    assert_eq!(me["account"], json!({"name": "alice", "email": "alice@school.example"}));
+
+    // Signing out ends the session here and sends the browser to the IdP's sign-out for this login.
+    let to = body_json(call(&s, "POST", "/auth/logout", &alice).await).await["to"].as_str().unwrap().to_owned();
+    let to = Url::parse(&to).unwrap();
+    assert_eq!(to.path(), "/end-session");
+    let q: HashMap<_, _> = to.query_pairs().into_owned().collect();
+    assert_eq!(q["client_id"], "school");
+    assert_eq!(q["id_token_hint"].split('.').count(), 3);
     assert!(!authenticated(&s, &alice).await);
     assert!(authenticated(&s, &bob).await);
+}
+
+#[tokio::test]
+async fn sessions_are_listed_and_signed_out_per_device() {
+    let idp = idp().await;
+    let s = app(&idp);
+    let laptop = login(&s, &idp, "alice").await;
+    let phone = login(&s, &idp, "alice").await;
+    let bob = login(&s, &idp, "bob").await;
+
+    let list = body_json(call(&s, "GET", "/api/v1/sessions", &laptop).await).await;
+    let list = list.as_array().unwrap();
+    assert_eq!(list.len(), 2);
+    assert_eq!(list.iter().filter(|x| x["current"] == true).count(), 1);
+    assert_eq!(list[0]["device"], "Firefox on Linux");
+
+    // Another user's session id does nothing.
+    let bobs = body_json(call(&s, "GET", "/api/v1/sessions", &bob).await).await[0]["id"].as_i64().unwrap();
+    assert_eq!(call(&s, "DELETE", &format!("/api/v1/sessions/{bobs}"), &laptop).await.status(), 204);
+    assert!(authenticated(&s, &bob).await);
+
+    assert_eq!(call(&s, "DELETE", "/api/v1/sessions", &laptop).await.status(), 204);
+    assert!(authenticated(&s, &laptop).await && !authenticated(&s, &phone).await);
+
+    // A month unused ends a session too.
+    s.app.db.write(|c| c.execute("UPDATE sessions SET used_at = used_at - 31 * 86400", [])).unwrap();
+    assert!(!authenticated(&s, &laptop).await && !authenticated(&s, &bob).await);
+}
+
+#[tokio::test]
+async fn a_deleted_account_leaves_nothing_and_its_id_stays_taken() {
+    let idp = idp().await;
+    let s = app(&idp);
+    let alice = login(&s, &idp, "alice").await;
+    let bob = login(&s, &idp, "bob").await;
+    let mut put = json("PUT", "/api/v1/prefs/course/teams:0123456789", json!({"hidden": true}));
+    put.headers_mut().insert("cookie", alice.parse().unwrap());
+    assert_eq!(s.send(put).await.status(), 204);
+    let old = user(&s, "alice");
+
+    let res = call(&s, "DELETE", "/api/v1/me", &alice).await;
+    assert_eq!(res.status(), 204);
+    assert!(set_cookie(&res, "__Host-tm_session").contains("Max-Age=0"));
+    assert!(!authenticated(&s, &alice).await && authenticated(&s, &bob).await);
+    let left: i64 = s
+        .app
+        .db
+        .write(|c| c.query_row("SELECT count(*) FROM item_prefs WHERE user_id = ?1", [old], |r| r.get(0)))
+        .unwrap();
+    assert_eq!(left, 0);
+
+    let again = login(&s, &idp, "alice").await;
+    assert_ne!(user(&s, "alice"), old);
+    let me = body_json(call(&s, "GET", "/api/v1/me", &again).await).await;
+    assert_eq!(me["account"]["email"], "alice@school.example");
+
+    // The local user of APP_AUTH=none stays.
+    let local = server(&[]);
+    assert_eq!(local.send(Request::delete("/api/v1/me").body(Body::empty()).unwrap()).await.status(), 400);
 }
 
 #[tokio::test]

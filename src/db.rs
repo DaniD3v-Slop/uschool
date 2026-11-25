@@ -31,6 +31,7 @@ static MIGRATIONS: LazyLock<Migrations> = LazyLock::new(|| {
         M::up(include_str!("../migrations/0008_one_course_list.sql")),
         M::up(include_str!("../migrations/0009_person_prefs.sql")),
         M::up(include_str!("../migrations/0010_oauth.sql")),
+        M::up(include_str!("../migrations/0011_accounts.sql")),
     ])
 });
 
@@ -149,7 +150,7 @@ mod tests {
         let mut c = Connection::open_in_memory().unwrap();
         MIGRATIONS.to_version(&mut c, 5).unwrap();
         c.execute_batch(
-            "INSERT INTO users VALUES (1, 'i', 's', 0);
+            "INSERT INTO users (id, issuer, subject, created_at) VALUES (1, 'i', 's', 0);
              INSERT INTO team_prefs VALUES (1, '0f3c-team', 'Mathe', 0), (1, '19:c@thread.tacv2', NULL, 1);",
         )
         .unwrap();
@@ -176,7 +177,7 @@ mod tests {
         let mut c = Connection::open_in_memory().unwrap();
         MIGRATIONS.to_version(&mut c, 7).unwrap();
         c.execute_batch(
-            "INSERT INTO users VALUES (1, 'i', 's', 0), (2, 'j', 's', 0);
+            "INSERT INTO users (id, issuer, subject, created_at) VALUES (1, 'i', 's', 0), (2, 'j', 's', 0);
              INSERT INTO item_prefs VALUES (1, 'course', '7', 'Mathe', 0, 0), (1, 'course', '8', NULL, 0, 1),
                  (1, 'team', 't1', NULL, 1, 0), (2, 'team', 't2', 'Info', 0, NULL), (1, 'book', '7', 'B', 0, NULL);",
         )
@@ -208,7 +209,8 @@ mod tests {
     fn readers_see_returned_writes_and_cannot_write() {
         let dir = tempfile::tempdir().unwrap();
         let db = Db::open(&dir.path().join("school.db")).unwrap();
-        db.write(|c| c.execute("INSERT INTO users VALUES (1, 'i', 's', 0)", [])).unwrap();
+        db.write(|c| c.execute("INSERT INTO users (id, issuer, subject, created_at) VALUES (1, 'i', 's', 0)", []))
+            .unwrap();
 
         let count = db.read(|c| c.query_row("SELECT count(*) FROM users", [], |r| r.get::<_, i64>(0))).unwrap();
         assert_eq!(count, 1);
@@ -220,7 +222,7 @@ mod tests {
         let mut c = Connection::open_in_memory().unwrap();
         MIGRATIONS.to_version(&mut c, 6).unwrap();
         c.execute_batch(
-            r#"INSERT INTO users VALUES (1, 'i', 's', 0);
+            r#"INSERT INTO users (id, issuer, subject, created_at) VALUES (1, 'i', 's', 0);
                INSERT INTO books (user_id, id, code, title, publisher, state, pages)
                VALUES (1, 7, 'B', 'T', 'P', 'ready', '[{"label":"1"},{"label":"2"}]');"#,
         )

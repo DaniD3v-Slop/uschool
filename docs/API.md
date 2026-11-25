@@ -25,9 +25,13 @@ The website does not retry 400, 401, 404 and 409. Types: `frontend/web/src/lib/t
 |---|---|---|
 | GET | `/healthz` | `{ok: true}` |
 | GET | `/auth/login?redirect=` | 303 to the OIDC provider; after the login back to `redirect` (a path on this site, else `/`) |
-| GET | `/auth/callback` | the provider's redirect target: opens the session (`__Host-tm_session` over HTTPS, `tm_session` without, 90 days) |
-| POST | `/auth/logout` | ends this session |
-| GET | `/api/v1/me` | `{connections: {microsoft, untis, moodle, digi4school}}` from the app's own records, without asking the services; 401 without a session |
+| GET | `/auth/callback` | the provider's redirect target: opens the session (`__Host-tm_session` over HTTPS, `tm_session` without); it ends 90 days after the login or after 30 days unused |
+| POST | `/auth/logout` | ends this session: `{to}`, the provider's sign-out page for this login (`end_session_endpoint` with `id_token_hint`; Pocket ID then goes to the client's first logout callback URL), or `/` |
+| GET | `/api/v1/me` | `{account: {name, email}, connections: {microsoft, untis, moodle, digi4school}}` from the app's own records, without asking the services; `account` as the provider last named the user, empty with `APP_AUTH=none`; 401 without a session |
+| DELETE | `/api/v1/me` | deletes the account and everything stored for it (logins, prefs, absences, books, uploads, MCP grants, sessions); the school accounts stay, and the next login starts a new account: 204; 400 with `APP_AUTH=none` |
+| GET | `/api/v1/sessions` | the user's sessions, last used first: `[{id, device, createdAt, usedAt, current}]`, `device` such as `Firefox on Linux`; empty with `APP_AUTH=none` |
+| DELETE | `/api/v1/sessions/{id}` | signs that session out: 204 |
+| DELETE | `/api/v1/sessions` | signs every other session out: 204 |
 | PUT | `/api/v1/connections/{service}` | stores the service's login once the service accepted it: 204, or `400 login_refused`; bodies below; not for `microsoft` |
 | DELETE | `/api/v1/connections/{service}` | forgets the login (Microsoft's refresh token); what was fetched with it stays, and a login a service rejected stays marked: 204 |
 | POST | `/api/v1/connections/microsoft/device` | starts Microsoft's device login: `{state, userCode, url, expiresAt}`; `/api/v1/me` shows its state: `pending`, `done`, `failed`, `expired` |
