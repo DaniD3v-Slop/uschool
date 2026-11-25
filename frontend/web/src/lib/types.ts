@@ -113,6 +113,8 @@ export type Folder = { items: DriveItem[] }
 export type ChannelFolder = Folder & { id: string; name: string; webUrl: string | null }
 
 export type MailAddress = { name: string; address: string }
+/** `user`: a school account, chats open with it. */
+export type Person = { id: string; name: string; original: string; hidden: boolean; address: string | null; user: boolean }
 export type MailSummary = {
   id: string
   subject: string

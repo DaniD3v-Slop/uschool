@@ -479,8 +479,8 @@ impl Microsoft {
             });
         }
 
-        self.title_from_members(&mut out, &my).await?;
         let prefs = Prefs::load(&self.db, self.user)?;
+        self.title_from_members(&mut out, &my, &prefs).await?;
         self.apply_prefs(&prefs, &mut out).await?;
         out.sort_by(|a, b| {
             let time = |c: &Chat| c.last.as_ref().and_then(|l| l.time.clone()).unwrap_or_default();
@@ -491,7 +491,7 @@ impl Microsoft {
     }
 
     /// Untitled chats are named after up to four other members.
-    async fn title_from_members(&self, chats: &mut [Chat], my: &str) -> Result<()> {
+    async fn title_from_members(&self, chats: &mut [Chat], my: &str, prefs: &Prefs) -> Result<()> {
         let untitled: Vec<String> = chats.iter().filter(|c| c.title.is_empty()).map(|c| c.id.clone()).collect();
         let members: Vec<(String, Vec<String>)> = stream::iter(untitled)
             .map(|id| async move {
@@ -519,8 +519,12 @@ impl Microsoft {
         let titles: HashMap<String, String> = members
             .into_iter()
             .map(|(id, ids)| {
-                let shown: Vec<&str> =
-                    ids.iter().take(4).map(|i| names[i].as_str()).filter(|n| !n.is_empty()).collect();
+                let shown: Vec<String> = ids
+                    .iter()
+                    .take(4)
+                    .filter(|i| !names[*i].is_empty())
+                    .map(|i| prefs.name(Kind::Person, i, &names[i]))
+                    .collect();
                 (id, if shown.is_empty() { "Chat".to_owned() } else { shown.join(", ") })
             })
             .collect();
@@ -587,6 +591,12 @@ impl Microsoft {
         let mut messages: Vec<Message> =
             d["messages"].as_array().into_iter().flatten().filter_map(|m| message(m, &my)).collect();
         messages.reverse();
+        let prefs = Prefs::load(&self.db, self.user)?;
+        if prefs.has(Kind::Person) {
+            for m in &mut messages {
+                m.from = prefs.name(Kind::Person, &m.from_id, &m.from);
+            }
+        }
         Ok(Page { messages, cursor: text(&d["_metadata"]["backwardLink"]).map(str::to_owned) })
     }
 

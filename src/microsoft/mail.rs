@@ -545,21 +545,6 @@ impl Microsoft {
         }
         Ok(())
     }
-
-    /// Address suggestions for the compose form: the school directory and people mailed before.
-    pub async fn people(&self, q: &str) -> Result<Vec<Address>> {
-        let query =
-            format!("$search={}&$top=8&$select=displayName,scoredEmailAddresses", enc(&truncate(q.to_owned(), 60)));
-        let d: Value = self.graph(self.graph_url(&["me", "people"], Some(&query))).await?;
-        let people = d["value"].as_array().map_or(&[][..], Vec::as_slice);
-        Ok(people
-            .iter()
-            .filter_map(|p| {
-                let e = p["scoredEmailAddresses"].as_array()?.iter().find_map(|e| text(&e["address"]))?;
-                Some(Address { name: text(&p["displayName"]).unwrap_or(e).to_owned(), address: e.to_owned() })
-            })
-            .collect())
-    }
 }
 
 /// The whole body, refused past `max` bytes whatever the upstream announced.

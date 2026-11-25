@@ -13,6 +13,7 @@ const SHOWN_IN: Record<PrefKind, string[][]> = {
   chat: [['chats']],
   course: [['courses'], ['teams'], ['chats'], ['tasks'], ['assignment'], ['moodle', 'home']],
   book: [['books']],
+  person: [['people'], ['chats'], ['messages']],
 }
 
 /** Prefs live on the server, so they are the same on every device. */

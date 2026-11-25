@@ -473,10 +473,9 @@ function RecipientField({
   }, [typed])
   const wanted = typed.length >= 2 && !typed.includes('@')
   const people = useQuery({
-    queryKey: ['people', term],
-    queryFn: () => api.mailPeople(term),
+    ...q.people(term),
+    select: (l) => l.flatMap((p) => (p.address ? [{ name: p.name, address: p.address }] : [])),
     enabled: wanted && term.length >= 2 && !term.includes('@'),
-    staleTime: 60_000,
     placeholderData: keepPreviousData,
   })
   const options = open && wanted ? (people.data ?? []) : []

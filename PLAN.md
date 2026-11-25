@@ -107,8 +107,9 @@ AI-written (fullslop mode).
 
 ## Proposals (fullslop, not confirmed by the user)
 
-- People prefs: the own name shows wherever the person appears (search, one-to-one chat titles, senders); a
-  hidden person is left out of the search and their one-to-one chat moves to Hidden.
+- People prefs: the own name shows in the search, in chat titles without a topic and as sender; a hidden person
+  goes to the Hidden group of the search like hidden items of the other lists, and their chats keep their own flags.
+- New chats come from the chat list's search: matching school people show below the chats, a click opens the chat.
 
 - Item prefs: table `item_prefs (user, kind, item, name, hidden, position)` for kinds team, channel, chat, course
   and book. `PUT /api/v1/prefs/{kind}/{id}` takes `{name?, hidden?}`, `PUT /api/v1/prefs/{kind}` takes `{order: [id]}` for

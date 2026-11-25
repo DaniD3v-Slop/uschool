@@ -15,6 +15,7 @@ export const q = {
   chats: () => queryOptions({ queryKey: ['chats'], queryFn: api.chats, refetchInterval: 10_000 }),
   messages: (id: string) =>
     queryOptions({ queryKey: ['messages', id], queryFn: () => api.messages(id), refetchInterval: 4_000, staleTime: 0 }),
+  people: (term: string) => queryOptions({ queryKey: ['people', term], queryFn: () => api.people(term), staleTime: 60_000 }),
   teams: () => queryOptions({ queryKey: ['teams'], queryFn: api.teams, staleTime: 10 * 60_000 }),
   channelFiles: (teamId: string, channelId: string) =>
     queryOptions({ queryKey: ['files', teamId, channelId], queryFn: () => api.channelFiles(teamId, channelId), staleTime: 60_000 }),

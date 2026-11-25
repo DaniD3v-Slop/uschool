@@ -29,10 +29,17 @@ pub enum Kind {
     /// Teams teams and Moodle courses in one list: `teams:{team}` or `moodle:{course}`.
     Course,
     Book,
+    /// A user of the school directory by object id; the own name shows in chat titles and as sender.
+    Person,
 }
 
-const KINDS: [(Kind, &str); 4] =
-    [(Kind::Channel, "channel"), (Kind::Chat, "chat"), (Kind::Course, "course"), (Kind::Book, "book")];
+const KINDS: [(Kind, &str); 5] = [
+    (Kind::Channel, "channel"),
+    (Kind::Chat, "chat"),
+    (Kind::Course, "course"),
+    (Kind::Book, "book"),
+    (Kind::Person, "person"),
+];
 
 impl ToSql for Kind {
     fn to_sql(&self) -> rusqlite::Result<ToSqlOutput<'_>> {

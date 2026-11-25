@@ -1,15 +1,17 @@
-import { useMemo, useState } from 'react'
-import { Link, Outlet, useRouterState } from '@tanstack/react-router'
+import { useEffect, useMemo, useState } from 'react'
+import { Link, Outlet, useNavigate, useRouterState } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
-import { MessageSquare, Search } from 'lucide-react'
+import { Loader2, MessageSquare, Search } from 'lucide-react'
+import { toast } from 'sonner'
 import { Avatar } from '@/components/Avatar'
 import { ErrorView } from '@/components/ErrorView'
 import { HiddenGroup, move, NameInput, RowMenu, setPref } from '@/components/ItemMenu'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
+import { api, errorText } from '@/lib/api'
 import { shortTime } from '@/lib/format'
-import { q } from '@/lib/query'
-import type { Chat } from '@/lib/types'
+import { q, queryClient } from '@/lib/query'
+import type { Chat, Person } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
 const FILTERS = [
@@ -118,8 +120,84 @@ function ChatList({ className }: { className?: string }) {
         <HiddenGroup count={hidden.length} forceOpen={!!term.trim()}>
           {hidden.map((c) => row(c))}
         </HiddenGroup>
+        <People term={term} />
       </div>
     </aside>
+  )
+}
+
+/** People of the school matching the search: a click opens the chat with them, a new one when there is none. */
+function People({ term }: { term: string }) {
+  const typed = term.trim()
+  const [search, setSearch] = useState(typed)
+  useEffect(() => {
+    const t = setTimeout(() => setSearch(typed), 250)
+    return () => clearTimeout(t)
+  }, [typed])
+  const people = useQuery({ ...q.people(search), enabled: search.length >= 2, select: (l) => l.filter((p) => p.user) })
+  const navigate = useNavigate()
+  const [editing, setEditing] = useState<string | null>(null)
+  const [opening, setOpening] = useState<string | null>(null)
+  if (typed.length < 2) return null
+
+  const open = async (p: Person) => {
+    setOpening(p.id)
+    try {
+      const { id } = await api.openChat([p.id])
+      await queryClient.invalidateQueries({ queryKey: ['chats'] })
+      await navigate({ to: '/chats/$id', params: { id } })
+    } catch (e) {
+      toast.error(errorText(e))
+    } finally {
+      setOpening(null)
+    }
+  }
+
+  const row = (p: Person) =>
+    editing === p.id ? (
+      <div key={p.id} className="flex items-center gap-3 px-2 py-2">
+        <Avatar name={p.name} />
+        <NameInput kind="person" item={p} onDone={() => setEditing(null)} />
+      </div>
+    ) : (
+      <RowMenu
+        key={p.id}
+        hidden={p.hidden}
+        onRename={() => setEditing(p.id)}
+        onHide={() => void setPref('person', p.id, { hidden: !p.hidden })}
+      >
+        <PersonRow p={p} busy={opening === p.id} disabled={!!opening} onClick={() => void open(p)} />
+      </RowMenu>
+    )
+  const list = people.data ?? []
+  const hidden = list.filter((p) => p.hidden)
+
+  return (
+    <section className="mt-3">
+      <h3 className="px-2 pb-1 text-xs font-medium tracking-wide text-muted-foreground uppercase">People</h3>
+      {people.isError && <ErrorView error={people.error} retry={() => void people.refetch()} />}
+      {(people.isPending || search !== typed) && !list.length && <Skeleton className="mx-2 h-10" />}
+      {list.filter((p) => !p.hidden).map(row)}
+      <HiddenGroup count={hidden.length}>{hidden.map(row)}</HiddenGroup>
+      {people.isSuccess && search === typed && !list.length && <p className="px-2 py-2 text-sm text-muted-foreground">Nobody found</p>}
+    </section>
+  )
+}
+
+/** Takes the context menu's props: they go to the button. */
+function PersonRow({ p, busy, ...props }: { p: Person; busy: boolean } & React.ComponentProps<'button'>) {
+  return (
+    <button
+      {...props}
+      className="flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left transition-colors hover:bg-white/5 disabled:opacity-60"
+    >
+      <Avatar name={p.name} />
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-sm font-medium">{p.name}</span>
+        {p.address && <span className="block truncate text-[13px] text-muted-foreground">{p.address}</span>}
+      </span>
+      {busy && <Loader2 className="size-4 shrink-0 animate-spin text-muted-foreground" />}
+    </button>
   )
 }
 

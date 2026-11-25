@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 
 use std::sync::Arc;
 
-use super::{Microsoft, chats, mail};
+use super::{Microsoft, chats, mail, people};
 use crate::{
     App,
     db::UserId,
@@ -45,7 +45,11 @@ pub fn routes() -> Router<App> {
         .route("/api/v1/microsoft/status", get(status))
         .route("/api/v1/microsoft/device", get(device).post(start_device))
         .route("/api/v1/microsoft/logout", post(logout))
-        .route("/api/v1/microsoft/chats", get(async |Ms(ms): Ms| Ok::<_, Error>(Json(ms.chats().await?))))
+        .route(
+            "/api/v1/microsoft/chats",
+            get(async |Ms(ms): Ms| Ok::<_, Error>(Json(ms.chats().await?))).post(open_chat),
+        )
+        .route("/api/v1/microsoft/people", get(people))
         .route("/api/v1/microsoft/chats/{conv}/messages", get(messages).post(send))
         .route("/api/v1/microsoft/chats/{conv}/read", post(mark_read))
         .route("/api/v1/microsoft/media", get(media))
@@ -61,7 +65,6 @@ pub fn routes() -> Router<App> {
             "/api/v1/microsoft/mail/unread",
             get(async |Ms(ms): Ms| Ok::<_, Error>(Json(json!({"count": ms.unread_mails().await?})))),
         )
-        .route("/api/v1/microsoft/mail/people", get(people))
         // Attachments come base64-encoded in the JSON body.
         .route(
             "/api/v1/microsoft/mail/compose",
@@ -240,12 +243,21 @@ struct Search {
     q: String,
 }
 
-async fn people(Ms(ms): Ms, Query(q): Query<Search>) -> Result<Json<Vec<mail::Address>>> {
+async fn people(Ms(ms): Ms, Query(q): Query<Search>) -> Result<Json<Vec<people::Person>>> {
     let q = q.q.trim();
     if q.chars().count() < 2 {
         return Ok(Json(Vec::new()));
     }
     Ok(Json(ms.people(q).await?))
+}
+
+#[derive(Deserialize)]
+struct NewChat {
+    members: Vec<String>,
+}
+
+async fn open_chat(Ms(ms): Ms, Payload(c): Payload<NewChat>) -> Result<Json<Value>> {
+    Ok(Json(json!({"id": ms.open_chat(&c.members).await?})))
 }
 
 #[derive(Deserialize)]

@@ -135,6 +135,11 @@ async fn chats_are_named_sorted_and_marked_unread() {
         ])
     );
 
+    // A person's own name names their chats.
+    assert_eq!(s.send(json("PUT", "/api/v1/prefs/person/other", json!({"name": "O"}))).await.status(), 204);
+    let chats = body_json(s.get("/api/v1/microsoft/chats").await).await;
+    assert_eq!(chats[0]["title"], "O");
+
     // An own name and order; hiding mutes.
     let rename = json!({"name": "Mine", "hidden": true});
     assert_eq!(s.send(json("PUT", "/api/v1/prefs/chat/19:new@unq.gbl.spaces", rename)).await.status(), 204);
@@ -143,9 +148,57 @@ async fn chats_are_named_sorted_and_marked_unread() {
     let chats = body_json(s.get("/api/v1/microsoft/chats").await).await;
     let shown: Vec<_> = chats.as_array().unwrap().iter().map(|c| (c["title"].clone(), c["unread"].clone())).collect();
     assert_eq!(shown, [(json!("Old"), json!(false)), (json!("Mine"), json!(false))]);
-    assert_eq!((chats[1]["original"].clone(), chats[1]["hidden"].clone()), (json!("Other Person"), json!(true)));
+    assert_eq!((chats[1]["original"].clone(), chats[1]["hidden"].clone()), (json!("O"), json!(true)));
     let batch = bodies(&mock.received_requests().await.unwrap(), "/graph/$batch");
     assert_eq!(batch[0]["requests"][0]["url"], "/users/other?$select=id,displayName");
+}
+
+#[tokio::test]
+async fn people_search_with_own_names_and_open_a_chat() {
+    let mock = MockServer::start().await;
+    tokens(&mock).await;
+    let ann = "11111111-2222-3333-4444-555555555555";
+    let user = json!({"class": "Person", "subclass": "OrganizationUser"});
+    graph(&mock, "/graph/me/people", json!({"value": [
+        {"id": ann, "displayName": "Ann Teacher", "personType": user, "scoredEmailAddresses": [{"address": "ann@school.at"}]},
+        {"id": "c1", "displayName": "Outside", "personType": {"class": "Person", "subclass": "PersonalContact"},
+         "scoredEmailAddresses": [{"address": "o@example.com"}]},
+        {"id": "g1", "displayName": "No address", "personType": {"class": "Group"}, "scoredEmailAddresses": []},
+    ]}))
+    .await;
+    graph(&mock, "/graph/me", json!({"id": "me-oid", "displayName": "Me"})).await;
+    Mock::given(method("POST"))
+        .and(path("/graph/chats"))
+        .respond_with(ResponseTemplate::new(201).set_body_json(json!({"id": "19:a_b@unq.gbl.spaces"})))
+        .mount(&mock)
+        .await;
+    let s = connected(&mock, Some("rt")).await;
+
+    assert_eq!(body_json(s.get("/api/v1/microsoft/people?q=a").await).await, json!([]));
+    let own = json!({"name": "Ann", "hidden": true});
+    assert_eq!(s.send(json("PUT", &format!("/api/v1/prefs/person/{ann}"), own)).await.status(), 204);
+    assert_eq!(
+        body_json(s.get("/api/v1/microsoft/people?q=an").await).await,
+        json!([
+            {"id": ann, "name": "Ann", "original": "Ann Teacher", "hidden": true, "address": "ann@school.at", "user": true},
+            {"id": "c1", "name": "Outside", "original": "Outside", "hidden": false, "address": "o@example.com", "user": false},
+        ])
+    );
+
+    let open = |members: Value| json("POST", "/api/v1/microsoft/chats", json!({"members": members}));
+    assert_eq!(body_json(s.send(open(json!([ann]))).await).await, json!({"id": "19:a_b@unq.gbl.spaces"}));
+    let sent = bodies(&mock.received_requests().await.unwrap(), "/graph/chats");
+    assert_eq!(sent[0]["chatType"], "oneOnOne");
+    let bound: Vec<_> = sent[0]["members"].as_array().unwrap().iter().map(|m| m["user@odata.bind"].clone()).collect();
+    assert_eq!(
+        bound,
+        [json!(format!("{}/graph/users('me-oid')", mock.uri())), json!(format!("{}/graph/users('{ann}')", mock.uri()))]
+    );
+
+    for bad in [json!([]), json!(["../me"]), json!(["c1"])] {
+        assert_eq!(s.send(open(bad)).await.status(), 400);
+    }
+    assert_eq!(bodies(&mock.received_requests().await.unwrap(), "/graph/chats").len(), 1);
 }
 
 #[tokio::test]

@@ -1,4 +1,4 @@
-import type { MailAddress, MailFile, MailMode, MailPage, MailThread, AssignmentDetail, ChannelFolder, Chat, Course, DeviceLogin, Folder, MessagePage, MsStatus, Page, Resource, Task, Team } from './types'
+import type { MailFile, MailMode, MailPage, MailThread, AssignmentDetail, ChannelFolder, Chat, Course, DeviceLogin, Folder, MessagePage, MsStatus, Page, Person, Resource, Task, Team } from './types'
 
 export class ApiError extends Error {
   status: number
@@ -14,7 +14,7 @@ export class ApiError extends Error {
 }
 
 /** The lists that take an own name, a hidden flag and an own order. */
-export type PrefKind = 'channel' | 'chat' | 'course' | 'book'
+export type PrefKind = 'channel' | 'chat' | 'course' | 'book' | 'person'
 
 const put = (path: string, body: unknown) =>
   request<void>(path, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
@@ -79,13 +79,16 @@ export const api = {
     request<MessagePage>(`/api/v1/microsoft/chats/${enc(id)}/messages${cursor ? `?cursor=${enc(cursor)}` : ''}`),
   send: (id: string, text: string) => post<{ id: string; clientId: string }>(`/api/v1/microsoft/chats/${enc(id)}/messages`, { text }),
   markRead: (id: string, messageId: string) => post(`/api/v1/microsoft/chats/${enc(id)}/read`, { messageId }),
+  /** The one-to-one chat with one person (the existing one if there is), else a new group chat. */
+  openChat: (members: string[]) => post<{ id: string }>('/api/v1/microsoft/chats', { members }),
+  /** The school directory and recent contacts, from 2 characters. */
+  people: (q: string) => request<Person[]>(`/api/v1/microsoft/people?q=${enc(q)}`),
   teams: () => request<Team[]>('/api/v1/microsoft/teams'),
   mailList: (folder: string, q: string, cursor?: string) =>
     request<MailPage>(`/api/v1/microsoft/mail?folder=${folder}${q ? `&q=${enc(q)}` : ''}${cursor ? `&cursor=${enc(cursor)}` : ''}`),
   /** The whole conversation of a mail, oldest first. Marks its unread mails read. */
   mailThread: (id: string) => request<MailThread>(`/api/v1/microsoft/mail/${enc(id)}/thread`),
   mailUnread: () => request<{ count: number }>('/api/v1/microsoft/mail/unread'),
-  mailPeople: (q: string) => request<MailAddress[]>(`/api/v1/microsoft/mail/people?q=${enc(q)}`),
   mailCompose: (m: { mode: MailMode; id?: string; to: string[]; cc: string[]; subject: string; html: string; files: MailFile[] }) =>
     post('/api/v1/microsoft/mail/compose', m),
   /** Own name (null = the service's again) and hidden flag of a list item. */

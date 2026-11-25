@@ -4,6 +4,7 @@
 pub mod assignments;
 pub mod chats;
 pub mod mail;
+pub mod people;
 pub mod routes;
 mod session;
 pub mod teams;

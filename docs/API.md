@@ -41,6 +41,8 @@ The website does not retry 400, 401, 404 and 409. Types: `frontend/web/src/lib/t
 | GET | `/api/v1/microsoft/chats/{id}/messages?cursor=` | `{messages: Message[] oldest first, cursor}`; cursor = next older page. A finished meeting recording comes as a message with one file of `type: "recording"` (SharePoint link, title with length); interim recording chunks and transcript notices are left out |
 | POST | `/api/v1/microsoft/chats/{id}/messages` | `{text}` -> sends as HTML paragraphs |
 | POST | `/api/v1/microsoft/chats/{id}/read` | `{messageId}` -> sets the read horizon |
+| POST | `/api/v1/microsoft/chats` | `{members: [user id]}` (1 to 20 people from `/people` with `user`) -> `{id}`: the one-to-one chat with one person, the existing one when there is one; a new group chat with more. Opening creates no message |
+| GET | `/api/v1/microsoft/people?q=` | `Person[]` from 2 characters (shorter: `[]`), best first: the school directory and people you mailed or chatted with. `{id, name, original, hidden, address, user}`; `user` is a school account that chats open with, `address` its mail address or null |
 | GET | `/api/v1/microsoft/media?url=` | a pasted image from a message (needs the skype token, so it goes through the server); Teams media hosts only |
 
 ## Courses
@@ -88,9 +90,10 @@ the hub; the school services never see them.
 | PUT | `/api/v1/prefs/{kind}/{id}` | body `{name?, hidden?}`, 204. `name` empty or null puts the service's name back (max 80 characters); only the keys you send change |
 | PUT | `/api/v1/prefs/{kind}` | body `{order: [id]}` (max 1000), 204. The given items come first in this order; items left out keep their place |
 
-- `kind`: `course`, `channel`, `chat` or `book`; anything else is `bad_request`. `id` is the item's id from its listing (`teams:{teamId}` or `moodle:{courseId}` for a course, a book id as a string); a bad one is `bad_request`.
+- `kind`: `course`, `channel`, `chat`, `book` or `person`; anything else is `bad_request`. `id` is the item's id from its listing (`teams:{teamId}` or `moodle:{courseId}` for a course, a book id as a string, a person's `id`); a bad one is `bad_request`.
 - Teams and Moodle courses share one order. Channels are ordered within their team: send one team's channels.
 - Listings carry the own name in `name` (`title` for chats and books), the service's in `original`, and `hidden`. Hidden items are still listed; the website folds them away. A hidden team, channel or chat is never `unread`; a hidden team hides and mutes all its channels.
+- A person's own name also names their chats without a topic and shows as `from` of their messages.
 - The own name also shows in `course.name` of tasks, `className` of Teams assignments, `course` of Moodle's open to-dos and the MCP tools (teams and channels).
 
 ## Tasks
@@ -131,7 +134,6 @@ to `failed` while the others still list.
 | GET | `/api/v1/microsoft/mail/{id}/attachments/{aid}?download=` | the attachment (images, PDF, plain text inline, rest as download) |
 | GET | `/api/v1/microsoft/mail/{id}/attachments/{aid}/parts/{n}` | a file from inside an S/MIME signed mail, same rules |
 | POST | `/api/v1/microsoft/mail/compose` | `{mode: new\|reply\|replyAll\|forward, id?, to[], cc[], subject, html, files[]}` -> 204, saved to Sent. `id` = the mail answered or forwarded (not for `new`). `files[]`: `{name, type, data}` (`data` base64), together at most 25 MB. Replaced `/api/v1/microsoft/mail/send` and `/api/v1/microsoft/mail/{id}/reply` |
-| GET | `/api/v1/microsoft/mail/people?q=` | address suggestions `{name, address}[]` (school directory and people you mailed), from 2 characters |
 
 - `html` is Microsoft's HTML and untrusted: the website renders it only through `mailHtml` ([MAIL.md](MAIL.md)). Inline images (`cid:`) are already rewritten to the attachment routes.
 - `files[]`: `{id, name, size, type, url}`; open `url`, do not build the path yourself (files of signed mails live under `/parts/{n}`).
