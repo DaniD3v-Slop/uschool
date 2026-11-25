@@ -3,13 +3,16 @@ import { useNavigate, useSearch } from '@tanstack/react-router'
 import { Loader2 } from 'lucide-react'
 import { api } from '@/lib/api'
 
+/** A path on this site, the server's `back_to` rule: visible ASCII without `\`, and not `//host`. */
+const sameSite = /^\/(?!\/)[!-[\]-~]*$/
+
 /** Sends the browser to the OIDC login, which comes back to `redirect` (AI-written). */
 export function LoginPage() {
   const { redirect } = useSearch({ from: '/login' })
   const navigate = useNavigate()
 
   useEffect(() => {
-    const to = redirect && redirect.startsWith('/') && !redirect.startsWith('/login') ? redirect : '/'
+    const to = redirect && sameSite.test(redirect) && !redirect.startsWith('/login') ? redirect : '/'
     api
       .me()
       .then((r) => {
