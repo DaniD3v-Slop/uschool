@@ -110,7 +110,7 @@ pub fn router(app: App) -> Router {
         .layer(middleware::from_fn_with_state(app.clone(), web::canonical_host))
         .layer(middleware::from_fn(web::same_origin))
         .layer(CompressionLayer::new().compress_when(DefaultPredicate::new().and(compressible)))
-        // Spans carry the path only: signed links keep their signature in the query.
+        // Spans carry the path only: queries hold search terms and upstream addresses.
         .layer(TraceLayer::new_for_http().make_span_with(
             |req: &Request<_>| tracing::info_span!("request", method = %req.method(), path = req.uri().path()),
         ))

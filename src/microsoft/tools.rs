@@ -321,7 +321,7 @@ impl Mcp {
     }
 
     #[tool(
-        description = "Assignment details: instructions, material files (readable with read_file), own submission with resource ids of My work, feedback and points.",
+        description = "Assignment details: instructions, material files, own submission with resource ids of My work, feedback and points.",
         annotations(read_only_hint = true)
     )]
     async fn get_assignment(

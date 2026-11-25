@@ -10,7 +10,8 @@ pub fn token(n: usize) -> String {
     base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes)
 }
 
-/// What the database keeps of a bearer or session token: a leaked database holds no usable token.
+/// What the database keeps of a bearer or session token: a leaked database holds no usable one. The school logins
+/// in `logins` are kept as they are, since the server signs in with them.
 pub fn hash(token: &str) -> Vec<u8> {
     Sha256::digest(token.as_bytes()).to_vec()
 }
