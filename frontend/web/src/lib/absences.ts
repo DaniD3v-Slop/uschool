@@ -51,7 +51,6 @@ export type Attendance = {
 }
 
 export type UntisLogin = { connected: boolean; server: string; school: string; user: string; place: string }
-export type UntisLoginInput = Omit<UntisLogin, 'connected'> & { password: string }
 
 const enc = encodeURIComponent
 const base = '/api/v1/untis/absences'

@@ -5,8 +5,7 @@ import { toast } from 'sonner'
 import { Avatar } from '@/components/Avatar'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { type UntisLoginInput } from '@/lib/absences'
-import { api, errorText } from '@/lib/api'
+import { api, errorText, type Service } from '@/lib/api'
 import { forgetMoodle } from '@/lib/moodle'
 import { q, queryClient } from '@/lib/query'
 
@@ -55,38 +54,61 @@ export function SettingsPage() {
           </Button>
         )}
       </section>
-      <UntisCard />
-      <MoodleCard />
-      <BooksCard />
+      {LOGINS.map((l) => (
+        <LoginCard key={l.service} {...l} />
+      ))}
     </div>
   )
 }
 
-const UNTIS_FIELDS: { key: keyof UntisLoginInput; label: string; type?: string }[] = [
-  { key: 'server', label: 'Server (name.webuntis.com)' },
-  { key: 'school', label: 'School (login name)' },
-  { key: 'user', label: 'User' },
-  { key: 'password', label: 'Password', type: 'password' },
-  { key: 'place', label: 'Place on the letter' },
+type Field = { key: string; label: string; type?: string }
+
+const password: Field = { key: 'password', label: 'Password', type: 'password' }
+
+/** The logins kept on the server; `cached` is what the website keeps of the service. */
+const LOGINS: { service: Exclude<Service, 'microsoft'>; title: string; fields: Field[]; keepsPassword: boolean; cached: string }[] = [
+  {
+    service: 'untis',
+    title: 'WebUntis',
+    fields: [
+      { key: 'server', label: 'Server (name.webuntis.com)' },
+      { key: 'school', label: 'School (login name)' },
+      { key: 'user', label: 'User' },
+      password,
+      { key: 'place', label: 'Place on the letter' },
+    ],
+    keepsPassword: true,
+    cached: 'absences',
+  },
+  { service: 'moodle', title: 'Moodle', fields: [{ key: 'user', label: 'User' }, password], keepsPassword: true, cached: 'moodle' },
+  {
+    service: 'digi4school',
+    title: 'digi4school',
+    fields: [{ key: 'user', label: 'Email', type: 'email' }, password],
+    keepsPassword: false,
+    cached: 'books',
+  },
 ]
 
-/** WebUntis login for the Absences page; the server checks it once at WebUntis before storing it. */
-function UntisCard() {
+/** A school service's login; the server checks it once at the service before storing it. */
+function LoginCard({ service, title, fields, keepsPassword, cached }: (typeof LOGINS)[number]) {
   const qc = useQueryClient()
-  const login = useQuery({ ...q.me(), select: (m) => m.connections.untis })
-  const [form, setForm] = useState<UntisLoginInput | null>(null)
+  const login = useQuery({ ...q.me(), select: (m) => m.connections[service] }).data
+  const [form, setForm] = useState<Record<string, string> | null>(null)
   const [saving, setSaving] = useState(false)
-  if (!login.data) return null
-  const { connected: configured, ...stored } = login.data
+  if (!login) return null
+  const stored: Record<string, unknown> = login
+  const blocked = 'blocked' in login && login.blocked
 
-  const save = async () => {
-    if (!form) return
+  // whatever the website kept was read with the old login
+  const change = async (call: () => Promise<void>) => {
     setSaving(true)
     try {
-      await api.connect('untis', form)
+      await call()
       setForm(null)
+      if (service === 'moodle') forgetMoodle()
+      qc.removeQueries({ queryKey: [cached] })
       await qc.invalidateQueries({ queryKey: ['me'] })
-      await qc.invalidateQueries({ queryKey: ['absences'] })
     } catch (e) {
       toast.error(errorText(e))
     } finally {
@@ -98,12 +120,20 @@ function UntisCard() {
     <section className="mt-3 rounded-xl bg-card p-4">
       <div className="flex items-center gap-3">
         <span className="min-w-0 flex-1">
-          <span className="block font-medium">WebUntis</span>
-          {configured && <span className="block truncate text-sm text-muted-foreground">{stored.user}</span>}
+          <span className="block font-medium">{title}</span>
+          {login.connected && (
+            <span className={`block truncate text-sm ${blocked ? 'text-destructive' : 'text-muted-foreground'}`}>
+              {blocked ? 'Signed out, log in again' : login.user}
+            </span>
+          )}
         </span>
         {!form && (
-          <Button variant={configured ? 'secondary' : 'default'} size="sm" onClick={() => setForm({ ...stored, password: '' })}>
-            {configured ? 'Edit' : 'Connect'}
+          <Button
+            variant={login.connected && !blocked ? 'secondary' : 'default'}
+            size="sm"
+            onClick={() => setForm(Object.fromEntries(fields.map((f) => [f.key, f === password ? '' : String(stored[f.key] ?? '')])))}
+          >
+            {login.connected ? 'Edit' : 'Connect'}
           </Button>
         )}
       </div>
@@ -112,167 +142,27 @@ function UntisCard() {
           className="mt-3 space-y-2"
           onSubmit={(e) => {
             e.preventDefault()
-            void save()
+            void change(() => api.connect(service, form))
           }}
         >
-          {UNTIS_FIELDS.map((f) => (
+          {fields.map((f) => (
             <Input
               key={f.key}
               type={f.type}
               aria-label={f.label}
-              placeholder={f.key === 'password' && configured ? 'Password (unchanged)' : f.label}
-              autoComplete={f.key === 'password' ? 'new-password' : 'off'}
+              placeholder={f === password && login.connected && keepsPassword ? 'Password (unchanged)' : f.label}
+              autoComplete={f === password ? 'new-password' : 'off'}
               value={form[f.key]}
               onChange={(e) => setForm({ ...form, [f.key]: e.target.value })}
             />
           ))}
-          <div className="flex justify-end gap-2 pt-1">
-            <Button type="button" variant="ghost" size="sm" onClick={() => setForm(null)}>
-              Cancel
-            </Button>
-            <Button type="submit" size="sm" disabled={saving}>
-              Save
-            </Button>
-          </div>
-        </form>
-      )}
-    </section>
-  )
-}
-
-/** Moodle login for the Moodle tab; the server checks it once at Moodle before storing it. */
-function MoodleCard() {
-  const qc = useQueryClient()
-  const login = useQuery({ ...q.me(), select: (m) => m.connections.moodle })
-  const [form, setForm] = useState<{ user: string; password: string } | null>(null)
-  const [saving, setSaving] = useState(false)
-  if (!login.data) return null
-  const { connected: configured, user, blocked } = login.data
-
-  const save = async () => {
-    if (!form) return
-    setSaving(true)
-    try {
-      await api.connect('moodle', form)
-      setForm(null)
-      forgetMoodle()
-      qc.removeQueries({ queryKey: ['moodle'] })
-      await qc.invalidateQueries({ queryKey: ['me'] })
-    } catch (e) {
-      toast.error(errorText(e))
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  return (
-    <section className="mt-3 rounded-xl bg-card p-4">
-      <div className="flex items-center gap-3">
-        <span className="min-w-0 flex-1">
-          <span className="block font-medium">Moodle</span>
-          {configured && (
-            <span className={`block truncate text-sm ${blocked ? 'text-destructive' : 'text-muted-foreground'}`}>
-              {blocked ? 'Signed out, log in again' : user}
-            </span>
-          )}
-        </span>
-        {!form && (
-          <Button variant={configured && !blocked ? 'secondary' : 'default'} size="sm" onClick={() => setForm({ user, password: '' })}>
-            {configured ? 'Edit' : 'Connect'}
-          </Button>
-        )}
-      </div>
-      {form && (
-        <form
-          className="mt-3 space-y-2"
-          onSubmit={(e) => {
-            e.preventDefault()
-            void save()
-          }}
-        >
-          <Input aria-label="User" placeholder="User" autoComplete="off" value={form.user} onChange={(e) => setForm({ ...form, user: e.target.value })} />
-          <Input
-            type="password"
-            aria-label="Password"
-            placeholder="Password"
-            autoComplete="new-password"
-            value={form.password}
-            onChange={(e) => setForm({ ...form, password: e.target.value })}
-          />
-          <div className="flex justify-end gap-2 pt-1">
-            <Button type="button" variant="ghost" size="sm" onClick={() => setForm(null)}>
-              Cancel
-            </Button>
-            <Button type="submit" size="sm" disabled={saving}>
-              Save
-            </Button>
-          </div>
-        </form>
-      )}
-    </section>
-  )
-}
-
-/** digi4school login for the Books tab; the server checks it once at digi4school before storing it. */
-function BooksCard() {
-  const qc = useQueryClient()
-  const login = useQuery({ ...q.me(), select: (m) => m.connections.digi4school })
-  const [form, setForm] = useState<{ user: string; password: string } | null>(null)
-  const [saving, setSaving] = useState(false)
-  if (!login.data) return null
-  const { connected: configured, user, blocked } = login.data
-
-  const save = async () => {
-    if (!form) return
-    setSaving(true)
-    try {
-      await api.connect('digi4school', form)
-      setForm(null)
-      await qc.invalidateQueries({ queryKey: ['me'] })
-      await qc.invalidateQueries({ queryKey: ['books'] })
-    } catch (e) {
-      toast.error(errorText(e))
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  return (
-    <section className="mt-3 rounded-xl bg-card p-4">
-      <div className="flex items-center gap-3">
-        <span className="min-w-0 flex-1">
-          <span className="block font-medium">digi4school</span>
-          {configured && (
-            <span className={`block truncate text-sm ${blocked ? 'text-destructive' : 'text-muted-foreground'}`}>
-              {blocked ? 'Signed out, log in again' : user}
-            </span>
-          )}
-        </span>
-        {!form && (
-          <Button variant={configured && !blocked ? 'secondary' : 'default'} size="sm" onClick={() => setForm({ user, password: '' })}>
-            {configured ? 'Edit' : 'Connect'}
-          </Button>
-        )}
-      </div>
-      {form && (
-        <form
-          className="mt-3 space-y-2"
-          onSubmit={(e) => {
-            e.preventDefault()
-            void save()
-          }}
-        >
-          <Input aria-label="Email" placeholder="Email" type="email" autoComplete="off" value={form.user} onChange={(e) => setForm({ ...form, user: e.target.value })} />
-          <Input
-            type="password"
-            aria-label="Password"
-            placeholder="Password"
-            autoComplete="new-password"
-            value={form.password}
-            onChange={(e) => setForm({ ...form, password: e.target.value })}
-          />
-          <div className="flex justify-end gap-2 pt-1">
-            <Button type="button" variant="ghost" size="sm" onClick={() => setForm(null)}>
+          <div className="flex gap-2 pt-1">
+            {login.connected && (
+              <Button type="button" variant="ghost" size="sm" className="text-destructive" disabled={saving} onClick={() => void change(() => api.disconnect(service))}>
+                Disconnect
+              </Button>
+            )}
+            <Button type="button" variant="ghost" size="sm" className="ml-auto" onClick={() => setForm(null)}>
               Cancel
             </Button>
             <Button type="submit" size="sm" disabled={saving}>
