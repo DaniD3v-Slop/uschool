@@ -95,6 +95,24 @@ async fn an_own_order_comes_first_and_the_rest_keeps_its_order() {
     assert_eq!(body_json(res).await["error"], "bad_request");
 }
 
+/// Prefs grow with every new id a request names: each user and list keeps a bounded number.
+#[tokio::test]
+async fn prefs_have_a_row_limit() {
+    let s = server(&[]);
+    let ids = |from: usize| (from..from + 1000).map(|i| i.to_string()).collect::<Vec<_>>();
+    let order = |ids: &[String]| json("PUT", "/api/v1/prefs/chat", json!({"order": ids}));
+    let hide = |id: &str| json("PUT", &format!("/api/v1/prefs/chat/{id}"), json!({"hidden": true}));
+    for from in (0..5000).step_by(1000) {
+        assert_eq!(s.send(order(&ids(from))).await.status(), 204);
+    }
+
+    assert_eq!(s.send(order(&ids(5000))).await.status(), 400);
+    assert_eq!(s.send(hide("new")).await.status(), 400);
+    assert_eq!(s.send(order(&ids(0))).await.status(), 204);
+    assert_eq!(s.send(hide("1")).await.status(), 204);
+    assert_eq!(s.send(json("PUT", "/api/v1/prefs/book/new", json!({"hidden": true}))).await.status(), 204);
+}
+
 #[tokio::test]
 async fn bad_json_is_a_bad_request() {
     let s = server(&[]);

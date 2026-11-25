@@ -93,6 +93,7 @@ the hub; the school services never see them.
 | PUT | `/api/v1/prefs/{kind}` | body `{order: [id]}` (max 1000), 204. The given items come first in this order; items left out keep their place |
 
 - `kind`: `course`, `channel`, `chat`, `book` or `person`; anything else is `bad_request`. `id` is the item's id from its listing (`teams:{teamId}` or `moodle:{courseId}` for a course, a book id as a string, a person's `id`); a bad one is `bad_request`.
+- Each list keeps at most 5000 items with a name, hidden flag or position per user; a change past that is `bad_request` and changes nothing.
 - Teams and Moodle courses share one order. Channels are ordered within their team: send one team's channels.
 - Listings carry the own name in `name`, the service's in `original`, and `hidden`. Hidden items are still listed; the website folds them away. A hidden team, channel or chat is never `unread`; a hidden team hides and mutes all its channels.
 - A person's own name also names their chats without a topic and shows as `from` of their messages.

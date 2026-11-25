@@ -18,6 +18,9 @@ use crate::{
     extract::{Json, Path},
 };
 
+/// Per user and list; far more than a school's chats, courses or books.
+const MAX_ROWS: i64 = 5000;
+
 static ID: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[A-Za-z0-9:@._\-]{1,200}$").expect("static regex"));
 
 /// The lists that take prefs.
@@ -136,15 +139,17 @@ async fn set_pref(
     }
     let rename = change.name.is_some();
     let name = change.name.flatten().map(|n| truncate(n.trim().to_owned(), 80)).filter(|n| !n.is_empty());
-    app.db.write(|c| {
-        c.execute(
+    let fits = app.db.write(|c| {
+        let tx = c.unchecked_transaction()?;
+        tx.execute(
             "INSERT INTO item_prefs (user_id, kind, item, name, hidden) VALUES (?1, ?2, ?3, ?4, coalesce(?5, 0))
              ON CONFLICT DO UPDATE SET name = iif(?6, excluded.name, name), hidden = coalesce(?5, hidden)",
             (user, kind, &item, name, change.hidden, rename),
         )?;
-        forget_empty(c, user)
+        forget_empty(&tx, user)?;
+        commit_if_fits(tx, user, kind)
     })?;
-    Ok(StatusCode::NO_CONTENT)
+    if fits { Ok(StatusCode::NO_CONTENT) } else { Err(too_many()) }
 }
 
 /// The given items get positions in the given order; items left out keep theirs.
@@ -157,7 +162,7 @@ async fn set_order(
     if order.len() > 1000 || !order.iter().all(|i| ID.is_match(i)) {
         return Err(Error::bad_id());
     }
-    app.db.write(|c| {
+    let fits = app.db.write(|c| {
         let tx = c.unchecked_transaction()?;
         let mut set = tx.prepare(
             "INSERT INTO item_prefs (user_id, kind, item, position) VALUES (?1, ?2, ?3, ?4)
@@ -167,9 +172,24 @@ async fn set_order(
             set.execute((user, kind, item, i as i64))?;
         }
         drop(set);
-        tx.commit()
+        commit_if_fits(tx, user, kind)
     })?;
-    Ok(StatusCode::NO_CONTENT)
+    if fits { Ok(StatusCode::NO_CONTENT) } else { Err(too_many()) }
+}
+
+/// Commits unless the list now has more than MAX_ROWS rows; then nothing of the change stays.
+fn commit_if_fits(tx: rusqlite::Transaction, user: UserId, kind: Kind) -> rusqlite::Result<bool> {
+    let rows: i64 =
+        tx.query_row("SELECT count(*) FROM item_prefs WHERE user_id = ?1 AND kind = ?2", (user, kind), |r| r.get(0))?;
+    let fits = rows <= MAX_ROWS;
+    if fits {
+        tx.commit()?;
+    }
+    Ok(fits)
+}
+
+fn too_many() -> Error {
+    Error::bad(format!("More than {MAX_ROWS} saved names, hidden items or positions in this list"))
 }
 
 fn forget_empty(c: &Connection, user: UserId) -> rusqlite::Result<usize> {
