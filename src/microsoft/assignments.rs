@@ -16,7 +16,8 @@ use super::{COMPONENT, Capped, Microsoft, check, show, teams::DRIVE_ID, text};
 use crate::{
     error::{Error, Result, Service},
     file::FileId,
-    tasks::{CourseRef, Task, TaskState},
+    mcp::text::plain,
+    tasks::{CourseRef, Task, TaskState, TaskText},
 };
 
 const FILE_RESOURCE: &str = "#microsoft.education.assignments.api.educationFileResource";
@@ -151,6 +152,26 @@ impl Microsoft {
     pub async fn tasks(&self) -> Result<Vec<Task>> {
         let (classes, work) = self.work().await?;
         Ok(values(&work).iter().map(|a| task(a, &classes)).collect())
+    }
+
+    /// The own assignments with their instructions as text.
+    pub async fn task_texts(&self) -> Result<Vec<TaskText>> {
+        let (teams, work) = tokio::try_join!(self.teams(), self.edu_json(&["me", "work"], "$top=200"))?;
+        let classes: HashMap<String, String> = teams.into_iter().map(|t| (t.id, t.original)).collect();
+        Ok(values(&work)
+            .iter()
+            .map(|a| {
+                let t = task(a, &classes);
+                TaskText {
+                    id: t.id,
+                    course: t.course.id,
+                    course_name: t.course.name,
+                    title: t.original,
+                    text: plain(a["instructions"]["content"].as_str().unwrap_or_default()),
+                    modified: string(&a["lastModifiedDateTime"]),
+                }
+            })
+            .collect())
     }
 
     pub async fn assignment(&self, class: &str, id: &str) -> Result<Detail> {

@@ -23,13 +23,14 @@ use crate::{
 #[schemars(inline)]
 pub enum SearchKind {
     File,
+    Task,
     Book,
 }
 
 #[derive(Deserialize, JsonSchema)]
 pub struct Search {
     query: String,
-    /// Default both.
+    /// Default all.
     kind: Option<SearchKind>,
     /// A course or book ref to search in.
     #[serde(rename = "in")]
@@ -43,7 +44,7 @@ pub struct Search {
 #[tool_router(router = search_tools, vis = "pub(crate)")]
 impl Mcp {
     #[tool(
-        description = "Search course files (names, text file contents) and book pages, best first.",
+        description = "Search course files, assignments and book pages by name and text, best first.",
         annotations(read_only_hint = true)
     )]
     async fn search(&self, Extension(parts): Extension<Parts>, Parameters(p): Parameters<Search>) -> ToolResult {
@@ -56,22 +57,27 @@ impl Mcp {
             Some(_) => return Err("in: give a course or book ref".into()),
             None => {}
         }
-        // Without a kind, the granted ones.
-        let kind = match p.kind {
-            Some(SearchKind::File) => self.need(&parts, Scope::Files).map(|_| Some(Kind::File))?,
-            Some(SearchKind::Book) => self.need(&parts, Scope::Books).map(|_| Some(Kind::Book))?,
-            None => match (self.need(&parts, Scope::Files), self.need(&parts, Scope::Books)) {
-                (Ok(()), Ok(())) => None,
-                (Ok(()), Err(_)) => Some(Kind::File),
-                (Err(_), Ok(())) => Some(Kind::Book),
-                (Err(e), Err(_)) => return Err(e),
-            },
+        let scope = |k| match k {
+            Kind::File => Scope::Files,
+            Kind::Task => Scope::Tasks,
+            Kind::Book => Scope::Books,
         };
+        let asked = match p.kind {
+            Some(SearchKind::File) => vec![Kind::File],
+            Some(SearchKind::Task) => vec![Kind::Task],
+            Some(SearchKind::Book) => vec![Kind::Book],
+            None => Kind::ALL.to_vec(),
+        };
+        // Without a kind, the granted ones.
+        let kinds: Vec<Kind> = asked.iter().copied().filter(|&k| self.need(&parts, scope(k)).is_ok()).collect();
+        if kinds.is_empty() {
+            return self.need(&parts, scope(asked[0])).map(|()| String::new());
+        }
 
         search::start(&self.app, user, true).map_err(fail)?;
         let query = search::Query {
             q: &p.query,
-            kind,
+            kinds: &kinds,
             course: course.as_deref(),
             book,
             limit: p.limit.unwrap_or(10).clamp(1, 50),
@@ -85,11 +91,12 @@ impl Mcp {
             .map(|h| {
                 let mut line = match h.kind {
                     Kind::File => format!("- {} ({}) ref=file:{}", h.title, h.place, h.id),
+                    Kind::Task => format!("- {} ({}) ref=task:{}", h.title, h.place, h.id),
                     Kind::Book => format!("- {} p. {} ref=book:{} page={}", h.title, h.at, h.id, h.page.unwrap_or(1)),
                 };
                 if !h.snippet.is_empty() {
                     let at =
-                        if h.kind == Kind::File && !h.at.is_empty() { format!("{}: ", h.at) } else { String::new() };
+                        if h.kind != Kind::Book && !h.at.is_empty() { format!("{}: ", h.at) } else { String::new() };
                     line += &format!("\n  {at}{}", h.snippet.replace([MARK_ON, MARK_OFF], "**"));
                 }
                 line

@@ -1,6 +1,6 @@
-//! One search over the user's course files and books (AI-written). A sync keeps an index of the files of their
-//! Teams classes and Moodle courses with the text of text files, and of PDF and Office files through the extractor;
-//! books are searched in their own pages.
+//! One search over the user's course files, assignments and books (AI-written). A sync keeps an index of the files
+//! and assignments of their Teams classes and Moodle courses with the text of text files, of PDF and Office files
+//! through the extractor, and of the instructions; books are searched in their own pages.
 
 mod extract;
 mod routes;
@@ -46,13 +46,18 @@ pub struct Search {
 #[schema(as = search::Kind)]
 pub enum Kind {
     File,
+    Task,
     Book,
+}
+
+impl Kind {
+    pub const ALL: [Kind; 3] = [Kind::File, Kind::Task, Kind::Book];
 }
 
 /// What to look for and where; `course` and `book` narrow to one.
 pub struct Query<'a> {
     pub q: &'a str,
-    pub kind: Option<Kind>,
+    pub kinds: &'a [Kind],
     pub course: Option<&'a str>,
     pub book: Option<i64>,
     pub limit: usize,
@@ -63,10 +68,11 @@ pub struct Query<'a> {
 #[schema(as = search::Hit)]
 pub struct Hit {
     pub kind: Kind,
-    /// A file id for `/api/v1/files/{id}`, or a book id.
+    /// A file id for `/api/v1/files/{id}`, a task id as in `/api/v1/tasks`, or a book id.
     pub id: String,
+    /// The own name of a task when one is set.
     pub title: String,
-    /// The file's course id.
+    /// The course id of a file or task.
     pub course: Option<String>,
     /// The course's name as the user named it.
     pub place: String,
@@ -107,8 +113,8 @@ pub struct Found {
     pub syncing: bool,
 }
 
-/// A file row: ref, title, course, place, modified, at, page, snippet.
-type Row = (String, String, String, String, Option<String>, String, Option<i64>, String);
+/// A file or task row: ref, title, course, place, modified, at, page, snippet, kind.
+type Row = (String, String, String, String, Option<String>, String, Option<i64>, String, String);
 
 impl Search {
     pub fn new(db: Arc<Db>, extractor: Option<Extractor>) -> Self {
@@ -119,19 +125,21 @@ impl Search {
         self.running.lock().expect("lock").contains(&user)
     }
 
-    /// Hits by reciprocal rank fusion of file text, file titles and book pages, each ranked by BM25, books a bit
-    /// lower. Hidden courses are left out unless asked for.
+    /// Hits by reciprocal rank fusion of file and task text, their titles and book pages, each ranked by BM25, books a
+    /// bit lower. Hidden courses and tasks are left out unless their course is asked for.
     pub async fn find(&self, books: &Books, user: UserId, q: Query<'_>) -> Result<Found> {
         let query = fts_query(q.q);
         // Nobody pages past the fused ranks.
         let q = Query { offset: q.offset.min(DEPTH), ..q };
         let depth = (q.offset + q.limit + 1).min(DEPTH);
-        let files = q.kind != Some(Kind::Book) && q.book.is_none() && !query.is_empty();
-        let in_books = q.kind != Some(Kind::File) && q.course.is_none();
+        let kinds = (q.kinds.contains(&Kind::File), q.kinds.contains(&Kind::Task));
+        let items = (kinds.0 || kinds.1) && q.book.is_none() && !query.is_empty();
+        let in_books = q.kinds.contains(&Kind::Book) && q.course.is_none();
         // Read first: a sync that ends during the query must not look finished with hits from before it.
         let syncing = self.syncing(user);
 
-        let (text, titles) = if files { self.files(user, query, q.course, depth).await? } else { (vec![], vec![]) };
+        let (text, titles) =
+            if items { self.items(user, query, q.course, kinds, depth).await? } else { (vec![], vec![]) };
         let pages = if in_books { books.search(user, q.q, q.book, depth).await? } else { vec![] };
 
         let prefs = Prefs::load(&self.db, user)?;
@@ -139,11 +147,15 @@ impl Search {
         let rank = |r: usize| 1.0 / (60.0 + r as f64);
         let file_lists = [(text, true), (titles, false)];
         for (rows, with_text) in file_lists {
-            for (r, (id, title, course, place, modified, at, page, snippet)) in rows.into_iter().enumerate() {
+            for (r, (id, title, course, place, modified, at, page, snippet, kind)) in rows.into_iter().enumerate() {
                 let e = fused.entry(id.clone()).or_insert_with(|| {
                     let place = prefs.name(PrefKind::Course, &course, &place);
+                    let (kind, title) = match &*kind {
+                        "task" => (Kind::Task, prefs.name(PrefKind::Task, &id, &title)),
+                        _ => (Kind::File, title),
+                    };
                     let hit = Hit {
-                        kind: Kind::File,
+                        kind,
                         id,
                         title,
                         course: Some(course),
@@ -185,22 +197,25 @@ impl Search {
         Ok(Found { hits, next: more.then_some(q.offset + q.limit), syncing })
     }
 
-    /// The files whose text matches, best chunk each, and those whose name matches; hidden courses only when asked for.
-    async fn files(
+    /// The files and tasks (`kinds`) whose text matches, best chunk each, and those whose title matches; hidden
+    /// courses and tasks only when their course is asked for.
+    async fn items(
         &self,
         user: UserId,
         query: String,
         course: Option<&str>,
+        kinds: (bool, bool),
         depth: usize,
     ) -> Result<(Vec<Row>, Vec<Row>)> {
-        let within = "i.user_id = ?2 AND (?3 IS NULL OR i.parent = ?3)
-             AND (?3 IS NOT NULL OR NOT EXISTS (SELECT 1 FROM item_prefs p
-                  WHERE p.user_id = ?2 AND p.kind = 'course' AND p.item = i.parent AND p.hidden))";
+        let within =
+            "i.user_id = ?2 AND (?3 IS NULL OR i.parent = ?3) AND (i.kind = 'file' AND ?5 OR i.kind = 'task' AND ?6)
+             AND (?3 IS NOT NULL OR NOT EXISTS (SELECT 1 FROM item_prefs p WHERE p.user_id = ?2 AND p.hidden
+                  AND (p.kind = 'course' AND p.item = i.parent OR p.kind = i.kind AND p.item = i.ref)))";
         // Ranked whole, then each file's best chunk, so one file's many chunks don't push the others out; the snippet
         // only for the hits.
         let text_sql = format!(
             "WITH ranked AS MATERIALIZED (
-                 SELECT c.rowid AS chunk, i.ref, i.title, i.parent, i.place, i.modified, c.at, c.page,
+                 SELECT c.rowid AS chunk, i.ref, i.title, i.parent, i.place, i.modified, c.at, c.page, i.kind,
                      bm25(chunks_fts) AS score
                  FROM chunks_fts JOIN chunks c ON c.rowid = chunks_fts.rowid JOIN items i ON i.doc_id = c.doc_id
                  WHERE chunks_fts MATCH ?1 AND {within}),
@@ -208,12 +223,12 @@ impl Search {
                  SELECT * FROM (SELECT *, row_number() OVER (PARTITION BY ref ORDER BY score) AS n FROM ranked)
                  WHERE n = 1 ORDER BY score LIMIT ?4)
              SELECT b.ref, b.title, b.parent, b.place, b.modified, b.at, b.page,
-                 snippet(chunks_fts, 0, '{MARK_ON}', '{MARK_OFF}', '…', 14)
+                 snippet(chunks_fts, 0, '{MARK_ON}', '{MARK_OFF}', '…', 14), b.kind
              FROM best b JOIN chunks_fts ON chunks_fts.rowid = b.chunk
              WHERE chunks_fts MATCH ?1 ORDER BY b.score"
         );
         let title_sql = format!(
-            "SELECT i.ref, i.title, i.parent, i.place, i.modified, '', NULL, ''
+            "SELECT i.ref, i.title, i.parent, i.place, i.modified, '', NULL, '', i.kind
              FROM items_fts JOIN items i ON i.rowid = items_fts.rowid
              WHERE items_fts MATCH ?1 AND {within}
              ORDER BY bm25(items_fts) LIMIT ?4"
@@ -226,8 +241,9 @@ impl Search {
             db.read(|c| {
                 let run = |sql: &str, limit: usize| -> rusqlite::Result<Vec<Row>> {
                     c.prepare_cached(sql)?
-                        .query_map((&query, user, &course, limit as i64), |r| {
-                            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?))
+                        .query_map((&query, user, &course, limit as i64, kinds.0, kinds.1), |r| {
+                            let (a, b, c, d, e) = (r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?);
+                            Ok((a, b, c, d, e, r.get(5)?, r.get(6)?, r.get(7)?, r.get(8)?))
                         })?
                         .collect()
                 };

@@ -1,19 +1,20 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
-import { BookOpen, FileText, Loader2, Search } from 'lucide-react'
+import { BookOpen, ClipboardList, FileText, Loader2, Search } from 'lucide-react'
 import { ErrorView } from '@/components/ErrorView'
 import { Snippet } from '@/components/Snippet'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { fileUrl } from '@/lib/api'
 import { q } from '@/lib/query'
+import { moodleIds, teamsIds } from '@/lib/tasks'
 import type { Schemas } from '@/lib/types'
 import { useDebounced } from '@/lib/utils'
 
 type Hit = Schemas['search.Hit']
 
-/** One search over the files of all courses and the books. */
+/** One search over the files and assignments of all courses and the books. */
 export function SearchPage() {
   const { q: term = '' } = useSearch({ from: '/shell/search' })
   const navigate = useNavigate()
@@ -35,7 +36,7 @@ export function SearchPage() {
           autoFocus
           value={text}
           onChange={(e) => setText(e.target.value)}
-          placeholder="Search course files and books"
+          placeholder="Search course files, assignments and books"
           className="h-11 pl-9 text-base"
         />
       </div>
@@ -43,7 +44,7 @@ export function SearchPage() {
       {found.error ? (
         <ErrorView error={found.error} retry={() => void found.refetch()} />
       ) : term.trim().length < 2 ? (
-        <p className="mt-6 text-sm text-muted-foreground">Finds files of your Teams classes and Moodle courses by name and text, and pages of your books.</p>
+        <p className="mt-6 text-sm text-muted-foreground">Finds files and assignments of your Teams classes and Moodle courses by name and text, and pages of your books.</p>
       ) : found.isPending ? (
         <Loader2 className="mx-auto mt-10 animate-spin text-muted-foreground" />
       ) : hits.length === 0 ? (
@@ -83,7 +84,7 @@ function IndexStatus() {
 
 function HitRow({ hit, term }: { hit: Hit; term: string }) {
   const book = hit.kind === 'book'
-  const Icon = book ? BookOpen : FileText
+  const Icon = book ? BookOpen : hit.kind === 'task' ? ClipboardList : FileText
   const body = (
     <>
       <Icon className="mt-0.5 size-5 shrink-0 text-muted-foreground" strokeWidth={1.75} />
@@ -99,6 +100,21 @@ function HitRow({ hit, term }: { hit: Hit; term: string }) {
     </>
   )
   const cls = 'flex gap-3 rounded-lg px-3 py-2.5 outline-none hover:bg-white/5 focus-visible:ring-2 focus-visible:ring-ring'
+  if (hit.kind === 'task') {
+    if (hit.id.startsWith('moodle:')) {
+      const { courseId, cmid } = moodleIds(hit)
+      return (
+        <Link to="/moodle/$courseId" params={{ courseId }} search={{ a: cmid }} className={cls}>
+          {body}
+        </Link>
+      )
+    }
+    return (
+      <Link to="/assignments/$classId/$id" params={teamsIds(hit)} className={cls}>
+        {body}
+      </Link>
+    )
+  }
   return book ? (
     <Link to="/books/$bookId" params={{ bookId: hit.id }} search={{ p: hit.page ?? undefined, q: term }} className={cls}>
       {body}

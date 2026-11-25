@@ -119,7 +119,7 @@ fn granted(context: &RequestContext<RoleServer>, tool: &str) -> bool {
     };
     match tool {
         "list" | "read" => access.scopes.iter().any(|s| !s.writes()),
-        "search" => access.scopes.iter().any(|s| matches!(s, Scope::Files | Scope::Books)),
+        "search" => access.scopes.iter().any(|s| matches!(s, Scope::Files | Scope::Tasks | Scope::Books)),
         tool => Scope::of_tool(tool).is_some_and(|s| access.scopes.contains(&s)),
     }
 }

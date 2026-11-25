@@ -2001,7 +2001,7 @@
     },
     "/api/v1/search": {
       "get": {
-        "summary": "Files of the user's classes and courses by name and text, and book pages, best first. The first search starts\nthe first sync of the files.",
+        "summary": "Files and tasks of the user's classes and courses by title and text, and book pages, best first. The first search\nstarts the first sync.",
         "operationId": "search",
         "parameters": [
           {
@@ -2015,6 +2015,7 @@
           {
             "name": "kind",
             "in": "query",
+            "description": "Default all.",
             "required": false,
             "schema": {
               "$ref": "#/components/schemas/search.Kind"
@@ -2023,7 +2024,7 @@
           {
             "name": "course",
             "in": "query",
-            "description": "Only this course's files (`teams:{team}` or `moodle:{course}`), hidden or not.",
+            "description": "Only this course's files and tasks (`teams:{team}` or `moodle:{course}`), hidden or not.",
             "required": false,
             "schema": {
               "type": "string"
@@ -5195,11 +5196,11 @@
               "string",
               "null"
             ],
-            "description": "The file's course id."
+            "description": "The course id of a file or task."
           },
           "id": {
             "type": "string",
-            "description": "A file id for `/api/v1/files/{id}`, or a book id."
+            "description": "A file id for `/api/v1/files/{id}`, a task id as in `/api/v1/tasks`, or a book id."
           },
           "kind": {
             "$ref": "#/components/schemas/search.Kind"
@@ -5227,7 +5228,8 @@
             "description": "Text around the match, marked with U+0002 and U+0003; empty when only the title matched."
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "The own name of a task when one is set."
           }
         }
       },
@@ -5235,6 +5237,7 @@
         "type": "string",
         "enum": [
           "file",
+          "task",
           "book"
         ]
       },

@@ -39,6 +39,7 @@ async fn with_extractor(extract: Option<&str>) -> (MockServer, common::Server) {
         c.upstreams.ms_login = url("/login/");
         c.upstreams.teams_authz = url("/authz");
         c.upstreams.graph = url("/graph/");
+        c.upstreams.assignments = url("/edu/");
         c.moodle_url = url("/");
         c.extract_url = extract.map(|e| if e.starts_with('/') { url(e) } else { Url::parse(e).unwrap() });
     });
@@ -449,4 +450,74 @@ async fn hidden_courses_and_files_with_many_matches_crowd_out_no_hits() {
 
     let res = s.get("/api/v1/search?q=blatt&cursor=18446744073709551615").await;
     assert_eq!(body_json(res).await["hits"], json!([]));
+}
+
+async fn work(mock: &MockServer, items: Value, priority: u8) {
+    Mock::given(path("/edu/me/work"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"value": items})))
+        .with_priority(priority)
+        .mount(mock)
+        .await;
+}
+
+#[tokio::test]
+async fn assignments_are_found_by_title_and_instructions() {
+    let (mock, s) = both().await;
+    first_delta(&mock).await;
+    let osmose = json!({"id": "a1", "classId": "t1", "displayName": "Protokoll",
+        "instructions": {"content": "<p>Beschreibe die <b>Osmose</b> im Versuch.</p>"}, "lastModifiedDateTime": "2026-11-03T08:00:00Z"});
+    work(&mock, json!([osmose, {"id": "a2", "classId": "old", "displayName": "Altes Referat"}]), 5).await;
+    connect_moodle(&mock, &s).await;
+    ws(&mock, "core_enrol_get_users_courses", json!([{"id": 7, "fullname": "Biologie", "shortname": "B"}])).await;
+    ws(&mock, "core_course_get_contents", json!([])).await;
+    ws(
+        &mock,
+        "mod_assign_get_assignments",
+        json!({"courses": [{"id": 7, "fullname": "Biologie", "assignments": [
+        {"id": 3, "cmid": 30, "course": 7, "name": "Mikroskopieren", "intro": "<p>Zeichne eine Zwiebelzelle.</p>"}]}]}),
+    )
+    .await;
+
+    let found = search(&s, "q=osmose").await;
+    assert_eq!(
+        found["hits"],
+        json!([{"kind": "task", "id": "teams:t1:a1", "title": "Protokoll", "course": "teams:t1", "place": "Bio 3A",
+            "at": "", "page": null, "snippet": "Beschreibe die \u{2}Osmose\u{3} im Versuch.", "modified": "2026-11-03T08:00:00Z"}])
+    );
+    assert_eq!(ids(&search(&s, "q=zwiebelzelle&kind=task").await), ["moodle:7:30"]);
+    assert!(ids(&search(&s, "q=zwiebelzelle&kind=file").await).is_empty());
+    // A class without files keeps its assignments.
+    assert_eq!(ids(&search(&s, "q=referat").await), ["teams:old:a2"]);
+
+    // The own name shows; a hidden task drops out unless its course is asked for.
+    let rename = json("PUT", "/api/v1/prefs/task/teams:t1:a1", json!({"name": "Mein Protokoll"}));
+    assert_eq!(s.send(rename).await.status(), 204);
+    assert_eq!(search(&s, "q=osmose").await["hits"][0]["title"], "Mein Protokoll");
+    let hide = json("PUT", "/api/v1/prefs/task/moodle:7:30", json!({"hidden": true}));
+    assert_eq!(s.send(hide).await.status(), 204);
+    assert!(ids(&search(&s, "q=zwiebelzelle").await).is_empty());
+    assert_eq!(ids(&search(&s, "q=zwiebelzelle&course=moodle:7").await), ["moodle:7:30"]);
+
+    // The MCP tool searches the kinds its token may read.
+    let token = mcp_tokens(&s, &["tasks"]).await;
+    let token = token["access_token"].as_str().unwrap();
+    let call = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+        "params": {"name": "search", "arguments": {"query": "osmose"}}});
+    let res = body_json(s.send(mcp(token, call)).await).await;
+    assert_eq!(
+        res["result"]["content"][0]["text"],
+        "- Mein Protokoll (Bio 3A) ref=task:teams:t1:a1\n  Beschreibe die **Osmose** im Versuch."
+    );
+
+    // Changed instructions are read again; a gone assignment leaves the index.
+    work(
+        &mock,
+        json!([{"id": "a1", "classId": "t1", "displayName": "Protokoll", "instructions": {"content": "Diffusion"}}]),
+        1,
+    )
+    .await;
+    resync(&s).await;
+    assert!(ids(&search(&s, "q=osmose").await).is_empty());
+    assert_eq!(ids(&search(&s, "q=diffusion").await), ["teams:t1:a1"]);
+    assert!(ids(&search(&s, "q=referat").await).is_empty());
 }

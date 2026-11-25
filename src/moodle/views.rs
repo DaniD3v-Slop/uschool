@@ -17,7 +17,7 @@ use crate::{
     db::{UserId, now},
     error::{Code, Error, Result, Service},
     prefs::{Kind, Prefs},
-    tasks::{CourseRef, Task, TaskState},
+    tasks::{CourseRef, Task, TaskState, TaskText},
 };
 
 /// Turns a Moodle error into `default`, so one failed read doesn't break a whole page. A missing or rejected
@@ -441,6 +441,26 @@ impl Moodle {
                 })
             })
             .collect()
+    }
+
+    /// Every assignment with its intro as text, also the old ones.
+    pub async fn task_texts(&self, user: UserId) -> Result<Vec<TaskText>> {
+        let out = self.get(user, &ws::Assignments { courseids: vec![] }).await?;
+        Ok(out
+            .courses
+            .iter()
+            .flat_map(|c| {
+                let course = format!("moodle:{}", c.id);
+                c.assignments.iter().map(move |a| TaskText {
+                    id: format!("{course}:{}", a.cmid),
+                    course: course.clone(),
+                    course_name: plain(&c.fullname),
+                    title: plain(&a.name),
+                    text: text(&a.intro),
+                    modified: None,
+                })
+            })
+            .collect())
     }
 
     /// Hidden modules are left out unless Moodle explains when they open.

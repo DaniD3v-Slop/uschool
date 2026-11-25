@@ -32,6 +32,19 @@ pub struct Task {
     pub max_points: Option<f64>,
 }
 
+/// An assignment as the search reads it.
+pub struct TaskText {
+    /// As [`Task::id`].
+    pub id: String,
+    pub course: String,
+    /// The service's name of the course.
+    pub course_name: String,
+    pub title: String,
+    /// The instructions.
+    pub text: String,
+    pub modified: Option<String>,
+}
+
 #[derive(Serialize, ToSchema)]
 pub struct CourseRef {
     /// `teams:{class}` or `moodle:{course}`.

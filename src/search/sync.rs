@@ -1,6 +1,6 @@
 //! Keeps a user's index in step with their classes and courses (AI-written). Teams libraries come as Graph delta
 //! pages, so a sync after the first fetches only what changed; Moodle lists each course whole. Only new versions of
-//! files with text are downloaded, one at a time.
+//! files with text are downloaded, one at a time. Assignments come with their instructions, so they're stored whole.
 
 use std::{collections::HashSet, time::Duration};
 
@@ -20,6 +20,7 @@ use crate::{
     mcp::text::plain,
     microsoft::Microsoft,
     moodle::views::FileLink,
+    tasks::TaskText,
 };
 
 /// On-demand syncs of one user at most this often, in seconds.
@@ -31,8 +32,9 @@ const RETRY: i64 = 600;
 /// Users who used the app within this many seconds are synced every night.
 const ACTIVE: i64 = 14 * 86_400;
 
-/// A file as the index holds it.
+/// A file or an assignment as the index holds it.
 struct Entry<'a> {
+    kind: &'a str,
     id: &'a str,
     title: &'a str,
     mime: &'a str,
@@ -118,12 +120,19 @@ async fn sync(app: &App, user: UserId) -> Result<()> {
     app.db.write(|c| stamp(c, user, "sync", None))?;
 
     let teams = match app.ms.get(user) {
-        Ok(ms) => teams(&app.db, user, &ms).await,
+        Ok(ms) => {
+            let files = teams(&app.db, user, &ms).await;
+            files.and(ms.task_texts().await.and_then(|t| assignments(&app.db, user, "teams:", &t)))
+        }
         Err(e) if e.is(Code::NotConnected) => forget(&app.db, user, "teams:"),
         Err(e) => Err(e),
     };
     let moodle = match app.moodle.course_files(user).await {
-        Ok(courses) => moodle(&app.db, user, courses),
+        Ok(courses) => {
+            let files = moodle(&app.db, user, courses);
+            let tasks = app.moodle.task_texts(user).await;
+            files.and(tasks.and_then(|t| assignments(&app.db, user, "moodle:", &t)))
+        }
         Err(e) if e.is(Code::NotConnected) => forget(&app.db, user, "moodle:"),
         Err(e) => Err(e),
     };
@@ -173,6 +182,7 @@ async fn team(db: &Db, user: UserId, ms: &Microsoft, team: &str, course: &str, n
                     &tx,
                     user,
                     &Entry {
+                        kind: "file",
                         id: &f.id,
                         title: &f.name,
                         mime: &f.mime,
@@ -223,6 +233,7 @@ fn moodle(db: &Db, user: UserId, courses: Vec<(i64, String, Result<Vec<FileLink>
             for f in &files {
                 let version = format!("{}:{}", f.modified.as_deref().unwrap_or(""), f.size);
                 let entry = Entry {
+                    kind: "file",
                     id: &f.id,
                     title: &f.name,
                     mime: &f.mime,
@@ -243,11 +254,57 @@ fn moodle(db: &Db, user: UserId, courses: Vec<(i64, String, Result<Vec<FileLink>
     drop_others(db, user, "moodle:", &kept)
 }
 
-/// Adds or updates a file; a new version drops the old text.
+/// Replaces the user's assignments with ids of `prefix`; their text is the instructions.
+fn assignments(db: &Db, user: UserId, prefix: &str, tasks: &[TaskText]) -> Result<()> {
+    let docs: Vec<(&TaskText, String, Doc)> = tasks
+        .iter()
+        .map(|t| {
+            let mut doc = Doc::new(t.text.clone().into_bytes(), Text::Plain);
+            // Instructions are short: lines tell nothing.
+            doc.chunks.iter_mut().for_each(|c| c.at.clear());
+            let version = doc.hash.iter().map(|b| format!("{b:02x}")).collect();
+            (t, version, doc)
+        })
+        .collect();
+    db.write(|c| {
+        let tx = c.unchecked_transaction()?;
+        for (t, version, _) in &docs {
+            let entry = Entry {
+                kind: "task",
+                id: &t.id,
+                title: &t.title,
+                mime: "text/plain",
+                course: &t.course,
+                place: &t.course_name,
+                modified: t.modified.as_deref(),
+                version,
+                size: Some(t.text.len() as u64),
+            };
+            put(&tx, user, &entry)?;
+        }
+        let sql = "SELECT ref FROM items WHERE user_id = ?1 AND kind = 'task' AND substr(ref, 1, length(?2)) = ?2";
+        let all: Vec<String> =
+            tx.prepare(sql)?.query_map((user, prefix), |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+        for id in all.iter().filter(|id| !docs.iter().any(|(t, ..)| &t.id == *id)) {
+            tx.execute("DELETE FROM items WHERE user_id = ?1 AND ref = ?2", (user, id))?;
+        }
+        tx.commit()
+    })?;
+    let sql = "SELECT 1 FROM items WHERE user_id = ?1 AND ref = ?2 AND doc_id IS NULL";
+    for (t, version, doc) in &docs {
+        db.write(|c| match c.query_row(sql, (user, &t.id), |_| Ok(())).optional()? {
+            Some(()) => store(c, user, &t.id, version, doc),
+            None => Ok(()),
+        })?;
+    }
+    Ok(())
+}
+
+/// Adds or updates a file or an assignment; a new version drops the old text.
 fn put(c: &Connection, user: UserId, e: &Entry) -> rusqlite::Result<()> {
     c.prepare_cached(
         "INSERT INTO items (user_id, ref, kind, parent, place, title, mime, modified, version, size)
-         VALUES (?1, ?2, 'file', ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+         VALUES (?1, ?2, ?10, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
          ON CONFLICT (user_id, ref) DO UPDATE SET parent = excluded.parent, place = excluded.place,
              title = excluded.title, mime = excluded.mime, modified = excluded.modified, size = excluded.size,
              doc_id = CASE WHEN version = excluded.version THEN doc_id END,
@@ -255,7 +312,18 @@ fn put(c: &Connection, user: UserId, e: &Entry) -> rusqlite::Result<()> {
              retry_at = CASE WHEN version = excluded.version THEN retry_at END,
              refused = version = excluded.version AND refused, version = excluded.version",
     )?
-    .execute((user, e.id, e.course, e.place, e.title, e.mime, e.modified, e.version, e.size.map(|s| s as i64)))?;
+    .execute((
+        user,
+        e.id,
+        e.course,
+        e.place,
+        e.title,
+        e.mime,
+        e.modified,
+        e.version,
+        e.size.map(|s| s as i64),
+        e.kind,
+    ))?;
     Ok(())
 }
 
@@ -270,7 +338,7 @@ fn stamp(c: &Connection, user: UserId, source: &str, cursor: Option<&str>) -> ru
 
 /// Removes the course's files that aren't in `seen`.
 fn keep_only(c: &Connection, user: UserId, course: &str, seen: &HashSet<String>) -> rusqlite::Result<()> {
-    let sql = "SELECT ref FROM items WHERE user_id = ?1 AND parent = ?2";
+    let sql = "SELECT ref FROM items WHERE user_id = ?1 AND parent = ?2 AND kind = 'file'";
     let all: Vec<String> = c.prepare(sql)?.query_map((user, course), |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
     for id in all.iter().filter(|id| !seen.contains(*id)) {
         c.execute("DELETE FROM items WHERE user_id = ?1 AND ref = ?2", (user, id))?;
@@ -278,7 +346,8 @@ fn keep_only(c: &Connection, user: UserId, course: &str, seen: &HashSet<String>)
     Ok(())
 }
 
-/// Removes the courses of a service the user left: of `prefix` and not in `kept`.
+/// Removes the files of the courses of a service the user left: of `prefix` and not in `kept`. Assignments stay: one
+/// can be of a class that has no files any more.
 fn drop_others(db: &Db, user: UserId, prefix: &str, kept: &[String]) -> Result<()> {
     db.write(|c| {
         let tx = c.unchecked_transaction()?;
@@ -287,7 +356,7 @@ fn drop_others(db: &Db, user: UserId, prefix: &str, kept: &[String]) -> Result<(
         let all: Vec<String> =
             tx.prepare(sql)?.query_map((user, prefix), |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
         for course in all.iter().filter(|c| !kept.contains(c)) {
-            tx.execute("DELETE FROM items WHERE user_id = ?1 AND parent = ?2", (user, course))?;
+            tx.execute("DELETE FROM items WHERE user_id = ?1 AND parent = ?2 AND kind = 'file'", (user, course))?;
             tx.execute("DELETE FROM cursors WHERE user_id = ?1 AND source = ?2", (user, course))?;
         }
         tx.commit()
@@ -296,7 +365,8 @@ fn drop_others(db: &Db, user: UserId, prefix: &str, kept: &[String]) -> Result<(
 
 /// Removes everything of a service the user isn't connected to.
 fn forget(db: &Db, user: UserId, prefix: &str) -> Result<()> {
-    drop_others(db, user, prefix, &[])
+    drop_others(db, user, prefix, &[])?;
+    assignments(db, user, prefix, &[])
 }
 
 /// How a file's text is read.

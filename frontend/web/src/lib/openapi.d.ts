@@ -841,8 +841,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Files of the user's classes and courses by name and text, and book pages, best first. The first search starts
-         *     the first sync of the files.
+         * Files and tasks of the user's classes and courses by title and text, and book pages, best first. The first search
+         *     starts the first sync.
          */
         get: operations["search"];
         put?: never;
@@ -1808,9 +1808,9 @@ export interface components {
         "search.Hit": {
             /** @description Where in the file or book: `line 12`, `p. 3`, `slide 2`, `sheet 1`, the book's page label, or empty. */
             at: string;
-            /** @description The file's course id. */
+            /** @description The course id of a file or task. */
             course?: string | null;
-            /** @description A file id for `/api/v1/files/{id}`, or a book id. */
+            /** @description A file id for `/api/v1/files/{id}`, a task id as in `/api/v1/tasks`, or a book id. */
             id: string;
             kind: components["schemas"]["search.Kind"];
             modified?: string | null;
@@ -1823,10 +1823,11 @@ export interface components {
             place: string;
             /** @description Text around the match, marked with U+0002 and U+0003; empty when only the title matched. */
             snippet: string;
+            /** @description The own name of a task when one is set. */
             title: string;
         };
         /** @enum {string} */
-        "search.Kind": "file" | "book";
+        "search.Kind": "file" | "task" | "book";
         /** @description How far the index of the user's files is. */
         "search.Status": {
             /**
@@ -3417,8 +3418,9 @@ export interface operations {
         parameters: {
             query: {
                 q: string;
+                /** @description Default all. */
                 kind?: components["schemas"]["search.Kind"];
-                /** @description Only this course's files (`teams:{team}` or `moodle:{course}`), hidden or not. */
+                /** @description Only this course's files and tasks (`teams:{team}` or `moodle:{course}`), hidden or not. */
                 course?: string;
                 /** @description Only this book's pages. */
                 book?: number;

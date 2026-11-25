@@ -16,8 +16,9 @@ pub fn routes() -> OpenApiRouter<App> {
 #[into_params(parameter_in = Query)]
 struct SearchQuery {
     q: String,
+    /// Default all.
     kind: Option<Kind>,
-    /// Only this course's files (`teams:{team}` or `moodle:{course}`), hidden or not.
+    /// Only this course's files and tasks (`teams:{team}` or `moodle:{course}`), hidden or not.
     course: Option<String>,
     /// Only this book's pages.
     book: Option<i64>,
@@ -27,14 +28,15 @@ struct SearchQuery {
     cursor: Option<usize>,
 }
 
-/// Files of the user's classes and courses by name and text, and book pages, best first. The first search starts
-/// the first sync of the files.
+/// Files and tasks of the user's classes and courses by title and text, and book pages, best first. The first search
+/// starts the first sync.
 #[utoipa::path(get, path = "/api/v1/search", params(SearchQuery), responses((status = 200, body = Found)))]
 async fn search(State(app): State<App>, user: UserId, Query(q): Query<SearchQuery>) -> Result<Json<Found>> {
     sync::start(&app, user, true)?;
+    let kinds = q.kind.map_or(Kind::ALL.to_vec(), |k| vec![k]);
     let find = Find {
         q: &q.q,
-        kind: q.kind,
+        kinds: &kinds,
         course: q.course.as_deref(),
         book: q.book,
         limit: q.limit.unwrap_or(20).clamp(1, 50),
