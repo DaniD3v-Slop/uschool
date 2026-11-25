@@ -53,7 +53,6 @@ pub fn routes() -> Router<App> {
         .route("/api/v1/microsoft/teams/{team}/channels/{channel}/files", get(channel_files))
         .route("/api/v1/microsoft/drives/{drive}/items/{item}/children", get(folder))
         .route("/api/v1/microsoft/drives/{drive}/items/{item}/view", get(view))
-        .route("/api/v1/microsoft/assignments", get(async |Ms(ms): Ms| Ok::<_, Error>(Json(ms.assignments().await?))))
         .route("/api/v1/microsoft/assignments/{class}/{id}", get(assignment))
         .route("/api/v1/microsoft/assignments/{class}/{id}/files", post(upload))
         .route("/api/v1/microsoft/assignments/{class}/{id}/files/{resource}", delete(remove_file))

@@ -1,4 +1,4 @@
-import type { MailAddress, MailFile, MailMode, MailPage, MailThread, Assignment, AssignmentDetail, ChannelFolder, Chat, DeviceLogin, Folder, MessagePage, MsStatus, Resource, Team } from './types'
+import type { MailAddress, MailFile, MailMode, MailPage, MailThread, AssignmentDetail, ChannelFolder, Chat, DeviceLogin, Folder, MessagePage, MsStatus, Page, Resource, Task, Team } from './types'
 
 export class ApiError extends Error {
   status: number
@@ -92,7 +92,7 @@ export const api = {
   channelFiles: (teamId: string, channelId: string) =>
     request<ChannelFolder>(`/api/v1/microsoft/teams/${enc(teamId)}/channels/${enc(channelId)}/files`),
   folder: (drive: string, item: string) => request<Folder>(`/api/v1/microsoft/drives/${enc(drive)}/items/${enc(item)}/children`),
-  assignments: () => request<Assignment[]>('/api/v1/microsoft/assignments'),
+  tasks: () => request<Page<Task>>('/api/v1/tasks'),
   assignment: (classId: string, id: string) => request<AssignmentDetail>(`/api/v1/microsoft/assignments/${enc(classId)}/${enc(id)}`),
   uploadWork: (classId: string, id: string, file: File) =>
     request<Resource>(`/api/v1/microsoft/assignments/${enc(classId)}/${enc(id)}/files?name=${enc(file.name)}`, {

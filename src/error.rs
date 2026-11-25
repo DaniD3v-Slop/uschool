@@ -7,7 +7,7 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use serde::Serialize;
-use serde_json::json;
+use serde_json::{Value, json};
 
 pub type Result<T, E = Error> = std::result::Result<T, E>;
 
@@ -136,9 +136,10 @@ impl From<QueryRejection> for Error {
     }
 }
 
-impl IntoResponse for Error {
-    fn into_response(self) -> Response {
-        let (status, code) = match &self {
+impl Error {
+    /// The status and the JSON body a client gets; what it doesn't get is logged.
+    pub fn reply(&self) -> (StatusCode, Value) {
+        let (status, code) = match self {
             Self::Api { status, code, .. } => (*status, *code),
             Self::Upstream { status, service, .. } => {
                 tracing::warn!(status, ?service, "upstream: {self}");
@@ -158,6 +159,13 @@ impl IntoResponse for Error {
         if let Some(service) = self.service() {
             body["service"] = json!(service);
         }
+        (status, body)
+    }
+}
+
+impl IntoResponse for Error {
+    fn into_response(self) -> Response {
+        let (status, body) = self.reply();
         (status, Json(body)).into_response()
     }
 }

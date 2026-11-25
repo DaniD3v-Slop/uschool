@@ -12,7 +12,10 @@ use serde_json::{Value, json};
 use url::Url;
 
 use super::{COMPONENT, Microsoft, check, show, teams::DRIVE_ID, text};
-use crate::error::{Error, Result, Service};
+use crate::{
+    error::{Error, Result, Service},
+    tasks::{CourseRef, Task, TaskState},
+};
 
 const FILE_RESOURCE: &str = "#microsoft.education.assignments.api.educationFileResource";
 /// Upload session chunks have to be multiples of 320 KiB.
@@ -120,14 +123,24 @@ impl Microsoft {
         Ok(super::check(req.send().await?).await?.json().await?)
     }
 
-    pub async fn assignments(&self) -> Result<Vec<Assignment>> {
-        let (classes, work) = tokio::try_join!(
+    /// The own assignments of every class, with the own submission's status, and the class names.
+    async fn work(&self) -> Result<(HashMap<String, String>, Value)> {
+        tokio::try_join!(
             self.class_names(),
             self.edu_json(&["me", "work"], "$top=200&$expand=submissions($select=status)")
-        )?;
+        )
+    }
+
+    pub async fn assignments(&self) -> Result<Vec<Assignment>> {
+        let (classes, work) = self.work().await?;
         let mut out: Vec<Assignment> = values(&work).iter().map(|a| assignment(a, &classes)).collect();
         out.sort_by(|a, b| a.due.as_deref().unwrap_or("9999").cmp(b.due.as_deref().unwrap_or("9999")));
         Ok(out)
+    }
+
+    pub async fn tasks(&self) -> Result<Vec<Task>> {
+        let (classes, work) = self.work().await?;
+        Ok(values(&work).iter().map(|a| task(a, &classes)).collect())
     }
 
     pub async fn assignment(&self, class: &str, id: &str) -> Result<Detail> {
@@ -283,6 +296,28 @@ impl Microsoft {
             .and_then(|u| Url::parse(u).ok())
             .filter(|u| u.scheme() == "https")
             .ok_or_else(|| Error::upstream(Service::Microsoft, 502, "no web URL"))
+    }
+}
+
+fn task(a: &Value, classes: &HashMap<String, String>) -> Task {
+    let class = a["classId"].as_str().unwrap_or_default();
+    let submission = a["submissions"].as_array().and_then(|s| s.first()).and_then(|s| s["status"].as_str());
+    let state = match submission {
+        Some("submitted") => TaskState::Submitted,
+        Some("returned" | "excused") => TaskState::Returned,
+        Some(_) => TaskState::Open,
+        None if a["isCompleted"].as_bool() == Some(true) => TaskState::Submitted,
+        None => TaskState::Open,
+    };
+    Task {
+        id: format!("teams:{class}:{}", show(&a["id"])),
+        source: Service::Microsoft,
+        title: a["displayName"].as_str().unwrap_or_default().to_owned(),
+        course: CourseRef { id: format!("teams:{class}"), name: classes.get(class).cloned().unwrap_or_default() },
+        due: string(&a["dueDateTime"]),
+        closes: string(&a["closeDateTime"]),
+        state,
+        max_points: a["grading"]["maxPoints"].as_f64(),
     }
 }
 

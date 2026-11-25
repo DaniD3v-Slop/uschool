@@ -164,6 +164,7 @@ function MyWork({ a }: { a: MoodleAssignment }) {
     try {
       qc.setQueryData(moodleQ.assignment(a.cmid, a.courseId).queryKey, await fn())
       void qc.invalidateQueries({ queryKey: ['moodle', 'home'] })
+      void qc.invalidateQueries({ queryKey: ['tasks'] })
       void qc.invalidateQueries({ queryKey: ['moodle', 'course', a.courseId] })
     } catch (e) {
       toast.error(errorText(e))

@@ -5,18 +5,17 @@ import { ErrorView } from '@/components/ErrorView'
 import { Skeleton } from '@/components/ui/skeleton'
 import { dueText } from '@/lib/format'
 import { q } from '@/lib/query'
-import type { Assignment } from '@/lib/types'
+import { isOpen, teamsIds } from '@/lib/tasks'
+import type { Task } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { AssignmentView } from '@/routes/assignment'
 
-const isOpen = (a: Assignment) => !a.done && !(a.closes && Date.parse(a.closes) < Date.now())
-
 /** Assignments of one class (team id = class id), shown next to its channel. */
 export function ClassAssignments({ classId, onClose }: { classId: string; onClose: () => void }) {
-  const list = useQuery(q.assignments())
+  const list = useQuery(q.tasks())
   const [selected, setSelected] = useState<string | null>(null)
   const [showDone, setShowDone] = useState(false)
-  const mine = (list.data ?? []).filter((a) => a.classId === classId)
+  const mine = (list.data?.items ?? []).filter((t) => t.course.id === `teams:${classId}`)
   const open = mine.filter(isOpen)
   const done = mine.filter((a) => !isOpen(a)).sort((a, b) => (b.due ?? '').localeCompare(a.due ?? ''))
 
@@ -51,7 +50,7 @@ export function ClassAssignments({ classId, onClose }: { classId: string; onClos
             {list.isPending && Array.from({ length: 4 }, (_, i) => <Skeleton key={i} className="mb-2 h-12 rounded-lg" />)}
             {list.data && !open.length && <p className="py-6 text-center text-sm text-muted-foreground">Nothing open</p>}
             {open.map((a) => (
-              <Item key={a.id} a={a} onClick={() => setSelected(a.id)} />
+              <Item key={a.id} a={a} onClick={() => setSelected(teamsIds(a).id)} />
             ))}
             {done.length > 0 && (
               <>
@@ -62,7 +61,7 @@ export function ClassAssignments({ classId, onClose }: { classId: string; onClos
                   <ChevronRight className={cn('size-3.5 transition-transform', showDone && 'rotate-90')} />
                   Done and closed ({done.length})
                 </button>
-                {showDone && done.map((a) => <Item key={a.id} a={a} onClick={() => setSelected(a.id)} />)}
+                {showDone && done.map((a) => <Item key={a.id} a={a} onClick={() => setSelected(teamsIds(a).id)} />)}
               </>
             )}
           </>
@@ -72,19 +71,20 @@ export function ClassAssignments({ classId, onClose }: { classId: string; onClos
   )
 }
 
-function Item({ a, onClick }: { a: Assignment; onClick: () => void }) {
+function Item({ a, onClick }: { a: Task; onClick: () => void }) {
   const due = dueText(a.due)
+  const done = a.state !== 'open'
   return (
     <button onClick={onClick} className="flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left transition-colors hover:bg-white/5">
       <span className="min-w-0 flex-1">
         <span className="block truncate text-sm font-medium">{a.title}</span>
-        {!a.done && (
+        {!done && (
           <span className={cn('block text-xs', due.late ? 'text-destructive' : due.soon ? 'text-amber-400' : 'text-muted-foreground')}>
             {due.text}
           </span>
         )}
       </span>
-      {a.done && <CheckCircle2 className="size-4 shrink-0 text-primary" />}
+      {done && <CheckCircle2 className="size-4 shrink-0 text-primary" />}
     </button>
   )
 }

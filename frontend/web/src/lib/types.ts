@@ -64,6 +64,21 @@ export type Assignment = {
   webUrl: string | null
 }
 
+/** A Teams or Moodle assignment in one shape; `id` and `course.id` start with the source. */
+export type Task = {
+  id: string
+  source: 'microsoft' | 'moodle'
+  title: string
+  course: { id: string; name: string }
+  due: string | null
+  closes: string | null
+  state: 'open' | 'submitted' | 'returned' | 'graded'
+  maxPoints: number | null
+}
+
+/** A list from several services; `failed` holds the error bodies of those that failed. */
+export type Page<T> = { items: T[]; failed?: { error: string; detail: string; service?: string }[] }
+
 export type AssignmentDetail = Assignment & {
   canEdit?: boolean
   canUndo?: boolean

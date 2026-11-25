@@ -143,7 +143,7 @@ function MyWork({ a }: { a: AssignmentDetail }) {
   const refresh = () =>
     Promise.all([
       queryClient.invalidateQueries({ queryKey: ['assignment', a.classId, a.id] }),
-      queryClient.invalidateQueries({ queryKey: ['assignments'] }),
+      queryClient.invalidateQueries({ queryKey: ['tasks'] }),
     ])
 
   const upload = async (files: FileList | File[]) => {

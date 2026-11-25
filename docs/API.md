@@ -68,13 +68,28 @@ the hub; the school services never see them.
 - `kind`: `team`, `channel`, `chat`, `course` or `book`; anything else is `bad_request`. `id` is the item's id from its listing (a course or book id as a string); a bad one is `bad_request`.
 - Channels are ordered within their team: send one team's channels.
 - Listings carry the own name in `name` (`title` for chats and books), the service's in `original`, and `hidden`. Hidden items are still listed; the website folds them away. A hidden team, channel or chat is never `unread`; a hidden team hides and mutes all its channels.
-- The own name also shows in `className` of assignments, `course` of Moodle's open to-dos and the MCP tools (teams and channels).
+- The own name also shows in `course.name` of tasks, `className` of Teams assignments, `course` of Moodle's open to-dos and the MCP tools (teams and channels).
 
-## Assignments
+## Tasks
+
+`GET /api/v1/tasks` -> `{items: Task[], failed?: [error]}`: the Teams and Moodle assignments in one list, by due date
+(none last). A service that isn't connected is left out; one that fails adds its error body (`{error, detail, service}`)
+to `failed` while the others still list.
+
+`Task` = `{id, source, title, course {id, name}, due, closes, state, maxPoints}`:
+
+- `id` is `teams:{classId}:{assignmentId}` or `moodle:{courseId}:{cmid}`, `course.id` is `teams:{classId}` or
+  `moodle:{courseId}`, `source` is `microsoft` or `moodle`. Each opens in its own service's routes below.
+- `state`: `open`, `submitted`, `returned` (Teams: returned or excused) or `graded` (Moodle: a released grade).
+- `closes`: after it nothing can be handed in (Teams' close date, Moodle's cut-off). `maxPoints` is null for none or a
+  Moodle scale.
+- Moodle lists assignments due in the last 60 days or later, or opened then when they have no due date; older ones are
+  in their course only, since each needs its own status call.
+
+## Teams assignments
 
 | Method | Path | Returns |
 |---|---|---|
-| GET | `/api/v1/microsoft/assignments` | `Assignment[]` by due date; `done` = own submission submitted or returned |
 | GET | `/api/v1/microsoft/assignments/{classId}/{id}` | assignment with instructions, resources and own submission; `canEdit` (add files, turn in) while the work is `working`, `returned` or `reassigned` (returned for revision) |
 | POST | `/api/v1/microsoft/assignments/{classId}/{id}/files?name=` | raw file body (max 250 MB) -> added to the own work |
 | DELETE | `/api/v1/microsoft/assignments/{classId}/{id}/files/{rid}` | removes a file from the own work |

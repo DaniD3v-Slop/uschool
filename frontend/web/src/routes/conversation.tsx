@@ -14,6 +14,7 @@ import { ChannelFiles } from '@/routes/files'
 import { ClassAssignments } from '@/routes/classwork'
 import { longTime, safeHtml, shortTime } from '@/lib/format'
 import { q, queryClient } from '@/lib/query'
+import { isOpen } from '@/lib/tasks'
 import type { Card, Message, MessageFile } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
@@ -47,9 +48,9 @@ function Conversation({
   const kind = chat?.kind ?? (channel ? 'channel' : 'chat')
 
   const latest = useQuery(q.messages(id))
-  const assignments = useQuery({ ...q.assignments(), enabled: !!channelTab?.teamId })
+  const tasks = useQuery({ ...q.tasks(), enabled: !!channelTab?.teamId })
   const openCount = channelTab?.teamId
-    ? (assignments.data ?? []).filter((a) => a.classId === channelTab.teamId && !a.done && !(a.closes && Date.parse(a.closes) < Date.now())).length
+    ? (tasks.data?.items ?? []).filter((t) => t.course.id === `teams:${channelTab.teamId}` && isOpen(t)).length
     : 0
   // open by default only where it fits next to the posts
   const [panel, setPanel] = useState(() => {

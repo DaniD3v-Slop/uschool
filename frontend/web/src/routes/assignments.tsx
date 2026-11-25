@@ -5,23 +5,39 @@ import { ErrorView } from '@/components/ErrorView'
 import { Skeleton } from '@/components/ui/skeleton'
 import { dueText } from '@/lib/format'
 import { q } from '@/lib/query'
-import type { Assignment } from '@/lib/types'
+import { isOpen, moodleIds, teamsIds } from '@/lib/tasks'
+import type { Task } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
 const STALE = 60 * 86_400_000
 
-/** Still worth doing: not turned in, not closed, and not abandoned long ago. */
-function isOpen(a: Assignment) {
-  const now = Date.now()
-  if (a.done || (a.closes && Date.parse(a.closes) < now)) return false
-  return !a.due || Date.parse(a.due) > now - STALE
+/** Still worth doing: open, and not abandoned long ago. */
+const worthDoing = (t: Task) => isOpen(t) && (!t.due || Date.parse(t.due) > Date.now() - STALE)
+
+const SERVICE: Record<string, string> = { microsoft: 'Teams', moodle: 'Moodle' }
+
+/** Each task opens in its own service's page. */
+function TaskLink({ t, className, children }: { t: Task; className: string; children: React.ReactNode }) {
+  if (t.source === 'moodle') {
+    const { courseId, cmid } = moodleIds(t)
+    return (
+      <Link to="/moodle/$courseId" params={{ courseId }} search={{ a: cmid }} className={className}>
+        {children}
+      </Link>
+    )
+  }
+  return (
+    <Link to="/assignments/$classId/$id" params={teamsIds(t)} className={className}>
+      {children}
+    </Link>
+  )
 }
 
 export function AssignmentsPage() {
   const { all } = useSearch({ from: '/shell/assignments' })
   const navigate = useNavigate()
-  const list = useQuery(q.assignments())
-  const shown = (list.data ?? []).filter((a) => all || isOpen(a))
+  const list = useQuery(q.tasks())
+  const shown = (list.data?.items ?? []).filter((t) => all || worthDoing(t))
   const ordered = all ? [...shown].sort((a, b) => (b.due ?? '').localeCompare(a.due ?? '')) : shown
 
   return (
@@ -45,22 +61,22 @@ export function AssignmentsPage() {
         })}
       </div>
       {list.isError && <ErrorView error={list.error} retry={() => void list.refetch()} />}
+      {list.data?.failed?.map((f) => (
+        <p key={f.service} className="mb-2 rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">
+          {SERVICE[f.service ?? ''] ?? f.service}: {f.detail}
+        </p>
+      ))}
       {list.isPending && Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="mb-2 h-16 rounded-lg" />)}
       {list.data && !ordered.length && <p className="p-10 text-center text-muted-foreground">Nothing open</p>}
-      {ordered.map((a) => {
-        const due = dueText(a.due)
+      {ordered.map((t) => {
+        const due = dueText(t.due)
         return (
-          <Link
-            key={a.id}
-            to="/assignments/$classId/$id"
-            params={{ classId: a.classId, id: a.id }}
-            className="flex items-center gap-3 rounded-lg px-3 py-2.5 transition-colors hover:bg-white/5"
-          >
+          <TaskLink key={t.id} t={t} className="flex items-center gap-3 rounded-lg px-3 py-2.5 transition-colors hover:bg-white/5">
             <span className="min-w-0 flex-1">
-              <span className="block truncate font-medium">{a.title}</span>
-              <span className="block truncate text-[13px] text-muted-foreground">{a.className}</span>
+              <span className="block truncate font-medium">{t.title}</span>
+              <span className="block truncate text-[13px] text-muted-foreground">{t.course.name}</span>
             </span>
-            {a.done ? (
+            {t.state !== 'open' ? (
               <CheckCircle2 className="size-5 shrink-0 text-primary" />
             ) : (
               <span
@@ -72,7 +88,7 @@ export function AssignmentsPage() {
                 {due.text}
               </span>
             )}
-          </Link>
+          </TaskLink>
         )
       })}
     </div>

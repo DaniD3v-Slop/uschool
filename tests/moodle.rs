@@ -180,6 +180,69 @@ async fn home_lists_current_courses_and_due_work() {
     assert_eq!(home["due"][0]["course"], "Mine");
 }
 
+async fn status(mock: &MockServer, assignid: i64, answer: Value) {
+    Mock::given(path(WS))
+        .and(body_string_contains("wsfunction=mod_assign_get_submission_status&"))
+        .and(body_string_contains(format!("assignid={assignid}")))
+        .respond_with(ResponseTemplate::new(200).set_body_json(answer))
+        .mount(mock)
+        .await;
+}
+
+#[tokio::test]
+async fn tasks_hold_recent_assignments_with_the_own_state() {
+    let (mock, s) = moodle().await;
+    accepts(&mock).await;
+    connect(&s).await;
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64;
+    let day = 86400;
+    ws(&mock, "mod_assign_get_assignments", json!({"courses": [{"id": 3, "fullname": "Math &amp; more", "assignments": [
+        {"id": 11, "cmid": 101, "course": 3, "name": "Soon", "duedate": now + 7 * day, "grade": 10},
+        {"id": 12, "cmid": 102, "course": 3, "name": "Long ago", "duedate": now - 90 * day},
+        {"id": 13, "cmid": 103, "course": 3, "name": "No due", "duedate": 0, "allowsubmissionsfromdate": now - 5 * day, "grade": -1},
+        {"id": 14, "cmid": 104, "course": 3, "name": "Tomorrow", "duedate": now + day, "cutoffdate": now + 2 * day},
+    ]}]}))
+    .await;
+    status(&mock, 11, json!({"lastattempt": {"submission": {"status": "submitted"}}})).await;
+    status(
+        &mock,
+        13,
+        json!({"lastattempt": {"submission": {"status": "new"}}, "feedback": {"gradefordisplay": "Sehr gut"}}),
+    )
+    .await;
+    status(&mock, 14, json!({"lastattempt": {"submission": {"status": "new"}}})).await;
+    assert_eq!(s.send(json("PUT", "/api/v1/prefs/course/3", json!({"name": "Mathe"}))).await.status(), 204);
+
+    // Microsoft isn't connected, so only Moodle's tasks show and nothing failed.
+    let list = body_json(s.get("/api/v1/tasks").await).await;
+    assert_eq!(list.get("failed"), None);
+    let items = list["items"].as_array().unwrap();
+    let got: Vec<(&Value, &Value, &Value)> = items.iter().map(|t| (&t["id"], &t["state"], &t["maxPoints"])).collect();
+    assert_eq!(
+        got,
+        [
+            (&json!("moodle:3:104"), &json!("open"), &Value::Null),
+            (&json!("moodle:3:101"), &json!("submitted"), &json!(10.0)),
+            (&json!("moodle:3:103"), &json!("graded"), &Value::Null),
+        ]
+    );
+    assert_eq!(items[0]["course"], json!({"id": "moodle:3", "name": "Mathe"}));
+    assert_eq!((&items[0]["source"], items[0]["closes"].is_string()), (&json!("moodle"), true));
+    assert!(sent(&mock, "assignid=12").await.is_empty());
+}
+
+#[tokio::test]
+async fn a_failing_service_leaves_the_tasks_of_the_others() {
+    let (mock, s) = moodle().await;
+    accepts(&mock).await;
+    connect(&s).await;
+    ws(&mock, "mod_assign_get_assignments", json!({"exception": "x", "errorcode": "boom", "message": "Broken"})).await;
+
+    let list = body_json(s.get("/api/v1/tasks").await).await;
+    assert_eq!(list["items"], json!([]));
+    assert_eq!((&list["failed"][0]["error"], &list["failed"][0]["service"]), (&json!("upstream"), &json!("moodle")));
+}
+
 fn file(mock: &MockServer, name: &str) -> Value {
     json!({"filename": name, "filepath": "/", "mimetype": "application/pdf", "filesize": 3,
            "fileurl": format!("{}/webservice/pluginfile.php/1/assignsubmission_file/submission_files/9/{name}", mock.uri())})

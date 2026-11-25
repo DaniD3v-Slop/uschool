@@ -18,6 +18,7 @@ use crate::{
     db::{UserId, now},
     error::{Code, Error, Result, Service},
     prefs::{Kind, Prefs},
+    tasks::{CourseRef, Task, TaskState},
 };
 
 /// Turns a Moodle error into `default`, so one failed read doesn't break a whole page. A missing or rejected
@@ -349,6 +350,58 @@ impl Moodle {
             }
         }
         Ok(Home { due, courses })
+    }
+
+    /// Assignments due in the last 60 days or later (or opened then, when they have no due date), with the own
+    /// submission's state. Each needs its own status call, so older ones stay in their course only.
+    pub async fn tasks(&self, user: UserId, prefs: &Prefs) -> Result<Vec<Task>> {
+        let out = self.get(user, &ws::Assignments { courseids: vec![] }).await?;
+        let since = now() - 60 * 86400;
+        let current: Vec<(&ws::AssignmentCourse, &ws::Assignment)> = out
+            .courses
+            .iter()
+            .flat_map(|c| c.assignments.iter().map(move |a| (c, a)))
+            .filter(|(_, a)| {
+                let when = a.duedate.filter(|&d| d != 0).or(a.allowsubmissionsfromdate.filter(|&d| d != 0));
+                when.is_some_and(|t| t >= since)
+            })
+            .collect();
+        let ids: Vec<i64> = current.iter().map(|(_, a)| a.id).collect();
+        let statuses: Vec<Result<ws::Status>> = stream::iter(ids)
+            .map(|assignid| async move {
+                fallback(self.get(user, &ws::SubmissionStatus { assignid }).await, ws::Status::default())
+            })
+            .buffered(4)
+            .collect()
+            .await;
+
+        current
+            .iter()
+            .zip(statuses)
+            .map(|((c, a), status)| {
+                let status = status?;
+                let graded = status.feedback.as_ref().is_some_and(|f| !text(&f.gradefordisplay).is_empty());
+                let state = match status.submission().map(|s| &*s.status) {
+                    _ if graded => TaskState::Graded,
+                    Some("submitted") => TaskState::Submitted,
+                    _ => TaskState::Open,
+                };
+                let course = c.id.to_string();
+                Ok(Task {
+                    id: format!("moodle:{course}:{}", a.cmid),
+                    source: Service::Moodle,
+                    title: plain(&a.name),
+                    course: CourseRef {
+                        id: format!("moodle:{course}"),
+                        name: prefs.name(Kind::Course, &course, &plain(&c.fullname)),
+                    },
+                    due: iso(a.duedate),
+                    closes: iso(a.cutoffdate),
+                    state,
+                    max_points: (a.grade > 0).then_some(a.grade as f64),
+                })
+            })
+            .collect()
     }
 
     /// Hidden modules are left out unless Moodle explains when they open.

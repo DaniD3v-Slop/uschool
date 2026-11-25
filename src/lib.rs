@@ -12,6 +12,7 @@ pub mod microsoft;
 pub mod moodle;
 pub mod prefs;
 pub mod store;
+pub mod tasks;
 pub mod untis;
 pub mod web;
 
@@ -89,6 +90,7 @@ pub fn router(app: App) -> Router {
         .merge(untis::routes::routes())
         .merge(moodle::routes::routes())
         .merge(books::routes::routes())
+        .merge(tasks::routes())
         .merge(mcp::token_routes())
         .route_layer(middleware::from_fn_with_state(app.clone(), auth::require));
 

@@ -371,18 +371,20 @@ async fn assignments_list_and_detail() {
     assignment_mocks(&mock).await;
     let s = connected(&mock, Some("rt")).await;
 
-    let list = body_json(s.get("/api/v1/microsoft/assignments").await).await;
+    // Moodle isn't connected, so the list holds the Teams assignments only and reports no failure.
+    let list = body_json(s.get("/api/v1/tasks").await).await;
+    assert_eq!(list.get("failed"), None);
     let order: Vec<(&Value, &Value, &Value)> =
-        list.as_array().unwrap().iter().map(|a| (&a["id"], &a["className"], &a["done"])).collect();
+        list["items"].as_array().unwrap().iter().map(|a| (&a["id"], &a["course"], &a["state"])).collect();
     assert_eq!(
         order,
         [
-            (&json!("a1"), &json!("A class"), &json!(false)),
-            (&json!("a2"), &json!("b class"), &json!(true)),
-            (&json!("a3"), &json!(""), &json!(false))
+            (&json!("teams:t2:a1"), &json!({"id": "teams:t2", "name": "A class"}), &json!("open")),
+            (&json!("teams:t1:a2"), &json!({"id": "teams:t1", "name": "b class"}), &json!("returned")),
+            (&json!("teams:zz:a3"), &json!({"id": "teams:zz", "name": ""}), &json!("open"))
         ]
     );
-    assert_eq!(list[0]["points"], 10);
+    assert_eq!((&list["items"][0]["source"], &list["items"][0]["maxPoints"]), (&json!("microsoft"), &json!(10.0)));
 
     let a = body_json(s.get("/api/v1/microsoft/assignments/t1/a2").await).await;
     assert_eq!(a["instructions"], "<p>Do it</p>");

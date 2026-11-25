@@ -436,6 +436,8 @@ pub struct Assignment {
     pub allowsubmissionsfromdate: Option<i64>,
     pub duedate: Option<i64>,
     pub cutoffdate: Option<i64>,
+    /// The maximum grade; a negative one is a scale.
+    pub grade: i64,
     pub submissiondrafts: Flag,
     pub teamsubmission: Flag,
     #[serde(deserialize_with = "nullable")]

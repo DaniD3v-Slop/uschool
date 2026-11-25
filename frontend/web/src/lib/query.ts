@@ -32,7 +32,7 @@ export const q = {
     }),
   mailUnread: () => queryOptions({ queryKey: ['mail-unread'], queryFn: api.mailUnread, refetchInterval: 60_000 }),
   mailThread: (id: string) => queryOptions({ queryKey: ['mail-thread', id], queryFn: () => api.mailThread(id), staleTime: 5 * 60_000 }),
-  assignments: () => queryOptions({ queryKey: ['assignments'], queryFn: api.assignments, staleTime: 5 * 60_000 }),
+  tasks: () => queryOptions({ queryKey: ['tasks'], queryFn: api.tasks, staleTime: 5 * 60_000 }),
   assignment: (classId: string, id: string) =>
     queryOptions({ queryKey: ['assignment', classId, id], queryFn: () => api.assignment(classId, id) }),
 }
