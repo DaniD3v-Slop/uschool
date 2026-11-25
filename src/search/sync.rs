@@ -152,6 +152,9 @@ async fn sync(app: &App, user: UserId) -> Result<()> {
         Err(e) => Err(e),
     };
     let index = index(app, user).await;
+    if let Some(v) = &app.search.vectors {
+        v.changed();
+    }
     teams.and(moodle).and(index)
 }
 

@@ -128,6 +128,19 @@ impl From<reqwest::Error> for Error {
     }
 }
 
+/// The vector store is a service of its own: an error there makes it unavailable.
+impl From<deadpool_postgres::PoolError> for Error {
+    fn from(e: deadpool_postgres::PoolError) -> Self {
+        Self::new(StatusCode::SERVICE_UNAVAILABLE, Code::Unavailable, e.to_string())
+    }
+}
+
+impl From<deadpool_postgres::tokio_postgres::Error> for Error {
+    fn from(e: deadpool_postgres::tokio_postgres::Error) -> Self {
+        Self::new(StatusCode::SERVICE_UNAVAILABLE, Code::Unavailable, e.to_string())
+    }
+}
+
 impl From<JsonRejection> for Error {
     fn from(e: JsonRejection) -> Self {
         Self::bad(e.body_text())

@@ -183,8 +183,12 @@ AI-written (fullslop mode).
   - A shared `school-api` crate of request and response types for the server and a terminal frontend.
   - Store findings (2026-11-25): sqlite-vec's ANN indexes (DiskANN, rescore) exist only in 0.1.10 alphas (last
     2026-05-18; deletes on DiskANN are expensive), stable 0.1.9 is brute force. pgvector 0.8.7 has stable HNSW.
-    Proposal: measure pgvector HNSW against sqlite-vec 0.1.9 brute force on the whole data; take sqlite-vec only if
-    brute force stays under 50 ms per query, else pgvector in its own container.
+  - Store (fullslop, 2026-11-26): pgvector 0.8.7 HNSW (cosine) in its own container in profile `rag`, rows keyed by
+    (model, SHA-256 of the chunk or book page text); the ANN requirement rules out stable sqlite-vec. Query latency is
+    still measured on the whole data.
+  - Embedder (fullslop, 2026-11-26): pplx-embed-v1-0.6B on TEI cpu-1.9 until the eval picks a model; changing the
+    model drops the old vectors and embeds everything again. Texts are embedded whole (truncated by TEI), not yet with
+    late chunking.
   - Xberg 1.5.2 (MIT): `pdf` is lopdf-based pure Rust, `office` and `excel` pull no C libraries; it releases several
     times a week, so it is pinned exactly and updated on purpose.
   - Schema (`0013_search.sql`, fullslop): `docs (id, hash UNIQUE)` is file text by SHA-256, shared; `chunks (doc_id,

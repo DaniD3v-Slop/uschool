@@ -38,6 +38,7 @@ static MIGRATIONS: LazyLock<Migrations> = LazyLock::new(|| {
         M::up(include_str!("../migrations/0015_chunk_page.sql")),
         M::up(include_str!("../migrations/0016_reread_empty_docs.sql")),
         M::up(include_str!("../migrations/0017_index_retry.sql")),
+        M::up(include_str!("../migrations/0018_text_hash.sql")),
     ])
 });
 

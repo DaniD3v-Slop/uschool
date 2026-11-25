@@ -98,6 +98,10 @@ impl App {
             search: search::Search::new(
                 db.clone(),
                 config.extract_url.clone().map(search::Extractor::new).transpose()?,
+                match (&config.embed_url, &config.vectors_url) {
+                    (Some(e), Some(v)) => Some(search::Vectors::new(e.clone(), v)?),
+                    _ => None,
+                },
             ),
             uploads,
             oauth: oauth::Oauth::new(&config, db.clone())?,

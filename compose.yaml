@@ -16,7 +16,10 @@ services:
       BOOK_QUOTA_GB: ${BOOK_QUOTA_GB:-10}
       RAG_FILE_LIMIT: ${RAG_FILE_LIMIT:-50}
       EXTRACT_URL: http://extract:8001
-    networks: [default, extract]
+      # Set both with `--profile rag`, to also search by meaning.
+      EMBED_URL: ${EMBED_URL:-}
+      VECTORS_URL: ${VECTORS_URL:-}
+    networks: [default, extract, rag]
     ports:
       - ${SCHOOL_BIND:-127.0.0.1}:8788:8000
     volumes:
@@ -48,9 +51,43 @@ services:
     logging:
       driver: local
 
+  # With `--profile rag`: turns texts into vectors. It downloads its model once, so it has internet; about 1 text a
+  # second on 8 cores, so the first pass over a school year takes hours.
+  embed:
+    image: ghcr.io/huggingface/text-embeddings-inference:cpu-1.9
+    profiles: [rag]
+    restart: unless-stopped
+    command: [--model-id, perplexity-ai/pplx-embed-v1-0.6B, --dtype, float32, --max-batch-tokens, "4096", --max-client-batch-size, "32"]
+    networks: [default, rag]
+    volumes:
+      - models:/data
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 8g
+    logging:
+      driver: local
+
+  # With `--profile rag`: keeps the vectors. Only the app reaches it.
+  vectors:
+    image: docker.io/pgvector/pgvector:0.8.7-pg18-trixie
+    profiles: [rag]
+    restart: unless-stopped
+    environment:
+      POSTGRES_HOST_AUTH_METHOD: trust
+    networks: [rag]
+    volumes:
+      - vectors:/var/lib/postgresql
+    mem_limit: 1g
+    logging:
+      driver: local
+
 networks:
   extract:
+    internal: true
+  rag:
     internal: true
 
 volumes:
   data:
+  models:
+  vectors:

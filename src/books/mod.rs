@@ -600,6 +600,31 @@ impl Books {
         Ok(())
     }
 
+    /// Pages whose text is in `near`, a JSON array of text hashes in hex, nearest first; the snippet is the page's start.
+    pub async fn near(&self, user: UserId, near: &str, book: Option<i64>, limit: usize) -> Result<Vec<Hit>> {
+        let sql = "SELECT p.book_id, p.n, p.label, substr(p.text, 1, 200), b.title
+                   FROM json_each(?1) x JOIN book_pages p ON p.hash = unhex(x.value)
+                   JOIN books b ON b.user_id = p.user_id AND b.id = p.book_id
+                   WHERE p.user_id = ?2 AND (?3 IS NULL OR p.book_id = ?3) ORDER BY x.key LIMIT ?4";
+        let rows: Vec<(i64, i64, String, String, String)> = self.db.read(|c| {
+            c.prepare_cached(sql)?
+                .query_map((near, user, book, limit as i64), |r| {
+                    Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+                })?
+                .collect()
+        })?;
+        Ok(rows
+            .into_iter()
+            .map(|(book, page, label, start, title)| Hit {
+                book,
+                page,
+                label,
+                snippet: start.split_whitespace().collect::<Vec<_>>().join(" ") + "…",
+                title,
+            })
+            .collect())
+    }
+
     /// Hits with the snippet marked by [`MARK_ON`] and [`MARK_OFF`] and the book's title: in one book by page, else by
     /// relevance.
     pub async fn search(&self, user: UserId, q: &str, book: Option<i64>, limit: usize) -> Result<Vec<Hit>> {

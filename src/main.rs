@@ -13,6 +13,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let app = school::App::new(config)?;
     tokio::spawn(school::search::nightly(app.clone()));
     tokio::spawn(school::search::retry(app.clone()));
+    tokio::spawn(school::search::embed(app.clone()));
     tracing::info!("listening on {}", listener.local_addr()?);
     // Files go out as headers then body: with Nagle on, the body waits for the client's delayed ACK (40 ms).
     let listener = listener.tap_io(|tcp| {

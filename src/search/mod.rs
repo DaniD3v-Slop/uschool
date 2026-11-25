@@ -5,6 +5,7 @@
 mod extract;
 mod routes;
 mod sync;
+mod vectors;
 
 use std::{
     collections::{HashMap, HashSet},
@@ -18,8 +19,10 @@ use utoipa::ToSchema;
 pub use extract::Extractor;
 pub use routes::routes;
 pub use sync::{nightly, retry, start};
+pub use vectors::Vectors;
 
 use crate::{
+    App,
     books::{Books, MARK_OFF, MARK_ON, fts_query},
     db::{Db, UserId},
     error::Result,
@@ -39,6 +42,14 @@ pub struct Search {
     queries: Semaphore,
     running: Mutex<HashSet<UserId>>,
     extractor: Option<Extractor>,
+    vectors: Option<Vectors>,
+}
+
+/// Keeps the vectors up to date, when there are any.
+pub async fn embed(app: App) {
+    if let Some(v) = &app.search.vectors {
+        v.run(&app.db).await;
+    }
 }
 
 #[derive(Serialize, Deserialize, ToSchema, Clone, Copy, PartialEq, Eq, Debug)]
@@ -117,8 +128,9 @@ pub struct Found {
 type Row = (String, String, String, String, Option<String>, String, Option<i64>, String, String);
 
 impl Search {
-    pub fn new(db: Arc<Db>, extractor: Option<Extractor>) -> Self {
-        Self { db, syncs: Semaphore::new(2), queries: Semaphore::new(2), running: Mutex::default(), extractor }
+    pub fn new(db: Arc<Db>, extractor: Option<Extractor>, vectors: Option<Vectors>) -> Self {
+        let (syncs, queries) = (Semaphore::new(2), Semaphore::new(2));
+        Self { db, syncs, queries, running: Mutex::default(), extractor, vectors }
     }
 
     pub fn syncing(&self, user: UserId) -> bool {
@@ -135,13 +147,29 @@ impl Search {
         // Read first: a sync that ends during the query must not look finished with hits from before it.
         let syncing = self.syncing(user);
 
-        let (text, titles) = if items { self.items(user, query, q.course, kinds).await? } else { (vec![], vec![]) };
-        let pages = if in_books { books.search(user, q.q, q.book, DEPTH).await? } else { vec![] };
+        // The nearest texts as a JSON array of hex hashes; without vectors, or when the embedder fails, none.
+        let near = match &self.vectors {
+            Some(v) if !query.is_empty() => v.nearest(q.q).await.unwrap_or_else(|e| {
+                tracing::warn!("search vectors: {e}");
+                vec![]
+            }),
+            _ => vec![],
+        };
+        let near = serde_json::to_string(&near.iter().map(|h| hex(h)).collect::<Vec<_>>()).expect("strings serialize");
+
+        let (text, titles, close) =
+            if items { self.items(user, query, &near, q.course, kinds).await? } else { (vec![], vec![], vec![]) };
+        let (pages, close_pages) = if in_books {
+            (books.search(user, q.q, q.book, DEPTH).await?, books.near(user, &near, q.book, DEPTH).await?)
+        } else {
+            (vec![], vec![])
+        };
 
         let prefs = Prefs::load(&self.db, user)?;
         let mut fused: HashMap<String, (f64, Hit)> = HashMap::new();
         let rank = |r: usize| 1.0 / (60.0 + r as f64);
-        let file_lists = [(text, true), (titles, false)];
+        // A text match shows its words; a close text shows only when nothing matched by words.
+        let file_lists = [(text, Some(true)), (titles, None), (close, Some(false))];
         for (rows, with_text) in file_lists {
             for (r, (id, title, course, place, modified, at, page, snippet, kind)) in rows.into_iter().enumerate() {
                 let e = fused.entry(id.clone()).or_insert_with(|| {
@@ -164,14 +192,14 @@ impl Search {
                     (0.0, hit)
                 });
                 e.0 += rank(r);
-                if with_text {
+                if with_text == Some(true) || with_text == Some(false) && e.1.snippet.is_empty() {
                     e.1.at = at;
                     e.1.page = page;
                     e.1.snippet = snippet;
                 }
             }
         }
-        for (r, p) in pages.into_iter().enumerate() {
+        for (r, p) in pages.into_iter().enumerate().chain(close_pages.into_iter().enumerate()) {
             let hit = Hit {
                 kind: Kind::Book,
                 id: p.book.to_string(),
@@ -183,7 +211,8 @@ impl Search {
                 snippet: p.snippet,
                 modified: None,
             };
-            fused.insert(format!("book:{}:{}", p.book, p.page), (rank(r + BOOKS_AFTER), hit));
+            // Its words' snippet came first.
+            fused.entry(format!("book:{}:{}", p.book, p.page)).or_insert((0.0, hit)).0 += rank(r + BOOKS_AFTER);
         }
 
         let mut hits: Vec<(f64, Hit)> = fused.into_values().collect();
@@ -203,9 +232,10 @@ impl Search {
         &self,
         user: UserId,
         query: String,
+        near: &str,
         course: Option<&str>,
         kinds: (bool, bool),
-    ) -> Result<(Vec<Row>, Vec<Row>)> {
+    ) -> Result<(Vec<Row>, Vec<Row>, Vec<Row>)> {
         let within =
             "i.user_id = ?2 AND (?3 IS NULL OR i.parent = ?3) AND (i.kind = 'file' AND ?5 OR i.kind = 'task' AND ?6)
              AND (?3 IS NOT NULL OR NOT EXISTS (SELECT 1 FROM item_prefs p WHERE p.user_id = ?2 AND p.hidden
@@ -232,28 +262,46 @@ impl Search {
              WHERE items_fts MATCH ?1 AND {within}
              ORDER BY bm25(items_fts) LIMIT ?4"
         );
+        // The same for the close texts, nearest first, with the chunk's start.
+        let near_sql = format!(
+            "WITH ranked AS MATERIALIZED (
+                 SELECT c.rowid AS chunk, i.ref, i.title, i.parent, i.place, i.modified, c.at, c.page, i.kind,
+                     x.key AS score
+                 FROM json_each(?1) x JOIN chunks c ON c.hash = unhex(x.value) JOIN items i ON i.doc_id = c.doc_id
+                 WHERE {within}),
+             best AS (
+                 SELECT * FROM (SELECT *, row_number() OVER (PARTITION BY ref ORDER BY score) AS n FROM ranked)
+                 WHERE n = 1 ORDER BY score LIMIT ?4)
+             SELECT b.ref, b.title, b.parent, b.place, b.modified, b.at, b.page, substr(c.text, 1, 200) || '…', b.kind
+             FROM best b JOIN chunks c ON c.rowid = b.chunk ORDER BY b.score"
+        );
         let db = self.db.clone();
+        let near = near.to_owned();
         let course = course.map(str::to_owned);
         // A common word matches many chunks: too long for an async worker.
         let _turn = self.queries.acquire().await.expect("never closed");
         tokio::task::spawn_blocking(move || {
             db.read(|c| {
-                let run = |sql: &str, limit: usize| -> rusqlite::Result<Vec<Row>> {
+                let run = |sql: &str, q: &str| -> rusqlite::Result<Vec<Row>> {
                     c.prepare_cached(sql)?
-                        .query_map((&query, user, &course, limit as i64, kinds.0, kinds.1), |r| {
+                        .query_map((q, user, &course, DEPTH as i64, kinds.0, kinds.1), |r| {
                             let (a, b, c, d, e) = (r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?);
                             Ok((a, b, c, d, e, r.get(5)?, r.get(6)?, r.get(7)?, r.get(8)?))
                         })?
                         .collect()
                 };
-                let mut text = run(&text_sql, DEPTH)?;
-                for r in &mut text {
+                let (mut text, mut close) = (run(&text_sql, &query)?, run(&near_sql, &near)?);
+                for r in text.iter_mut().chain(&mut close) {
                     r.7 = r.7.split_whitespace().collect::<Vec<_>>().join(" ");
                 }
-                Ok((text, run(&title_sql, DEPTH)?))
+                Ok((text, run(&title_sql, &query)?, close))
             })
         })
         .await
         .expect("search panicked")
     }
+}
+
+fn hex(b: &[u8]) -> String {
+    b.iter().map(|b| format!("{b:02x}")).collect()
 }

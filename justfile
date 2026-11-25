@@ -4,6 +4,7 @@
 rust_base := "docker.io/library/rust:1-trixie"
 rust := "localhost/slop-evaluate-school-rust"
 node := "docker.io/library/node:24-trixie-slim"
+pg := "docker.io/pgvector/pgvector:0.8.7-pg18-trixie"
 cargo_volumes := "-v slop-evaluate-school-cargo:/usr/local/cargo/registry -v slop-evaluate-school-target:/target -e CARGO_TARGET_DIR=/target -e CARGO_BUILD_JOBS=8"
 
 # The Rust image with clippy and rustfmt.
@@ -22,9 +23,16 @@ cargo *args:
 cargo-rw *args:
     nice -n 19 podman run --rm --network none {{cargo_volumes}} -e CARGO_NET_OFFLINE=true -v {{justfile_directory()}}:/src:Z -w /src {{rust}} cargo {{args}}
 
-test *args: (cargo "test" args)
+# A throwaway Postgres with pgvector for the vector tests, on a network without internet.
+test-db:
+    podman network exists slop-evaluate-school-test || podman network create --internal slop-evaluate-school-test
+    podman start slop-evaluate-school-pg 2>/dev/null || podman run -d --name slop-evaluate-school-pg --network slop-evaluate-school-test -e POSTGRES_PASSWORD=test --tmpfs /var/lib/postgresql {{pg}}
+    until podman exec slop-evaluate-school-pg pg_isready -q -U postgres; do sleep 1; done
 
-check: (cargo "clippy" "--workspace" "--all-targets" "--" "-D" "warnings") (cargo "fmt" "--all" "--check") (cargo "test" "--workspace")
+test *args: test-db
+    nice -n 19 podman run --rm --network slop-evaluate-school-test {{cargo_volumes}} -e CARGO_NET_OFFLINE=true -e "TEST_VECTORS_URL=host=slop-evaluate-school-pg user=postgres password=test" -v {{justfile_directory()}}:/src:ro,Z -w /src {{rust}} cargo test {{args}}
+
+check: (cargo "clippy" "--workspace" "--all-targets" "--" "-D" "warnings") (cargo "fmt" "--all" "--check") (test "--workspace")
 
 # Writes docs/openapi.json from the server and the website's types from it; the generator runs apart from the
 # website's packages, which pin a TypeScript it doesn't support yet.
@@ -57,10 +65,16 @@ backup:
     ls -t {{backups}}/*.tar | tail -n +6 | xargs -r rm
 
 # Rebuilds the local instance at http://127.0.0.1:8788 on the same data, after a backup.
-local: (container local_image) backup
+# The embedder and the vector store of the local instance; they keep their data across rebuilds.
+local-rag:
+    podman network exists school-local-rag || podman network create --internal school-local-rag
+    podman start school-local-vectors 2>/dev/null || podman run -d --name school-local-vectors --network school-local-rag --memory 1g -e POSTGRES_HOST_AUTH_METHOD=trust -v school-local-vectors:/var/lib/postgresql {{pg}}
+    podman start school-local-embed 2>/dev/null || nice -n 19 podman run -d --name school-local-embed --network school-local,school-local-rag --cpus 8 --memory 8g -v school-local-models:/data ghcr.io/huggingface/text-embeddings-inference:cpu-1.9 --model-id perplexity-ai/pplx-embed-v1-0.6B --dtype float32 --max-batch-tokens 4096 --max-client-batch-size 32
+
+local: (container local_image) backup local-rag
     podman rm -f school-local school-local-extract
     # The default podman network has no DNS; the internal one alone resolves no outside names.
     podman network exists school-local || podman network create school-local
     podman network exists school-local-extract || podman network create --internal school-local-extract
     podman run -d --name school-local-extract --network school-local-extract --read-only --cap-drop ALL --security-opt no-new-privileges --memory 512m --entrypoint /school-extract {{local_image}}
-    podman run -d --name school-local --network school-local,school-local-extract --read-only --cap-drop ALL --security-opt no-new-privileges --memory 512m -p 127.0.0.1:8788:8000 -v school-local-data:/data -e APP_AUTH=none -e SECURE_COOKIES=0 -e PUBLIC_URL=http://127.0.0.1:8788 -e EXTRACT_URL=http://school-local-extract:8001 {{local_image}}
+    podman run -d --name school-local --network school-local,school-local-extract,school-local-rag --read-only --cap-drop ALL --security-opt no-new-privileges --memory 512m -p 127.0.0.1:8788:8000 -v school-local-data:/data -e APP_AUTH=none -e SECURE_COOKIES=0 -e PUBLIC_URL=http://127.0.0.1:8788 -e EXTRACT_URL=http://school-local-extract:8001 -e EMBED_URL=http://school-local-embed -e VECTORS_URL=postgres://postgres@school-local-vectors/postgres {{local_image}}

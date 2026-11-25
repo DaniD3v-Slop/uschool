@@ -59,6 +59,15 @@ pub struct Config {
     #[arg(long, env = "EXTRACT_URL")]
     pub extract_url: Option<Url>,
 
+    /// The text-embeddings-inference service for the search's vectors, with `VECTORS_URL`; without both, the search is
+    /// full text only.
+    #[arg(long, env = "EMBED_URL", requires = "vectors_url")]
+    pub embed_url: Option<Url>,
+
+    /// The Postgres with pgvector that keeps the vectors, as `postgres://user:password@host/db`.
+    #[arg(long, env = "VECTORS_URL", requires = "embed_url")]
+    pub vectors_url: Option<String>,
+
     #[arg(skip)]
     pub upstreams: Upstreams,
 }
