@@ -67,14 +67,16 @@ impl App {
         std::fs::create_dir_all(&config.data_dir)?;
         let db = Arc::new(Db::open(&config.data_dir.join("school.db"))?);
 
-        let http = reqwest::Client::builder()
-            .connect_timeout(Duration::from_secs(10))
-            .read_timeout(Duration::from_secs(60))
-            .build()?;
+        let client = || {
+            reqwest::Client::builder().connect_timeout(Duration::from_secs(10)).read_timeout(Duration::from_secs(60))
+        };
+        let http = client().build()?;
+        // The chat service's token is a custom header, which reqwest keeps on a redirect to another host.
+        let chat_http = client().redirect(reqwest::redirect::Policy::none()).build()?;
 
         Ok(Self(Arc::new(Inner {
             auth: auth::Auth::new(&config, &db)?,
-            ms: microsoft::Accounts::new(http, config.upstreams.clone(), db.clone()),
+            ms: microsoft::Accounts::new(http, chat_http, config.upstreams.clone(), db.clone()),
             untis: untis::Untis::new(config.upstreams.clone(), db.clone())?,
             moodle: moodle::Moodle::new(&config, db.clone())?,
             // Its own connection: storing a book's text is one long write that must not hold up every request.

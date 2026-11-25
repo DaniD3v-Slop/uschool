@@ -299,6 +299,25 @@ async fn messages_page_send_and_read() {
 }
 
 #[tokio::test]
+async fn the_chat_token_does_not_follow_a_redirect() {
+    let mock = MockServer::start().await;
+    let elsewhere = MockServer::start().await;
+    tokens(&mock).await;
+    let conv = "19:abc@thread.v2";
+    let to = ResponseTemplate::new(302).insert_header("location", format!("{}/steal", elsewhere.uri()));
+    Mock::given(method("PUT"))
+        .and(path(format!("/chat/v1/users/ME/conversations/{conv}/messages/5")))
+        .respond_with(to)
+        .mount(&mock)
+        .await;
+    let s = connected(&mock, Some("rt")).await;
+    let conv = percent_encoding::utf8_percent_encode(conv, percent_encoding::NON_ALPHANUMERIC);
+
+    s.send(json("PUT", &format!("/api/v1/microsoft/chats/{conv}/messages/5"), json!({"text": "x"}))).await;
+    assert!(elsewhere.received_requests().await.unwrap().is_empty());
+}
+
+#[tokio::test]
 async fn own_messages_are_edited_and_deleted() {
     let mock = MockServer::start().await;
     tokens(&mock).await;

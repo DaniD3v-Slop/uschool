@@ -34,6 +34,8 @@ pub use session::Device;
 /// race on the rotating refresh token.
 pub struct Accounts {
     http: reqwest::Client,
+    /// For the chat service: it follows no redirects.
+    chat_http: reqwest::Client,
     up: Upstreams,
     db: Arc<Db>,
     signed: mail::SignedCache,
@@ -41,8 +43,8 @@ pub struct Accounts {
 }
 
 impl Accounts {
-    pub fn new(http: reqwest::Client, up: Upstreams, db: Arc<Db>) -> Self {
-        Self { http, up, db, signed: mail::signed_cache(), map: Mutex::default() }
+    pub fn new(http: reqwest::Client, chat_http: reqwest::Client, up: Upstreams, db: Arc<Db>) -> Self {
+        Self { http, chat_http, up, db, signed: mail::signed_cache(), map: Mutex::default() }
     }
 
     pub fn get(&self, user: UserId) -> Result<Arc<Microsoft>> {
@@ -61,6 +63,7 @@ impl Accounts {
 /// One user's Microsoft account.
 pub struct Microsoft {
     http: reqwest::Client,
+    chat_http: reqwest::Client,
     up: Upstreams,
     db: Arc<Db>,
     user: UserId,
@@ -133,6 +136,7 @@ impl Microsoft {
     fn new(accounts: &Accounts, user: UserId, refresh: Option<String>) -> Self {
         Self {
             http: accounts.http.clone(),
+            chat_http: accounts.chat_http.clone(),
             up: accounts.up.clone(),
             db: accounts.db.clone(),
             user,
@@ -186,7 +190,8 @@ impl Microsoft {
         body: Option<Value>,
     ) -> Result<Response> {
         let (token, base) = self.skype().await?;
-        let mut req = self.http.request(method, url(&base)?).header("Authentication", format!("skypetoken={token}"));
+        let mut req =
+            self.chat_http.request(method, url(&base)?).header("Authentication", format!("skypetoken={token}"));
         if let Some(body) = body {
             req = req.json(&body);
         }
