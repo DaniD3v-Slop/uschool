@@ -1,13 +1,14 @@
 import { useEffect, useRef } from 'react'
-import { Link, Outlet, useRouterState } from '@tanstack/react-router'
+import { Link, Outlet, useNavigate, useRouterState } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
-import { BookOpen, CalendarX, ClipboardList, GraduationCap, Mail, MessageSquare, Settings } from 'lucide-react'
+import { BookOpen, CalendarX, ClipboardList, GraduationCap, Mail, MessageSquare, Search, Settings } from 'lucide-react'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { q } from '@/lib/query'
 import type { Chat } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
 const nav = [
+  { to: '/search', label: 'Search', icon: Search },
   { to: '/chats', label: 'Chats', icon: MessageSquare },
   { to: '/courses', label: 'Courses', icon: GraduationCap },
   { to: '/assignments', label: 'Assignments', icon: ClipboardList },
@@ -52,6 +53,7 @@ export function AppShell() {
   const mailUnread = useQuery(q.mailUnread()).data?.count ?? 0
   const badge = (to: string) => (to === '/chats' ? unread : to === '/mail' ? mailUnread : 0)
   useNotifications(chats.data)
+  useSearchKey()
   useEffect(() => {
     document.title = unread ? `(${unread}) School` : 'School'
   }, [unread])
@@ -92,6 +94,20 @@ export function AppShell() {
       </nav>
     </div>
   )
+}
+
+/** Ctrl+K or Cmd+K opens the search from anywhere. */
+function useSearchKey() {
+  const navigate = useNavigate()
+  useEffect(() => {
+    const open = (e: KeyboardEvent) => {
+      if (e.key !== 'k' || !(e.ctrlKey || e.metaKey)) return
+      e.preventDefault()
+      void navigate({ to: '/search' })
+    }
+    window.addEventListener('keydown', open)
+    return () => window.removeEventListener('keydown', open)
+  }, [navigate])
 }
 
 function Badge({ n }: { n: number }) {

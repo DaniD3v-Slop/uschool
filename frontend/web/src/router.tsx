@@ -176,6 +176,13 @@ const bookRoute = createRoute({
   component: lazyRouteComponent(() => import('@/routes/books'), 'BookPage'),
 })
 
+const searchRoute = createRoute({
+  getParentRoute: () => shellRoute,
+  path: '/search',
+  validateSearch: (s: Record<string, unknown>): { q?: string } => (typeof s.q === 'string' && s.q ? { q: s.q } : {}),
+  component: lazyRouteComponent(() => import('@/routes/search'), 'SearchPage'),
+})
+
 const settingsRoute = createRoute({
   getParentRoute: () => shellRoute,
   path: '/settings',
@@ -188,6 +195,7 @@ const routeTree = rootRoute.addChildren([
   consentRoute,
   shellRoute.addChildren([
     indexRoute,
+    searchRoute,
     chatsRoute.addChildren([chatsIndexRoute, chatRoute]),
     coursesRoute.addChildren([coursesIndexRoute, channelRoute, moodleCourseRoute]),
     teamsRoute,

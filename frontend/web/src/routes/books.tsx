@@ -5,6 +5,7 @@ import { toast } from 'sonner'
 import { ArrowLeft, BookOpen, ListTree, Minus, Plus, RotateCw, Search, X } from 'lucide-react'
 import { ErrorView } from '@/components/ErrorView'
 import { PrefList, Row } from '@/components/PrefList'
+import { Snippet } from '@/components/Snippet'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -17,7 +18,6 @@ import {
   pageUrl,
   runMatches,
   searchWords,
-  snippetParts,
   spanOf,
   type Book,
   type BookHit,
@@ -196,22 +196,6 @@ function ShelfRow({ book, lead, ...props }: { book: ShelfBook; lead: React.React
       sub={book.publisher}
       end={st && <span className={cn('shrink-0 text-xs', book.state === 'error' ? 'text-destructive' : 'text-muted-foreground')}>{st}</span>}
     />
-  )
-}
-
-function Snippet({ text }: { text: string }) {
-  return (
-    <>
-      {snippetParts(text).map((p, i) =>
-        p.mark ? (
-          <mark key={i} className="rounded-sm bg-amber-400/30 text-foreground">
-            {p.text}
-          </mark>
-        ) : (
-          <span key={i}>{p.text}</span>
-        ),
-      )}
-    </>
   )
 }
 

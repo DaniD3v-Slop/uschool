@@ -33,6 +33,18 @@ export const q = {
       // searching keeps the list on screen until the result is there (not across folders)
       placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[1] === folder ? prev : undefined),
     }),
+  search: (term: string) =>
+    infiniteQueryOptions({
+      queryKey: ['search', term],
+      queryFn: ({ pageParam }) => api.search(term, pageParam),
+      initialPageParam: 0,
+      getNextPageParam: (last) => last.next ?? undefined,
+      enabled: term.trim().length >= 2,
+      staleTime: 60_000,
+      // While the first sync runs, more hits come in.
+      refetchInterval: (query) => (query.state.data?.pages.some((p) => p.syncing) ? 3_000 : false),
+      placeholderData: (prev) => prev,
+    }),
   mailUnread: () => queryOptions({ queryKey: ['mail-unread'], queryFn: api.mailUnread, refetchInterval: 60_000 }),
   mailThread: (id: string) => queryOptions({ queryKey: ['mail-thread', id], queryFn: () => api.mailThread(id), staleTime: 5 * 60_000 }),
   courses: () => queryOptions({ queryKey: ['courses'], queryFn: api.courses, staleTime: 5 * 60_000 }),

@@ -1,0 +1,101 @@
+import { useEffect, useState } from 'react'
+import { Link, useNavigate, useSearch } from '@tanstack/react-router'
+import { useInfiniteQuery } from '@tanstack/react-query'
+import { BookOpen, FileText, Loader2, Search } from 'lucide-react'
+import { ErrorView } from '@/components/ErrorView'
+import { Snippet } from '@/components/Snippet'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { fileUrl } from '@/lib/api'
+import { q } from '@/lib/query'
+import type { Schemas } from '@/lib/types'
+import { useDebounced } from '@/lib/utils'
+
+type Hit = Schemas['search.Hit']
+
+/** One search over the files of all courses and the books. */
+export function SearchPage() {
+  const { q: term = '' } = useSearch({ from: '/shell/search' })
+  const navigate = useNavigate()
+  const [text, setText] = useState(term)
+  const typed = useDebounced(text, 250)
+  useEffect(() => {
+    if (typed !== term) void navigate({ to: '/search', search: typed.trim() ? { q: typed } : {}, replace: true })
+  }, [typed, term, navigate])
+
+  const found = useInfiniteQuery(q.search(term))
+  const pages = found.data?.pages ?? []
+  const hits = pages.flatMap((p) => p.hits)
+  const syncing = pages.at(-1)?.syncing
+
+  return (
+    <div className="mx-auto flex h-full max-w-3xl flex-col overflow-y-auto p-4 md:p-6">
+      <div className="relative">
+        <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+        <Input
+          autoFocus
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          placeholder="Search course files and books"
+          className="h-11 pl-9 text-base"
+        />
+      </div>
+      {syncing && (
+        <p className="mt-3 flex items-center gap-2 text-sm text-muted-foreground">
+          <Loader2 className="size-4 animate-spin" /> Reading your course files, more hits may follow
+        </p>
+      )}
+      {found.error ? (
+        <ErrorView error={found.error} retry={() => void found.refetch()} />
+      ) : term.trim().length < 2 ? (
+        <p className="mt-6 text-sm text-muted-foreground">Finds files of your Teams classes and Moodle courses by name and text, and pages of your books.</p>
+      ) : found.isPending ? (
+        <Loader2 className="mx-auto mt-10 animate-spin text-muted-foreground" />
+      ) : hits.length === 0 ? (
+        <p className="mt-6 text-sm text-muted-foreground">Nothing found.</p>
+      ) : (
+        <ul className="mt-4 flex flex-col gap-1">
+          {hits.map((h) => (
+            <li key={`${h.kind}:${h.id}:${h.page ?? ''}`}>
+              <HitRow hit={h} term={term} />
+            </li>
+          ))}
+        </ul>
+      )}
+      {found.hasNextPage && (
+        <Button variant="secondary" className="mt-3 self-center" disabled={found.isFetchingNextPage} onClick={() => void found.fetchNextPage()}>
+          More
+        </Button>
+      )}
+    </div>
+  )
+}
+
+function HitRow({ hit, term }: { hit: Hit; term: string }) {
+  const book = hit.kind === 'book'
+  const Icon = book ? BookOpen : FileText
+  const body = (
+    <>
+      <Icon className="mt-0.5 size-5 shrink-0 text-muted-foreground" strokeWidth={1.75} />
+      <span className="min-w-0 flex-1">
+        <span className="block truncate font-medium">{hit.title}</span>
+        <span className="block truncate text-xs text-muted-foreground">{book ? `Page ${hit.at}` : [hit.place, hit.at].filter(Boolean).join(' · ')}</span>
+        {hit.snippet && (
+          <span className="mt-1 line-clamp-2 block text-sm text-muted-foreground">
+            <Snippet text={hit.snippet} />
+          </span>
+        )}
+      </span>
+    </>
+  )
+  const cls = 'flex gap-3 rounded-lg px-3 py-2.5 outline-none hover:bg-white/5 focus-visible:ring-2 focus-visible:ring-ring'
+  return book ? (
+    <Link to="/books/$bookId" params={{ bookId: hit.id }} search={{ p: hit.page ?? undefined, q: term }} className={cls}>
+      {body}
+    </Link>
+  ) : (
+    <a href={fileUrl(hit.id)} target="_blank" rel="noopener noreferrer" className={cls}>
+      {body}
+    </a>
+  )
+}
