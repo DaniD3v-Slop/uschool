@@ -54,6 +54,8 @@ AI-written (fullslop mode).
   - Identical documents (books, class files) are stored and embedded once by content hash and shared; a user reaches
     one only through a link row their own sync created (2026-11-25).
   - The file size limit is configurable (`RAG_FILE_LIMIT`) (2026-11-25).
+  - After the RAG is finished: the secondary sources gdpr-info and NetAcad courses join the ingestion, maybe the
+    viewer too, each optional (2026-11-25).
   - The embedding model is picked by an eval over the user's whole data, not a small sample (2026-11-25).
   - Store: sqlite-vec or Postgres with pgvector, decided by measuring both on the whole data (2026-11-25).
 
@@ -195,9 +197,10 @@ AI-written (fullslop mode).
   - Search API (fullslop): `GET /api/v1/search` returns `{kind, id, title, course, place, at, page, snippet,
     modified}` hits, the website's ids rather than MCP refs; the MCP `search` turns them into refs. Books are
     searched in `book_pages_fts` directly, not copied into `chunks`. Hidden courses are left out unless asked for.
-  - Extraction proposal: a second compose service from the same image, `school extract --listen`, on an internal
-    network without internet, read-only, 256 MB; the server posts a file and gets `[{at, text}]` back. No container
-    socket for the server.
+  - Extractor (fullslop): a second binary, `school-extract`, in the same image rather than a `school extract`
+    subcommand, so Xberg stays out of the server's build and tests. It runs as a second compose service on an
+    internal network without internet, read-only, 256 MB; the server posts a file and gets `[{page, text}]` back.
+    No container socket for the server. Without `EXTRACT_URL` only text files are read.
   - Slices: (1) schema, reconciler for Teams class files and Moodle course files, books linked from `book_pages`,
     FTS5 search behind `GET /api/v1/search` and the MCP `search`; (2) the extractor service; (3) the embedder in
     profile `rag`, the store measurement and the eval; (4) mail and chats, each off by default.
