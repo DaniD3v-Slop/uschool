@@ -100,12 +100,13 @@ pub fn router(app: App) -> Router {
         .merge(mcp::token_routes())
         .route_layer(middleware::from_fn_with_state(app.clone(), auth::require));
 
-    Router::new()
+    let all = Router::new()
         .route("/healthz", get(|| async { Json(json!({"ok": true})) }))
         .merge(auth::routes())
         .merge(guarded)
         .merge(mcp::routes(&app))
-        .merge(web::website(&app))
+        .merge(web::website(&app));
+    web::headers(&app, all)
         .layer(middleware::from_fn_with_state(app.clone(), web::canonical_host))
         .layer(middleware::from_fn(web::same_origin))
         .layer(CompressionLayer::new().compress_when(DefaultPredicate::new().and(compressible)))

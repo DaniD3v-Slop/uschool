@@ -171,3 +171,26 @@ async fn website_serves_the_spa() {
     assert_eq!(res.status(), 404);
     assert_eq!(body_json(res).await["error"], "not_found");
 }
+
+#[tokio::test]
+async fn responses_carry_the_security_headers() {
+    let s = server(&["--public-url", "https://school.example"]);
+    let web = &s.app.config.web_dir;
+    std::fs::create_dir_all(web).unwrap();
+    std::fs::write(web.join("index.html"), "<html>app</html>").unwrap();
+
+    let page = s.get("/chats").await;
+    let csp = header(&page, "content-security-policy").to_owned();
+    for directive in ["script-src 'self'", "object-src 'none'", "base-uri 'none'", "frame-ancestors 'none'"] {
+        assert!(csp.contains(directive), "{csp}");
+    }
+    for res in [page, s.get("/healthz").await, s.get("/api/nope").await] {
+        assert_eq!(header(&res, "x-content-type-options"), "nosniff");
+        assert!(header(&res, "content-security-policy").contains("frame-ancestors 'none'"));
+        assert_eq!(header(&res, "strict-transport-security"), "max-age=31536000");
+    }
+
+    // HTTP only: browsers ignore the header there anyway, and a later HTTPS origin starts clean.
+    let plain = server(&["--public-url", "http://localhost:8788"]);
+    assert_eq!(header(&plain.get("/healthz").await, "strict-transport-security"), "");
+}
