@@ -1,5 +1,5 @@
-# Next to a checkout of this repository: copy .env.example to .env, fill it in, then `docker compose up -d --build`.
-# Put a TLS reverse proxy in front: the login cookies are Secure, so the site needs https.
+# The school hub (AI-written). Copy .env.example to .env next to this file, fill it in, then run
+# `docker compose up -d --build` in a checkout. It needs https in front: the login cookies are Secure.
 name: school
 
 services:
@@ -13,22 +13,19 @@ services:
       OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-}
       CANONICAL_HOST: ${CANONICAL_HOST:-}
       MOODLE_URL: ${MOODLE_URL:-https://moodle.spengergasse.at/}
+    ports:
+      - ${SCHOOL_BIND:-127.0.0.1}:8788:8000
     volumes:
       # school.db holds every user's school logins: back it up like a password.
       - data:/data
-    ports:
-      - "${SCHOOL_BIND:-127.0.0.1}:${SCHOOL_PORT:-8788}:8000"
-    tmpfs:
-      - /tmp
     read_only: true
+    # SQLite's temporary files.
+    tmpfs: [/tmp]
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
-    deploy:
-      resources:
-        limits: { cpus: "2", memory: 512m }
+    mem_limit: 512m
     logging:
       driver: local
-      options: { max-size: 10m, max-file: "3" }
 
 volumes:
-  data: {}
+  data:
