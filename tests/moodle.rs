@@ -2,8 +2,7 @@
 
 mod common;
 
-use axum::{body::Body, http::Request};
-use common::{body, body_json, json};
+use common::{body, body_json, json, upload};
 use school::file::FileId;
 use serde_json::{Value, json};
 use url::Url;
@@ -258,11 +257,6 @@ async fn assignment(mock: &MockServer, files: Value) {
     .await;
 }
 
-async fn upload(s: &common::Server, name: &str, data: Vec<u8>) -> String {
-    let req = Request::post(format!("/api/v1/moodle/uploads?name={name}")).body(Body::from(data)).unwrap();
-    body_json(s.send(req).await).await["id"].as_str().unwrap().to_owned()
-}
-
 #[tokio::test]
 async fn adding_a_file_keeps_the_files_already_handed_in() {
     let (mock, s) = moodle().await;
@@ -285,7 +279,7 @@ async fn adding_a_file_keeps_the_files_already_handed_in() {
     assert_eq!(assignment["submission"]["needsSubmit"], true);
     assert_eq!(assignment["maxBytes"], 1048576);
 
-    let id = upload(&s, "b.pdf", b"new".to_vec()).await;
+    let id = upload(&s, "b.pdf", "application/pdf", b"new".to_vec()).await;
     let res = s.send(json("POST", "/api/v1/moodle/assignments/21/submission", json!({"add": [id]}))).await;
     assert_eq!(res.status(), 200, "{}", String::from_utf8_lossy(&body(res).await));
 
@@ -322,7 +316,7 @@ async fn files_too_large_or_for_the_wrong_plugin_are_refused_before_moodle_sees_
     connect(&s).await;
     assignment(&mock, json!([])).await;
 
-    let id = upload(&s, "big.pdf", vec![b'x'; (1 << 20) + 1]).await;
+    let id = upload(&s, "big.pdf", "application/pdf", vec![b'x'; (1 << 20) + 1]).await;
     let res = s.send(json("POST", "/api/v1/moodle/assignments/21/submission", json!({"add": [id]}))).await;
     assert_eq!(res.status(), 400);
     let res = s.send(json("POST", "/api/v1/moodle/assignments/21/submission", json!({"text": "<p>hi</p>"}))).await;

@@ -6,7 +6,7 @@ import { ErrorView } from '@/components/ErrorView'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
-import { errorText, fileUrl } from '@/lib/api'
+import { api, errorText, fileUrl } from '@/lib/api'
 import { safeHtml } from '@/lib/format'
 import { moodleApi, moodleQ } from '@/lib/moodle'
 import { cn } from '@/lib/utils'
@@ -157,7 +157,7 @@ export function PublicationBody({ cmid }: { cmid: number; url: string }) {
     if (!list.length || !p.canUpload) return
     void change(
       list.map((f) => f.name),
-      async () => ({ add: await Promise.all(list.map((f) => moodleApi.upload(f).then((u) => u.id))) }),
+      async () => ({ add: await Promise.all(list.map((f) => api.upload(f).then((u) => u.id))) }),
     )
   }
 

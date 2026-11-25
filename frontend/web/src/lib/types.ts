@@ -44,6 +44,5 @@ export type MailSummary = Schemas['microsoft.MailSummary']
 export type MailPage = Schemas['microsoft.Mails']
 export type MailThread = Schemas['microsoft.Thread']
 export type MailMode = Schemas['microsoft.Mode']
-export type MailFile = Schemas['microsoft.Attachment']
 export type MailFolder = 'inbox' | 'sent' | 'archive'
 export type Mail = Schemas['microsoft.Mail']

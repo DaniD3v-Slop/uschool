@@ -1,4 +1,4 @@
-import type { MailFile, MailMode, MailPage, MailThread, AssignmentDetail, ChannelFolder, Chat, Course, DeviceLogin, Folder, Me, MessagePage, Page, Person, Resource, Schemas, Task, Team } from './types'
+import type { MailMode, MailPage, MailThread, AssignmentDetail, ChannelFolder, Chat, Course, DeviceLogin, Folder, Me, MessagePage, Page, Person, Resource, Schemas, Task, Team } from './types'
 
 export class ApiError extends Error {
   status: number
@@ -103,8 +103,16 @@ export const api = {
   /** The whole conversation of a mail, oldest first. Marks its unread mails read. */
   mailThread: (id: string) => request<MailThread>(`/api/v1/microsoft/mail/${enc(id)}/thread`),
   mailUnread: () => request<{ count: number }>('/api/v1/microsoft/mail/unread'),
-  mailCompose: (m: { mode: MailMode; id?: string; to: string[]; cc: string[]; subject: string; html: string; files: MailFile[] }) =>
+  /** `files` are upload ids. */
+  mailCompose: (m: { mode: MailMode; id?: string; to: string[]; cc: string[]; subject: string; html: string; files: string[] }) =>
     post('/api/v1/microsoft/mail/compose', m),
+  /** A file for a Moodle change or a mail, which then names it by the returned id. */
+  upload: (file: File) =>
+    request<Schemas['uploads.Upload']>(`/api/v1/uploads?name=${enc(file.name || 'file')}`, {
+      method: 'POST',
+      headers: { 'Content-Type': file.type || 'application/octet-stream' },
+      body: file,
+    }),
   /** Own name (null = the service's again) and hidden flag of a list item. */
   setPref: (kind: PrefKind, id: string, p: { name?: string | null; hidden?: boolean }) => put(`/api/v1/prefs/${kind}/${enc(id)}`, p),
   /** These items first, in this order; the rest keep their place. */

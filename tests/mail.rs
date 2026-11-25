@@ -5,6 +5,7 @@ mod common;
 use common::{
     body, body_json, header as res_header, json,
     ms::{connected, tokens},
+    upload,
 };
 use serde_json::{Value, json};
 use wiremock::{
@@ -57,12 +58,12 @@ async fn a_reply_patches_the_draft_and_sends_it() {
     let draft = json!({"id": "draft1", "body": {"contentType": "html", "content": "<html><body><hr>q</body></html>"}});
     answer(&mock, "POST", "/graph/me/messages/abcdefghijk/createReplyAll", 200, draft).await;
 
-    let res = s
-        .send(compose(json!({
-            "mode": "replyAll", "id": "abcdefghijk", "to": ["a@b.at"], "cc": ["c@d.at"], "html": "<div>x</div>",
-            "files": [{"name": "f.txt", "type": "text/plain", "data": "aGk="}],
-        })))
-        .await;
+    let file = upload(&s, "f.txt", "text/plain", b"hi".to_vec()).await;
+    let reply = json!({
+        "mode": "replyAll", "id": "abcdefghijk", "to": ["a@b.at"], "cc": ["c@d.at"], "html": "<div>x</div>",
+        "files": [file],
+    });
+    let res = s.send(compose(reply.clone())).await;
     assert_eq!(res.status(), 204);
 
     let expected = [
@@ -78,11 +79,18 @@ async fn a_reply_patches_the_draft_and_sends_it() {
     assert_eq!(patch["toRecipients"], json!([{"emailAddress": {"address": "a@b.at"}}]));
     assert_eq!(patch["ccRecipients"], json!([{"emailAddress": {"address": "c@d.at"}}]));
     assert!(patch.get("subject").is_none());
-    assert_eq!(sent_json(&mock, "/graph/me/messages/draft1/attachments").await["contentBytes"], "aGk=");
+    let attached = sent_json(&mock, "/graph/me/messages/draft1/attachments").await;
+    assert_eq!(
+        (&attached["name"], &attached["contentType"], &attached["contentBytes"]),
+        (&json!("f.txt"), &json!("text/plain"), &json!("aGk="))
+    );
 
     let seen = mock.received_requests().await.unwrap();
     let send = seen.iter().find(|r| r.url.path() == "/graph/me/messages/draft1/send").unwrap();
     assert_eq!(send.headers.get("content-length").unwrap(), "0");
+
+    // A sent mail's uploads are gone.
+    assert_eq!(s.send(compose(reply)).await.status(), 400);
 }
 
 #[tokio::test]
@@ -101,18 +109,18 @@ async fn a_failed_send_deletes_the_draft() {
 #[tokio::test]
 async fn compose_checks_mode_size_and_addresses() {
     let (mock, s) = mailbox().await;
-    let big = base64_of(&vec![b'0'; (25 << 20) + 1]);
+    let big = upload(&s, "big", "application/zip", vec![b'0'; (25 << 20) + 1]).await;
     for (body, detail) in [
         (json!({"mode": "reply", "to": ["a@b.at"], "html": "x"}), "Bad mode"),
         (json!({"mode": "new", "id": "abcdefghijk", "to": ["a@b.at"], "html": "x"}), "Bad mode"),
         (json!({"to": ["not an address"], "html": "x"}), "Bad address: not an address"),
         (json!({"to": [], "html": "x"}), "Recipient and text needed"),
         (json!({"to": ["a@b.at"], "html": "  "}), "Recipient and text needed"),
-        (json!({"to": ["a@b.at"], "html": "x", "files": [{"name": "f", "data": "no base64!"}]}), "Bad attachment"),
         (
-            json!({"to": ["a@b.at"], "html": "x", "files": [{"name": "big", "data": big}]}),
-            "Attachments larger than 25 MB",
+            json!({"to": ["a@b.at"], "html": "x", "files": ["nope"]}),
+            "Upload nope is unknown, expired or has no file yet",
         ),
+        (json!({"to": ["a@b.at"], "html": "x", "files": [big]}), "Attachments larger than 25 MB"),
     ] {
         let res = s.send(compose(body.clone())).await;
         assert_eq!(res.status(), 400, "{body:.80}");
@@ -121,25 +129,23 @@ async fn compose_checks_mode_size_and_addresses() {
     assert!(calls(&mock).await.is_empty());
 }
 
-fn base64_of(data: &[u8]) -> String {
-    use base64::{Engine, prelude::BASE64_STANDARD};
-    BASE64_STANDARD.encode(data)
-}
-
 #[tokio::test]
 async fn large_attachments_go_through_an_upload_session() {
     let (mock, s) = mailbox().await;
     answer(&mock, "POST", "/graph/me/messages", 201, json!({"id": "d3"})).await;
-    let upload = json!({"uploadUrl": format!("{}/upload/abc", mock.uri())});
-    answer(&mock, "POST", "/graph/me/messages/d3/attachments/createUploadSession", 200, upload).await;
+    let session = json!({"uploadUrl": format!("{}/upload/abc", mock.uri())});
+    answer(&mock, "POST", "/graph/me/messages/d3/attachments/createUploadSession", 200, session).await;
     answer(&mock, "PUT", "/upload/abc", 200, json!({})).await;
 
-    let file = json!({"name": "big.bin", "type": "application/zip", "data": base64_of(&vec![7; 4 << 20])});
+    let file = upload(&s, "big.bin", "application/zip", vec![7; 4 << 20]).await;
     let res = s.send(compose(json!({"to": ["a@b.at"], "html": "x", "files": [file]}))).await;
     assert_eq!(res.status(), 204);
 
     let item = sent_json(&mock, "/graph/me/messages/d3/attachments/createUploadSession").await;
-    assert_eq!(item["AttachmentItem"]["size"], 4 << 20);
+    assert_eq!(
+        item["AttachmentItem"],
+        json!({"attachmentType": "file", "name": "big.bin", "size": 4 << 20, "contentType": "application/zip"})
+    );
     let seen = mock.received_requests().await.unwrap();
     let puts: Vec<&Seen> = seen.iter().filter(|r| r.url.path() == "/upload/abc").collect();
     let ranges: Vec<&str> = puts.iter().map(|r| r.headers.get("content-range").unwrap().to_str().unwrap()).collect();

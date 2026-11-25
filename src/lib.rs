@@ -18,6 +18,7 @@ pub mod prefs;
 pub mod store;
 pub mod tasks;
 pub mod untis;
+pub mod uploads;
 pub mod web;
 
 use std::{ops::Deref, sync::Arc, time::Duration};
@@ -57,6 +58,7 @@ pub struct Inner {
     pub untis: untis::Untis,
     pub moodle: moodle::Moodle,
     pub books: books::Books,
+    pub uploads: uploads::Uploads,
 }
 
 impl Deref for App {
@@ -79,13 +81,15 @@ impl App {
         // The chat service's token is a custom header, which reqwest keeps on a redirect to another host.
         let chat_http = client().redirect(reqwest::redirect::Policy::none()).build()?;
 
+        let uploads = uploads::Uploads::new(config.data_dir.join("uploads"));
         Ok(Self(Arc::new(Inner {
             auth: auth::Auth::new(&config, &db)?,
             ms: microsoft::Accounts::new(http, chat_http, config.upstreams.clone(), db.clone()),
             untis: untis::Untis::new(config.upstreams.clone(), db.clone())?,
-            moodle: moodle::Moodle::new(&config, db.clone())?,
+            moodle: moodle::Moodle::new(&config, db.clone(), uploads.clone())?,
             // Its own connection: storing a book's text is one long write that must not hold up every request.
             books: books::Books::new(&config, Arc::new(Db::open(&config.data_dir.join("school.db"))?)),
+            uploads,
             db,
             config,
         })))
@@ -103,6 +107,7 @@ pub fn router(app: App) -> Router {
         .merge(tasks::routes())
         .merge(courses::routes())
         .merge(file::routes())
+        .merge(uploads::routes())
         .merge(mcp::token_routes())
         .split_for_parts();
     let api = Bytes::from(openapi::finish(api).to_pretty_json().expect("the API description serializes"));

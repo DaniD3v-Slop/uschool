@@ -15,6 +15,7 @@ use regex::Regex;
 use reqwest::{Method, Response, header};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use tokio::io::AsyncReadExt;
 use url::Url;
 use utoipa::ToSchema;
 
@@ -22,15 +23,15 @@ use super::{COMPONENT, Microsoft, chats::escape, check, show, text};
 use crate::{
     db::UserId,
     error::{Error, Result, Service, truncate},
+    uploads::Taken,
 };
 
 /// All attachments of one mail together; Outlook's limit for school accounts is about this.
 pub const MAX_FILES: usize = 25 << 20;
-/// Larger attachments go through an upload session.
 /// The largest signed mail read into memory; its parts are cached up to 64 MB.
 const MAX_SIGNED: usize = 48 << 20;
-
-const SMALL: usize = 3 << 20;
+/// Larger attachments go through an upload session.
+const SMALL: u64 = 3 << 20;
 /// Upload session chunks have to be multiples of 320 KiB.
 const CHUNK: usize = 12 * 320 * 1024;
 const LIST_FIELDS: &str =
@@ -130,21 +131,14 @@ pub struct Part {
 }
 
 /// A mail to send; `id` is the mail a reply or forward answers.
-pub struct Draft {
+pub struct Draft<'a> {
     pub mode: Mode,
     pub id: Option<String>,
     pub to: Vec<String>,
     pub cc: Vec<String>,
     pub subject: String,
     pub html: String,
-    pub files: Vec<Outgoing>,
-}
-
-/// An attachment of a mail being sent.
-pub struct Outgoing {
-    pub name: String,
-    pub kind: String,
-    pub data: Vec<u8>,
+    pub files: &'a [Taken],
 }
 
 #[derive(Deserialize, Default, Clone, Copy, PartialEq, Eq, ToSchema)]
@@ -483,7 +477,7 @@ impl Microsoft {
     /// New mail, reply, reply all or forward as HTML with attachments. Goes through a draft, so Outlook adds the quote
     /// and, for forwards, the original attachments; a draft that can't be sent is deleted. Recipients always come from
     /// the caller, also for replies: a reply to an own sent mail goes to its recipients.
-    pub async fn compose(&self, d: Draft) -> Result<()> {
+    pub async fn compose(&self, d: Draft<'_>) -> Result<()> {
         let Draft { mode, id, to, cc, subject, html, files } = d;
         let (action, mid) = match (mode.action(), id.as_deref()) {
             (None, None) => (None, ""),
@@ -493,7 +487,7 @@ impl Microsoft {
         if to.is_empty() {
             return Err(Error::bad("No recipient"));
         }
-        if files.iter().map(|f| f.data.len()).sum::<usize>() > MAX_FILES {
+        if files.iter().map(|f| f.size).sum::<u64>() > MAX_FILES as u64 {
             return Err(Error::bad(format!("Attachments larger than {} MB", MAX_FILES >> 20)));
         }
 
@@ -540,14 +534,14 @@ impl Microsoft {
         sent
     }
 
-    async fn attach(&self, draft: &str, f: Outgoing) -> Result<()> {
-        let size = f.data.len();
+    async fn attach(&self, draft: &str, f: &Taken) -> Result<()> {
+        let size = f.size;
         if size <= SMALL {
             let a = json!({
                 "@odata.type": "#microsoft.graph.fileAttachment",
                 "name": f.name,
                 "contentType": f.kind,
-                "contentBytes": BASE64_STANDARD.encode(&f.data),
+                "contentBytes": BASE64_STANDARD.encode(tokio::fs::read(&f.path).await?),
             });
             self.outlook(Method::POST, &["me", "messages", draft, "attachments"], None, Some(&a)).await?;
             return Ok(());
@@ -561,10 +555,11 @@ impl Microsoft {
             return Err(Error::upstream(Service::Microsoft, 502, "No upload URL"));
         };
 
-        let data = Bytes::from(f.data);
+        let mut file = tokio::fs::File::open(&f.path).await?;
         for start in (0..size).step_by(CHUNK) {
-            let part = data.slice(start..size.min(start + CHUNK));
-            let range = format!("bytes {start}-{}/{size}", start + part.len() - 1);
+            let mut part = vec![0; CHUNK.min(usize::try_from(size - start).unwrap_or(CHUNK))];
+            file.read_exact(&mut part).await?;
+            let range = format!("bytes {start}-{}/{size}", start + part.len() as u64 - 1);
             // The upload URL carries its own token: no bearer token goes there.
             let req = self.http.put(upload.clone()).header("Content-Range", range);
             check(req.header(header::CONTENT_TYPE, "application/octet-stream").body(part).send().await?).await?;

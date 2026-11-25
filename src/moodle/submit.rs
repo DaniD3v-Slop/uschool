@@ -5,13 +5,11 @@ use std::sync::LazyLock;
 use moodle::ws::{self, Editor, PluginData};
 use regex::Regex;
 
-use super::{
-    Moodle, check,
-    uploads::{Taken, Uploads},
-};
+use super::{Moodle, check};
 use crate::{
     db::UserId,
     error::{Error, Result, Service},
+    uploads::{Taken, Uploads},
 };
 
 /// Moodle's editor leaves tags and `&nbsp;` behind in a cleared text.

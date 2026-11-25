@@ -3,17 +3,13 @@
 use axum::{
     Json,
     body::Body,
-    extract::{DefaultBodyLimit, FromRequestParts},
+    extract::{FromRequestParts, State},
     http::{HeaderMap, StatusCode, header, request::Parts},
     response::{IntoResponse, Response},
 };
-use base64::{Engine, prelude::BASE64_STANDARD};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
-use utoipa_axum::{
-    router::{OpenApiRouter, UtoipaMethodRouterExt},
-    routes,
-};
+use utoipa_axum::{router::OpenApiRouter, routes};
 
 use std::sync::Arc;
 
@@ -31,6 +27,7 @@ use crate::{
     error::{Error, Result},
     extract::{Json as Payload, Path, Query},
     file,
+    uploads::Uploads,
 };
 
 /// The largest file the own work takes through the server.
@@ -69,7 +66,7 @@ pub fn routes() -> OpenApiRouter<App> {
         .routes(routes!(mails))
         .routes(routes!(unread))
         // Attachments come base64-encoded in the JSON body.
-        .routes(routes!(compose).layer(DefaultBodyLimit::max(mail::MAX_FILES / 3 * 4 + (1 << 20))))
+        .routes(routes!(compose))
         .routes(routes!(mail))
         .routes(routes!(thread))
         .routes(routes!(mail_attachment))
@@ -397,18 +394,9 @@ struct Compose {
     subject: String,
     #[serde(default)]
     html: String,
+    /// Ids from `POST /api/v1/uploads`; they are gone once the mail is sent.
     #[serde(default)]
-    files: Vec<Attachment>,
-}
-
-#[derive(Deserialize, ToSchema)]
-#[schema(as = microsoft::Attachment)]
-struct Attachment {
-    name: String,
-    #[serde(rename = "type")]
-    kind: Option<String>,
-    /// The file, base64.
-    data: String,
+    files: Vec<String>,
 }
 
 /// Sends a new mail, reply or forward.
@@ -418,28 +406,19 @@ struct Attachment {
     request_body = Compose,
     responses((status = 204, description = "Sent"))
 )]
-async fn compose(Ms(ms): Ms, Payload(p): Payload<Compose>) -> Result<StatusCode> {
+async fn compose(State(app): State<App>, user: UserId, Ms(ms): Ms, Payload(p): Payload<Compose>) -> Result<StatusCode> {
     if let Some(id) = &p.id {
         mail_ids(&[id])?;
     }
-    let files = p
-        .files
-        .into_iter()
-        .map(|f| {
-            let data = BASE64_STANDARD.decode(&f.data).map_err(|_| Error::bad("Bad attachment"))?;
-            let name: String = f.name.chars().take(200).collect();
-            let name = if name.is_empty() { "file".to_owned() } else { name };
-            let kind = f.kind.filter(|k| !k.is_empty()).unwrap_or_else(|| "application/octet-stream".to_owned());
-            Ok(mail::Outgoing { name, kind, data })
-        })
-        .collect::<Result<Vec<_>>>()?;
     let html = p.html.trim().to_owned();
-    if p.to.is_empty() || (html.is_empty() && files.is_empty() && p.mode != mail::Mode::Forward) {
+    if p.to.is_empty() || (html.is_empty() && p.files.is_empty() && p.mode != mail::Mode::Forward) {
         return Err(Error::bad("Recipient and text needed"));
     }
 
+    let files = app.uploads.take(user, &p.files).await?;
     let subject: String = p.subject.chars().take(300).collect();
-    ms.compose(mail::Draft { mode: p.mode, id: p.id, to: p.to, cc: p.cc, subject, html, files }).await?;
+    ms.compose(mail::Draft { mode: p.mode, id: p.id, to: p.to, cc: p.cc, subject, html, files: &files }).await?;
+    Uploads::remove(&files).await;
     Ok(StatusCode::NO_CONTENT)
 }
 

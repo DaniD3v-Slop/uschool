@@ -6,7 +6,6 @@
 mod html;
 pub mod routes;
 mod submit;
-mod uploads;
 mod views;
 
 use std::{
@@ -31,6 +30,7 @@ use crate::{
     config::Config,
     db::{Db, UserId},
     error::{Code, Error, Result, Service, truncate},
+    uploads::Uploads,
 };
 
 const SERVICE: &str = "moodle";
@@ -93,7 +93,7 @@ pub struct Moodle {
     /// Equal reads in flight share one request.
     cache: moka::future::Cache<CacheKey, Bytes>,
     html: Arc<html::Html>,
-    uploads: uploads::Uploads,
+    uploads: Uploads,
 }
 
 fn not_connected(detail: &str) -> Error {
@@ -125,7 +125,7 @@ fn http() -> reqwest::ClientBuilder {
 }
 
 impl Moodle {
-    pub fn new(config: &Config, db: Arc<Db>) -> reqwest::Result<Self> {
+    pub fn new(config: &Config, db: Arc<Db>, uploads: Uploads) -> reqwest::Result<Self> {
         // File addresses carry the token, so a redirect must not forward it to another host.
         let http = http().redirect(reqwest::redirect::Policy::none()).build()?;
         let client = Client::new(http, config.moodle_url.clone());
@@ -134,14 +134,7 @@ impl Moodle {
             .weigher(|k: &CacheKey, v: &Bytes| u32::try_from(k.2.len() + k.3.len() + v.len()).unwrap_or(u32::MAX))
             .time_to_live(CACHE_TTL)
             .build();
-        Ok(Self {
-            html: Arc::new(html::Html::new(client.base())),
-            uploads: uploads::Uploads::new(config.data_dir.join("moodle-uploads")),
-            client,
-            db,
-            users: Arc::default(),
-            cache,
-        })
+        Ok(Self { html: Arc::new(html::Html::new(client.base())), uploads, client, db, users: Arc::default(), cache })
     }
 
     fn state(&self, user: UserId) -> Arc<UserState> {

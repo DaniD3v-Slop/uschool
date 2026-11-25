@@ -1736,51 +1736,6 @@
         }
       }
     },
-    "/api/v1/moodle/uploads": {
-      "post": {
-        "summary": "Takes the raw file as the body and its name in the query. Uploads not used within an hour are deleted.",
-        "operationId": "upload",
-        "parameters": [
-          {
-            "name": "name",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/octet-stream": {
-              "schema": {
-                "type": "array",
-                "items": {
-                  "type": "integer",
-                  "format": "int32",
-                  "minimum": 0
-                }
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/moodle.Upload"
-                }
-              }
-            }
-          },
-          "default": {
-            "$ref": "#/components/responses/ErrorBody"
-          }
-        }
-      }
-    },
     "/api/v1/prefs/{kind}": {
       "put": {
         "summary": "The given items get positions in the given order; items left out keep theirs.",
@@ -2093,6 +2048,51 @@
         "responses": {
           "204": {
             "description": "Saved"
+          },
+          "default": {
+            "$ref": "#/components/responses/ErrorBody"
+          }
+        }
+      }
+    },
+    "/api/v1/uploads": {
+      "post": {
+        "summary": "Takes the raw file as the body, its type as the Content-Type and its name in the query. Uploads not used within\nan hour are deleted.",
+        "operationId": "upload",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "format": "int32",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/uploads.Upload"
+                }
+              }
+            }
           },
           "default": {
             "$ref": "#/components/responses/ErrorBody"
@@ -2998,28 +2998,6 @@
           }
         }
       },
-      "microsoft.Attachment": {
-        "type": "object",
-        "required": [
-          "name",
-          "data"
-        ],
-        "properties": {
-          "data": {
-            "type": "string",
-            "description": "The file, base64."
-          },
-          "name": {
-            "type": "string"
-          },
-          "type": {
-            "type": [
-              "string",
-              "null"
-            ]
-          }
-        }
-      },
       "microsoft.Block": {
         "type": "object",
         "required": [
@@ -3191,8 +3169,9 @@
           "files": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/microsoft.Attachment"
-            }
+              "type": "string"
+            },
+            "description": "Ids from `POST /api/v1/uploads`; they are gone once the mail is sent."
           },
           "html": {
             "type": "string"
@@ -3942,7 +3921,7 @@
       },
       "moodle.Change": {
         "type": "object",
-        "description": "Files to add are ids from the upload route; files to remove are names. Without `text`, the online text\nstays as it is.",
+        "description": "Files to add are ids from `POST /api/v1/uploads`; files to remove are names. Without `text`, the online text\nstays as it is.",
         "properties": {
           "add": {
             "type": "array",
@@ -4590,24 +4569,6 @@
           }
         }
       },
-      "moodle.Upload": {
-        "type": "object",
-        "required": [
-          "id",
-          "size"
-        ],
-        "properties": {
-          "id": {
-            "type": "string",
-            "description": "For `add` of a submission or publication change."
-          },
-          "size": {
-            "type": "integer",
-            "format": "int64",
-            "minimum": 0
-          }
-        }
-      },
       "untis.Absence": {
         "type": "object",
         "required": [
@@ -5013,6 +4974,24 @@
           },
           "stale": {
             "type": "boolean"
+          }
+        }
+      },
+      "uploads.Upload": {
+        "type": "object",
+        "required": [
+          "id",
+          "size"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "For `add` of a Moodle submission or publication change, or `files` of a mail."
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
           }
         }
       }

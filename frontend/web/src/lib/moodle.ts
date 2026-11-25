@@ -28,12 +28,6 @@ export const moodleApi = {
   choice: (cmid: number, course: number) => request<MoodleChoice>(`${base}/choices/${cmid}?course=${course}`),
   answerChoice: (cmid: number, course: number, options: number[]) => post<MoodleChoice>(`${base}/choices/${cmid}?course=${course}`, { options }),
   page: (file: string) => request<Schemas['moodle.Page']>(`${base}/page?file=${enc(file)}`),
-  upload: (file: File) =>
-    request<Schemas['moodle.Upload']>(`${base}/uploads?name=${enc(file.name)}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/octet-stream' },
-      body: file,
-    }),
   change: (cmid: number, course: number, change: { add?: string[]; remove?: string[]; text?: string }) =>
     post<MoodleAssignment>(`${base}/assignments/${cmid}/submission?course=${course}`, change),
   submit: (cmid: number, course: number) => post<MoodleAssignment>(`${base}/assignments/${cmid}/submit?course=${course}`),

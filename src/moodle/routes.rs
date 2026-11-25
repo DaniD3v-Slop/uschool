@@ -2,9 +2,7 @@
 
 use axum::{
     Json,
-    body::Body,
     extract::{Request, State},
-    http::{HeaderMap, header},
     middleware::{self, Next},
     response::Response,
 };
@@ -12,16 +10,14 @@ use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::{router::OpenApiRouter, routes};
 
-use super::{
-    uploads::Uploads,
-    views::{Assignment, Choice, CourseDetail, GradeRow, Home, Publication},
-};
+use super::views::{Assignment, Choice, CourseDetail, GradeRow, Home, Publication};
 use crate::{
     App,
     db::UserId,
     error::{Error, Result},
     extract::{self, Json as Payload, Path, Query},
     file::{self, FileId},
+    uploads::Uploads,
 };
 
 pub fn routes(app: &App) -> OpenApiRouter<App> {
@@ -35,7 +31,6 @@ pub fn routes(app: &App) -> OpenApiRouter<App> {
         .routes(routes!(choice, answer_choice))
         .routes(routes!(publication, change_publication))
         .routes(routes!(publication_zip))
-        .routes(routes!(upload))
         .routes(routes!(page))
         .route_layer(middleware::from_fn_with_state(app.clone(), fresh))
 }
@@ -100,7 +95,7 @@ async fn assignment(
     Ok(Json(app.moodle.describe_assignment(user, &a, &course).await?))
 }
 
-/// Files to add are ids from the upload route; files to remove are names. Without `text`, the online text
+/// Files to add are ids from `POST /api/v1/uploads`; files to remove are names. Without `text`, the online text
 /// stays as it is.
 #[derive(Deserialize, ToSchema)]
 #[schema(as = moodle::Change)]
@@ -129,7 +124,7 @@ async fn change_submission(
 ) -> Result<Json<Assignment>> {
     let m = &app.moodle;
     let (a, course) = m.find_assignment(user, cmid, q.course).await?;
-    let taken = m.uploads.take(user, &change.add).await?;
+    let taken = app.uploads.take(user, &change.add).await?;
     m.save_submission(user, &a, &taken, &change.remove, change.text).await?;
     Uploads::remove(&taken).await;
     Ok(Json(m.describe_assignment(user, &a, &course).await?))
@@ -219,7 +214,7 @@ async fn change_publication(
     Payload(change): Payload<Change>,
 ) -> Result<Json<Publication>> {
     let m = &app.moodle;
-    let taken = m.uploads.take(user, &change.add).await?;
+    let taken = app.uploads.take(user, &change.add).await?;
     m.change_publication(user, cmid, &taken, &change.remove).await?;
     Uploads::remove(&taken).await;
     Ok(Json(m.publication(user, cmid).await?))
@@ -235,40 +230,6 @@ async fn change_publication(
 async fn publication_zip(State(app): State<App>, user: UserId, Path(cmid): Path<i64>) -> Result<Response> {
     let f = app.moodle.web(user, |w| async move { w.publication_zip(cmid).await }).await?;
     Ok(file::moodle(f, true))
-}
-
-#[derive(Deserialize, IntoParams)]
-#[into_params(parameter_in = Query)]
-struct Name {
-    name: String,
-}
-
-#[derive(Serialize, ToSchema)]
-#[schema(as = moodle::Upload)]
-struct Upload {
-    /// For `add` of a submission or publication change.
-    id: String,
-    size: u64,
-}
-
-/// Takes the raw file as the body and its name in the query. Uploads not used within an hour are deleted.
-#[utoipa::path(
-    post,
-    path = "/api/v1/moodle/uploads",
-    params(Name),
-    request_body(content = Vec<u8>, content_type = "application/octet-stream"),
-    responses((status = 200, body = Upload))
-)]
-async fn upload(
-    State(app): State<App>,
-    user: UserId,
-    Query(q): Query<Name>,
-    headers: HeaderMap,
-    body: Body,
-) -> Result<Json<Upload>> {
-    let declared = headers.get(header::CONTENT_LENGTH).and_then(|v| v.to_str().ok()?.parse().ok());
-    let (id, size) = app.moodle.uploads.store(user, &q.name, declared, body.into_data_stream()).await?;
-    Ok(Json(Upload { id, size }))
 }
 
 #[derive(Deserialize, IntoParams)]

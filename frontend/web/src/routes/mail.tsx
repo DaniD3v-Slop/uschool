@@ -36,7 +36,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { api, errorText } from '@/lib/api'
 import { dayLabel, fileSize, longTime, mailHtml, shortTime, webHref } from '@/lib/format'
 import { q, queryClient } from '@/lib/query'
-import type { Mail, MailAddress, MailFile, MailFolder, MailMode, MailPage as MailListPage } from '@/lib/types'
+import type { Mail, MailAddress, MailFolder, MailMode, MailPage as MailListPage } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
 const FOLDERS: { key: MailFolder; label: string }[] = [
@@ -558,14 +558,6 @@ function RecipientField({
 
 const MAX_FILES = 25 << 20
 
-const readFile = (f: File) =>
-  new Promise<MailFile>((resolve, reject) => {
-    const r = new FileReader()
-    r.onload = () => resolve({ name: f.name || 'file', type: f.type || 'application/octet-stream', data: String(r.result).split(',', 2)[1] ?? '' })
-    r.onerror = () => reject(r.error)
-    r.readAsDataURL(f)
-  })
-
 const TOOLS = [
   { cmd: 'bold', icon: Bold, label: 'Bold' },
   { cmd: 'italic', icon: Italic, label: 'Italic' },
@@ -645,7 +637,7 @@ function Editor({
     setBusy(true)
     try {
       const html = empty ? '' : `<div>${DOMPurify.sanitize(body.current?.innerHTML ?? '')}</div>`
-      await api.mailCompose({ mode, id, to: all(to, toInput), cc: all(cc, ccInput), subject: page ? subject : '', html, files: await Promise.all(files.map(readFile)) })
+      await api.mailCompose({ mode, id, to: all(to, toInput), cc: all(cc, ccInput), subject: page ? subject : '', html, files: await Promise.all(files.map((f) => api.upload(f).then((u) => u.id))) })
       sent.current = true
       toast('Sent')
       void queryClient.invalidateQueries({ queryKey: ['mail'] })

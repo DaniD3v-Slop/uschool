@@ -74,6 +74,7 @@ Moodle site) and `moodle:pub:{cmid}:{id}` (a file of a Moodle publication). Past
 |---|---|---|
 | GET | `/api/v1/files/{id}?download=&web=` | the file: PDF, images, text, video and audio inline, Office files from Teams converted to PDF, the rest as download; `download=true` always downloads. `web=true` redirects (302) to the file's Office page (Teams files only) |
 | GET | `/api/v1/files/{id}/children` | `{items}` of a Teams folder, folders first |
+| POST | `/api/v1/uploads?name=` | raw file body, its type as `Content-Type` (max 100 MB, 300 MB waiting per user) -> `{id, size}` for a Moodle submission or publication or a mail; an upload is deleted once used, or after an hour |
 
 A Teams folder item: `{id, name, folder, count, size, modified, webUrl}` (`count` for folders). An unknown id is
 `bad_request`. Files of Moodle go through the server because they need the Moodle key, which the browser never sees.
@@ -141,11 +142,11 @@ to `failed` while the others still list.
 | GET | `/api/v1/microsoft/mail/{id}/thread` | `{subject, messages: Mail[]}`: the whole conversation of the mail in every folder (Inbox, Sent, Archive, ...), oldest first, at most 30. Drafts and deleted mails are left out, the mail itself is always in. **Marks its unread mails read**; each `read` is the state before |
 | GET | `/api/v1/microsoft/mail/{id}/attachments/{aid}?download=` | the attachment (images, PDF, plain text inline, rest as download) |
 | GET | `/api/v1/microsoft/mail/{id}/attachments/{aid}/parts/{n}` | a file from inside an S/MIME signed mail, same rules |
-| POST | `/api/v1/microsoft/mail/compose` | `{mode: new\|reply\|replyAll\|forward, id?, to[], cc[], subject, html, files[]}` -> 204, saved to Sent. `id` = the mail answered or forwarded (not for `new`). `files[]`: `{name, type, data}` (`data` base64), together at most 25 MB. Replaced `/api/v1/microsoft/mail/send` and `/api/v1/microsoft/mail/{id}/reply` |
+| POST | `/api/v1/microsoft/mail/compose` | `{mode: new\|reply\|replyAll\|forward, id?, to[], cc[], subject, html, files[]}` -> 204, saved to Sent. `id` = the mail answered or forwarded (not for `new`). `files[]`: upload ids (`POST /api/v1/uploads`), together at most 25 MB. Replaced `/api/v1/microsoft/mail/send` and `/api/v1/microsoft/mail/{id}/reply` |
 
 - `html` is Microsoft's HTML and untrusted: the website renders it only through `mailHtml` ([MAIL.md](MAIL.md)). Inline images (`cid:`) are already rewritten to the attachment routes.
 - `files[]`: `{id, name, size, type, url}`; open `url`, do not build the path yourself (files of signed mails live under `/parts/{n}`).
-- `compose`: `html` is the own text as HTML (the website's editor). Replies and forwards go through an Outlook draft (`createReply`, `createReplyAll`, `createForward`): Outlook adds the quoted mail below the own text and, for a forward, the original attachments. Recipients always come from the request, also for replies (`subject` empty = Outlook's `RE:`/`WG:` subject). If anything fails after the draft was made, the draft is deleted. `html` may be empty for a forward or a mail with attachments. Refused with `bad_request` before anything reaches Outlook: no recipient, a bad address, `id` missing or given for `new`, bad base64, over 25 MB.
+- `compose`: `html` is the own text as HTML (the website's editor). Replies and forwards go through an Outlook draft (`createReply`, `createReplyAll`, `createForward`): Outlook adds the quoted mail below the own text and, for a forward, the original attachments. Recipients always come from the request, also for replies (`subject` empty = Outlook's `RE:`/`WG:` subject). If anything fails after the draft was made, the draft is deleted. `html` may be empty for a forward or a mail with attachments. Refused with `bad_request` before anything reaches Outlook: no recipient, a bad address, `id` missing or given for `new`, an unknown upload id, over 25 MB. The uploads stay after a failed send, so it can be retried.
 - The MCP tools `send_mail` and `reply_mail` still take plain text (`mail.send`, `mail.reply`).
 
 ## Absences (WebUntis)
@@ -190,7 +191,6 @@ Errors: 409 `not_connected` (no login, or Moodle rejects it); `bad_request`, `no
 | `POST /api/v1/moodle/publications/{cmid}` | `{add: [upload ids], remove: [file names]}` changes the own files through Moodle's own Edit/upload form (limits checked first; a new file with a taken name replaces it; visible to everyone) -> the publication afterwards |
 | `GET /api/v1/moodle/publications/{cmid}/zip` | all published files as one zip (Moodle builds it) |
 | `POST /api/v1/moodle/choices/{cmid}?course=` | `{options: [ids]}` picks for real -> the choice afterwards |
-| `POST /api/v1/moodle/uploads?name=` | raw file body (max 100 MB, 300 MB waiting per user) -> `{id, size}`; waits an hour at most for a submission |
 | `POST /api/v1/moodle/assignments/{cmid}/submission?course=` | `{add: [upload ids], remove: [file names], text}` -> the assignment afterwards. Files already there are kept |
 | `POST /api/v1/moodle/assignments/{cmid}/submit?course=` | submits a draft for grading (assignments with a submit button) -> the assignment afterwards |
 | `GET /api/v1/moodle/page?file=` | `{html}` of a page activity (untrusted: sanitize); `file` is the file id of its `index.html` |

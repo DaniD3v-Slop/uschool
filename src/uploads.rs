@@ -1,6 +1,6 @@
-//! Uploaded files waiting for a submission or publication, written by an AI. The website uploads each file
-//! first and then names it in the change, so a change never holds large files in memory. Each user has their
-//! own folder under DATA_DIR/moodle-uploads, and ids are random.
+//! Uploaded files waiting for a Moodle submission or publication or a mail, written by an AI. The website uploads
+//! each file first and then names it in the change, so a change never holds large files in memory. Each user has
+//! their own folder under DATA_DIR/uploads, and ids are random.
 
 use std::{
     collections::HashMap,
@@ -10,15 +10,26 @@ use std::{
     time::{Duration, SystemTime},
 };
 
+use axum::{
+    Json,
+    body::Body,
+    extract::State,
+    http::{HeaderMap, header},
+};
 use bytes::Bytes;
 use futures_util::{Stream, StreamExt};
 use regex::Regex;
+use serde::{Deserialize, Serialize};
 use tokio::{fs, io::AsyncWriteExt};
+use utoipa::{IntoParams, ToSchema};
+use utoipa_axum::{router::OpenApiRouter, routes};
 
 use crate::{
+    App,
     db::UserId,
     error::{Error, Result},
-    store,
+    extract::Query,
+    file, store,
 };
 
 pub const MAX_UPLOAD: u64 = 100 << 20;
@@ -40,6 +51,8 @@ pub struct Uploads {
 /// The file stays on disk until [`Uploads::remove`].
 pub struct Taken {
     pub name: String,
+    /// The Content-Type the file was uploaded with.
+    pub kind: String,
     pub path: PathBuf,
     pub size: u64,
 }
@@ -68,6 +81,7 @@ impl Uploads {
         &self,
         user: UserId,
         name: &str,
+        kind: &str,
         declared: Option<u64>,
         body: impl Stream<Item = Result<Bytes, E>>,
     ) -> Result<(String, u64)> {
@@ -93,6 +107,7 @@ impl Uploads {
             return Err(Error::bad("Empty file"));
         }
         fs::write(dir.join(format!("{id}.name")), name).await?;
+        fs::write(dir.join(format!("{id}.type")), file::content_type(kind)).await?;
         Ok((id, size))
     }
 
@@ -105,7 +120,7 @@ impl Uploads {
     ) -> Result<Taken> {
         let path = self.user_dir(user).await?.join(format!("{}.data", store::token(18)));
         let size = write(&path, body, MAX_UPLOAD).await?;
-        Ok(Taken { name: name.to_owned(), path, size })
+        Ok(Taken { name: name.to_owned(), kind: OCTET.to_owned(), path, size })
     }
 
     /// Fails on the first id that's unknown or belongs to another user.
@@ -118,12 +133,14 @@ impl Uploads {
                 return Err(unknown());
             }
             let path = dir.join(format!("{id}.data"));
-            let (Ok(name), Ok(meta)) =
-                (fs::read_to_string(dir.join(format!("{id}.name"))).await, fs::metadata(&path).await)
-            else {
+            let (Ok(name), Ok(kind), Ok(meta)) = (
+                fs::read_to_string(dir.join(format!("{id}.name"))).await,
+                fs::read_to_string(dir.join(format!("{id}.type"))).await,
+                fs::metadata(&path).await,
+            ) else {
                 return Err(unknown());
             };
-            out.push(Taken { name, path, size: meta.len() });
+            out.push(Taken { name, kind, path, size: meta.len() });
         }
         Ok(out)
     }
@@ -132,6 +149,7 @@ impl Uploads {
         for t in taken {
             let _ = fs::remove_file(&t.path).await;
             let _ = fs::remove_file(t.path.with_extension("name")).await;
+            let _ = fs::remove_file(t.path.with_extension("type")).await;
         }
     }
 
@@ -149,6 +167,48 @@ impl Uploads {
             }
         }
     }
+}
+
+const OCTET: &str = "application/octet-stream";
+
+pub fn routes() -> OpenApiRouter<App> {
+    OpenApiRouter::new().routes(routes!(upload))
+}
+
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+struct Name {
+    name: String,
+}
+
+#[derive(Serialize, ToSchema)]
+#[schema(as = uploads::Upload)]
+struct Upload {
+    /// For `add` of a Moodle submission or publication change, or `files` of a mail.
+    id: String,
+    size: u64,
+}
+
+/// Takes the raw file as the body, its type as the Content-Type and its name in the query. Uploads not used within
+/// an hour are deleted.
+#[utoipa::path(
+    post,
+    path = "/api/v1/uploads",
+    params(Name),
+    request_body(content = Vec<u8>, content_type = "application/octet-stream"),
+    responses((status = 200, body = Upload))
+)]
+async fn upload(
+    State(app): State<App>,
+    user: UserId,
+    Query(q): Query<Name>,
+    headers: HeaderMap,
+    body: Body,
+) -> Result<Json<Upload>> {
+    let declared = headers.get(header::CONTENT_LENGTH).and_then(|v| v.to_str().ok()?.parse().ok());
+    let kind = headers.get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or(OCTET);
+    let (id, size) = app.uploads.store(user, &q.name, kind, declared, body.into_data_stream()).await?;
+    Ok(Json(Upload { id, size }))
 }
 
 /// The bytes of a user's files on disk.
@@ -204,12 +264,12 @@ mod tests {
         let body = |n| futures_util::stream::iter([Ok::<_, std::io::Error>(Bytes::from(vec![b'a'; n]))]);
         let (a, b) = (UserId(1), UserId(2));
 
-        let (first, _) = up.store(a, "1", None, body(6)).await.unwrap();
-        assert!(up.store(a, "2", None, body(6)).await.is_err());
-        assert!(up.store(a, "3", Some(6), body(1)).await.is_err());
-        assert!(up.store(b, "4", None, body(6)).await.is_ok());
+        let (first, _) = up.store(a, "1", "", None, body(6)).await.unwrap();
+        assert!(up.store(a, "2", "", None, body(6)).await.is_err());
+        assert!(up.store(a, "3", "", Some(6), body(1)).await.is_err());
+        assert!(up.store(b, "4", "", None, body(6)).await.is_ok());
 
         Uploads::remove(&up.take(a, &[first]).await.unwrap()).await;
-        assert!(up.store(a, "5", None, body(6)).await.is_ok());
+        assert!(up.store(a, "5", "", None, body(6)).await.is_ok());
     }
 }

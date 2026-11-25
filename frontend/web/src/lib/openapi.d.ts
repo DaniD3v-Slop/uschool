@@ -758,23 +758,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/moodle/uploads": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Takes the raw file as the body and its name in the query. Uploads not used within an hour are deleted. */
-        post: operations["upload"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/prefs/{kind}": {
         parameters: {
             query?: never;
@@ -938,6 +921,26 @@ export interface paths {
         /** Stores the own reason for a day, which goes into the letter. */
         put: operations["set_reason"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/uploads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Takes the raw file as the body, its type as the Content-Type and its name in the query. Uploads not used within
+         *     an hour are deleted.
+         */
+        post: operations["upload"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1178,12 +1181,6 @@ export interface components {
             classId: string;
             id: string;
         };
-        "microsoft.Attachment": {
-            /** @description The file, base64. */
-            data: string;
-            name: string;
-            type?: string | null;
-        };
         "microsoft.Block": {
             bold: boolean;
             size: string;
@@ -1223,7 +1220,8 @@ export interface components {
         /** @description `id` is the mail replied to or forwarded. */
         "microsoft.Compose": {
             cc?: string[];
-            files?: components["schemas"]["microsoft.Attachment"][];
+            /** @description Ids from `POST /api/v1/uploads`; they are gone once the mail is sent. */
+            files?: string[];
             html?: string;
             id?: string | null;
             mode?: components["schemas"]["microsoft.Mode"];
@@ -1406,7 +1404,7 @@ export interface components {
             url: string;
         };
         /**
-         * @description Files to add are ids from the upload route; files to remove are names. Without `text`, the online text
+         * @description Files to add are ids from `POST /api/v1/uploads`; files to remove are names. Without `text`, the online text
          *     stays as it is.
          */
         "moodle.Change": {
@@ -1582,12 +1580,6 @@ export interface components {
             status: string;
             text: string;
         };
-        "moodle.Upload": {
-            /** @description For `add` of a submission or publication change. */
-            id: string;
-            /** Format: int64 */
-            size: number;
-        };
         "untis.Absence": {
             /** Format: date */
             date: string;
@@ -1701,6 +1693,12 @@ export interface components {
             lastError?: string | null;
             lastSync?: string | null;
             stale: boolean;
+        };
+        "uploads.Upload": {
+            /** @description For `add` of a Moodle submission or publication change, or `files` of a mail. */
+            id: string;
+            /** Format: int64 */
+            size: number;
         };
     };
     responses: {
@@ -2939,32 +2937,6 @@ export interface operations {
             default: components["responses"]["ErrorBody"];
         };
     };
-    upload: {
-        parameters: {
-            query: {
-                name: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/octet-stream": number[];
-            };
-        };
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["moodle.Upload"];
-                };
-            };
-            default: components["responses"]["ErrorBody"];
-        };
-    };
     set_order: {
         parameters: {
             query?: never;
@@ -3194,6 +3166,32 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            default: components["responses"]["ErrorBody"];
+        };
+    };
+    upload: {
+        parameters: {
+            query: {
+                name: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": number[];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["uploads.Upload"];
+                };
             };
             default: components["responses"]["ErrorBody"];
         };

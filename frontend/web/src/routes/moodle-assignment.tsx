@@ -6,7 +6,7 @@ import { ErrorView } from '@/components/ErrorView'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Textarea } from '@/components/ui/textarea'
-import { errorText, fileUrl } from '@/lib/api'
+import { api, errorText, fileUrl } from '@/lib/api'
 import { dueText, longTime, safeHtml, webHref } from '@/lib/format'
 import { moodleApi, moodleQ, sizeText, type MoodleAssignment, type MoodleFile } from '@/lib/moodle'
 import { cn } from '@/lib/utils'
@@ -182,7 +182,7 @@ function MyWork({ a }: { a: MoodleAssignment }) {
     if (!list.length) return void toast.error(`At most ${a.maxFiles} files`)
     setUploading(list.map((f) => f.name))
     try {
-      const ids = await Promise.all(list.map((f) => moodleApi.upload(f).then((u) => u.id)))
+      const ids = await Promise.all(list.map((f) => api.upload(f).then((u) => u.id)))
       await run(() => moodleApi.change(a.cmid, a.courseId, { add: ids }))
     } catch (e) {
       toast.error(errorText(e))

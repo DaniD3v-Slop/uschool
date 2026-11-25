@@ -60,6 +60,12 @@ pub fn json(method: &str, path: &str, body: serde_json::Value) -> Request<Body> 
         .unwrap()
 }
 
+/// Uploads a file and returns its id for a later change or mail.
+pub async fn upload(s: &Server, name: &str, kind: &str, data: Vec<u8>) -> String {
+    let req = Request::post(format!("/api/v1/uploads?name={name}")).header("content-type", kind);
+    body_json(s.send(req.body(Body::from(data)).unwrap()).await).await["id"].as_str().unwrap().to_owned()
+}
+
 /// A GET that asks for a fresh answer.
 pub fn fresh(path: &str) -> Request<Body> {
     Request::get(path).header("cache-control", "no-cache").body(Body::empty()).unwrap()
