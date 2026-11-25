@@ -208,7 +208,7 @@ Errors: 409 `not_connected`; `bad_request`, `not_found` and `upstream` with digi
 | `GET /api/v1/books` | `{connected, user, blocked, books[]}`: a book has `id, code, name, original, hidden, publisher, state (none, loading, text, partial, ready, error), pages, done, error, cover, text`. Own order first, then digi4school's. The shelf is cached 5 min; `Cache-Control: no-cache` reads it again |
 | `POST /api/v1/books/{id}/open` | starts the download unless the book is there -> the book: `{id, title, publisher, pages[] {label, w, h}, toc[] {title, page}, state, done, error, text}` (`pages` empty until the text is in) |
 | `GET /api/v1/books/{id}` | the same without starting anything; 404 when never opened |
-| `DELETE /api/v1/books/{id}` | drops the downloaded files and text |
+| `DELETE /api/v1/books/{id}` | drops the downloaded files and text, 204 |
 | `GET /api/v1/books/{id}/pages/{n}.svg` | one page, images inlined, cached for good; 404 while not downloaded |
 | `GET /api/v1/books/{id}/text/{n}` | the page's text runs `[[x, top, width, height, text]]` in the SVG's coordinates; `404` for a book not downloaded or a page it does not have (same for `pages/{n}.svg`) |
 | `GET /api/v1/books/{id}/cover.jpg` | first page thumbnail |

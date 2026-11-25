@@ -4,6 +4,124 @@
  */
 
 export interface paths {
+    "/api/v1/books": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The account's shelf joined with the downloaded books; `Cache-Control: no-cache` reads digi4school again. */
+        get: operations["shelf"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/books/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Full-text search over the downloaded books' text, at most 200 hits. */
+        get: operations["search"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/books/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["book"];
+        put?: never;
+        post?: never;
+        /** Deletes the downloaded copy; the book stays on the shelf. */
+        delete: operations["remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/books/{id}/cover.jpg": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["cover"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/books/{id}/open": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Starts or resumes the download; the book's `state` shows how it goes. */
+        post: operations["open"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/books/{id}/pages/{file}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A page as SVG; `file` is `{n}.svg`, counted from 1. */
+        get: operations["page"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/books/{id}/text/{n}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The page's text runs, `[[x, top, width, height, text]]` in SVG coordinates. */
+        get: operations["text"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/connections/microsoft/device": {
         parameters: {
             query?: never;
@@ -380,15 +498,71 @@ export interface components {
             name: string;
             original: string;
         };
+        "books.Book": {
+            done: number;
+            error?: string | null;
+            /** Format: int64 */
+            id: number;
+            pages: components["schemas"]["books.Page"][];
+            publisher: string;
+            state: components["schemas"]["books.Progress"];
+            text: boolean;
+            title: string;
+            toc: components["schemas"]["books.TocEntry"][];
+        };
+        "books.Hit": {
+            /** Format: int64 */
+            book: number;
+            label: string;
+            /** Format: int64 */
+            page: number;
+            snippet: string;
+            title: string;
+        };
         "books.LoginInput": {
             password?: string;
             user?: string;
+        };
+        "books.Page": {
+            /** Format: double */
+            h: number;
+            label: string;
+            /** Format: double */
+            w: number;
+        };
+        /** @enum {string} */
+        "books.Progress": "none" | "loading" | "text" | "partial" | "ready" | "error";
+        "books.Shelf": components["schemas"]["books.Status"] & {
+            books: components["schemas"]["books.ShelfBook"][];
+        };
+        "books.ShelfBook": components["schemas"]["books.State"] & {
+            code: string;
+            cover: boolean;
+            hidden: boolean;
+            /** Format: int64 */
+            id: number;
+            /** @description The own name, else digi4school's title. */
+            name: string;
+            original: string;
+            publisher: string;
+        };
+        /** @description Where a book's download stands, as the website reads it. */
+        "books.State": {
+            done: number;
+            error?: string | null;
+            pages: number;
+            state: components["schemas"]["books.Progress"];
+            text: boolean;
         };
         "books.Status": {
             /** @description A login is stored but digi4school ended its session. */
             blocked: boolean;
             connected: boolean;
             user: string;
+        };
+        "books.TocEntry": {
+            page: number;
+            title: string;
         };
         "moodle.LoginInput": {
             /** @description Left empty, the stored password stays, provided the user name is unchanged. */
@@ -542,6 +716,186 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    shelf: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["books.Shelf"];
+                };
+            };
+            default: components["responses"]["ErrorBody"];
+        };
+    };
+    search: {
+        parameters: {
+            query: {
+                q: string;
+                /** @description Only this book; 0 searches all. */
+                book?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["books.Hit"][];
+                };
+            };
+            default: components["responses"]["ErrorBody"];
+        };
+    };
+    book: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["books.Book"];
+                };
+            };
+            default: components["responses"]["ErrorBody"];
+        };
+    };
+    remove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["ErrorBody"];
+        };
+    };
+    cover: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The cover */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": unknown;
+                };
+            };
+            default: components["responses"]["ErrorBody"];
+        };
+    };
+    open: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["books.Book"];
+                };
+            };
+            default: components["responses"]["ErrorBody"];
+        };
+    };
+    page: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+                file: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The page */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/svg+xml": unknown;
+                };
+            };
+            default: components["responses"]["ErrorBody"];
+        };
+    };
+    text: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+                n: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The runs */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            default: components["responses"]["ErrorBody"];
+        };
+    };
     start_device: {
         parameters: {
             query?: never;

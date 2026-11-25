@@ -116,14 +116,16 @@ impl From<digi4school::Error> for Error {
     }
 }
 
-#[derive(Serialize, Deserialize, Clone)]
+#[derive(Serialize, Deserialize, Clone, ToSchema)]
+#[schema(as = books::Page)]
 pub struct Page {
     label: String,
     w: f64,
     h: f64,
 }
 
-#[derive(Serialize, Deserialize, Clone)]
+#[derive(Serialize, Deserialize, Clone, ToSchema)]
+#[schema(as = books::TocEntry)]
 pub struct TocEntry {
     title: String,
     page: usize,
@@ -176,18 +178,35 @@ impl Stored {
     }
 }
 
-/// Where a book's download stands, as the website reads it. `state` is none (never opened), loading (no text
-/// yet), text (text there, pages loading), partial (text there, download stopped), ready or error.
-#[derive(Serialize)]
+/// Where a book's download stands, as the website reads it.
+#[derive(Serialize, ToSchema)]
+#[schema(as = books::State)]
 pub struct State {
-    state: &'static str,
+    state: Progress,
     pages: usize,
     done: usize,
     error: Option<String>,
     text: bool,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Clone, Copy, PartialEq, Eq, ToSchema)]
+#[serde(rename_all = "lowercase")]
+#[schema(as = books::Progress)]
+pub enum Progress {
+    /// Never opened.
+    None,
+    /// No text yet.
+    Loading,
+    /// The text is there, the pages are loading.
+    Text,
+    /// The text is there, the download stopped.
+    Partial,
+    Ready,
+    Error,
+}
+
+#[derive(Serialize, ToSchema)]
+#[schema(as = books::ShelfBook)]
 pub struct ShelfBook {
     id: i64,
     code: String,
@@ -201,7 +220,8 @@ pub struct ShelfBook {
     state: State,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ToSchema)]
+#[schema(as = books::Shelf)]
 pub struct Shelf {
     #[serde(flatten)]
     status: Status,
@@ -217,20 +237,22 @@ pub struct Status {
     blocked: bool,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ToSchema)]
+#[schema(as = books::Book)]
 pub struct Book {
     id: i64,
     title: String,
     publisher: String,
     pages: Vec<Page>,
     toc: Vec<TocEntry>,
-    state: &'static str,
+    state: Progress,
     done: usize,
     error: Option<String>,
     text: bool,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ToSchema)]
+#[schema(as = books::Hit)]
 pub struct Hit {
     book: i64,
     page: i64,
@@ -396,28 +418,28 @@ impl Books {
         let pages = stored.map_or(0, |s| s.pages as usize);
         let mut out = State {
             state: match stored.map(|s| s.state.as_str()) {
-                Some("loading") => "loading",
-                Some("text") => "text",
-                Some("ready") => "ready",
-                Some(_) => "error",
-                None => "none",
+                Some("loading") => Progress::Loading,
+                Some("text") => Progress::Text,
+                Some("ready") => Progress::Ready,
+                Some(_) => Progress::Error,
+                None => Progress::None,
             },
             pages,
             done: 0,
             error: stored.and_then(|s| s.error.clone()),
             text: stored.is_some_and(|s| s.has_text),
         };
-        if out.state == "ready" {
+        if out.state == Progress::Ready {
             out.done = pages;
         }
         match self.jobs.progress(user, id) {
             Some((done, total)) => (out.done, out.pages) = (done, if total > 0 { total } else { pages }),
             // A download a restart stopped.
-            None if out.state == "loading" => {
-                out.state = "error";
+            None if out.state == Progress::Loading => {
+                out.state = Progress::Error;
                 out.error.get_or_insert_with(|| "The download stopped".into());
             }
-            None if out.state == "text" => out.state = "partial",
+            None if out.state == Progress::Text => out.state = Progress::Partial,
             None => {}
         }
         out

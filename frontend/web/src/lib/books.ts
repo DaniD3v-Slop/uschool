@@ -1,38 +1,15 @@
 // Books tab (digi4school): API shapes (docs/API.md), calls and queries.
 import { queryOptions } from '@tanstack/react-query'
 import { fresh, post, request } from './api'
+import type { Schemas } from './types'
 
-export type BookState = 'none' | 'loading' | 'text' | 'partial' | 'ready' | 'error'
-export type ShelfBook = {
-  id: number
-  code: string
-  /** the own name when one is set */
-  name: string
-  original: string
-  hidden: boolean
-  publisher: string
-  state: BookState
-  pages: number
-  done: number
-  error: string | null
-  cover: boolean
-  text: boolean
-}
-export type Shelf = { connected: boolean; user: string; blocked: boolean; books: ShelfBook[] }
-export type BookPage = { label: string; w: number; h: number }
-export type Book = {
-  id: number
-  title: string
-  publisher: string
-  pages: BookPage[]
-  toc: { title: string; page: number }[]
-  state: BookState
-  done: number
-  error: string | null
-  text: boolean
-}
+export type BookState = Schemas['books.Progress']
+export type ShelfBook = Schemas['books.ShelfBook']
+export type Shelf = Schemas['books.Shelf']
+export type BookPage = Schemas['books.Page']
+export type Book = Schemas['books.Book']
 /** page: viewer page (1-based), label: printed page */
-export type BookHit = { book: number; page: number; label: string; snippet: string; title: string }
+export type BookHit = Schemas['books.Hit']
 /** [x, top, width, height, text] in the page's SVG coordinates */
 export type TextRun = [number, number, number, number, string]
 
@@ -44,7 +21,7 @@ export const booksApi = {
   book: (id: number) => request<Book>(`/api/v1/books/${id}`),
   search: (q: string, book?: number) => request<BookHit[]>(`/api/v1/books/search?q=${enc(q)}${book ? `&book=${book}` : ''}`),
   text: (id: number, n: number) => request<TextRun[]>(`/api/v1/books/${id}/text/${n}`),
-  remove: (id: number) => request<{ ok: boolean }>(`/api/v1/books/${id}`, { method: 'DELETE' }),
+  remove: (id: number) => request<void>(`/api/v1/books/${id}`, { method: 'DELETE' }),
 }
 
 export const pageUrl = (id: number, n: number) => `/api/v1/books/${id}/pages/${n}.svg`

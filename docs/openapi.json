@@ -9,6 +9,253 @@
     "version": "0.1.0"
   },
   "paths": {
+    "/api/v1/books": {
+      "get": {
+        "summary": "The account's shelf joined with the downloaded books; `Cache-Control: no-cache` reads digi4school again.",
+        "operationId": "shelf",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/books.Shelf"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ErrorBody"
+          }
+        }
+      }
+    },
+    "/api/v1/books/search": {
+      "get": {
+        "summary": "Full-text search over the downloaded books' text, at most 200 hits.",
+        "operationId": "search",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "book",
+            "in": "query",
+            "description": "Only this book; 0 searches all.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/books.Hit"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ErrorBody"
+          }
+        }
+      }
+    },
+    "/api/v1/books/{id}": {
+      "get": {
+        "operationId": "book",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/books.Book"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ErrorBody"
+          }
+        }
+      },
+      "delete": {
+        "summary": "Deletes the downloaded copy; the book stays on the shelf.",
+        "operationId": "remove",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "default": {
+            "$ref": "#/components/responses/ErrorBody"
+          }
+        }
+      }
+    },
+    "/api/v1/books/{id}/cover.jpg": {
+      "get": {
+        "operationId": "cover",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The cover",
+            "content": {
+              "image/jpeg": {}
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ErrorBody"
+          }
+        }
+      }
+    },
+    "/api/v1/books/{id}/open": {
+      "post": {
+        "summary": "Starts or resumes the download; the book's `state` shows how it goes.",
+        "operationId": "open",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/books.Book"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ErrorBody"
+          }
+        }
+      }
+    },
+    "/api/v1/books/{id}/pages/{file}": {
+      "get": {
+        "summary": "A page as SVG; `file` is `{n}.svg`, counted from 1.",
+        "operationId": "page",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "file",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The page",
+            "content": {
+              "image/svg+xml": {}
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ErrorBody"
+          }
+        }
+      }
+    },
+    "/api/v1/books/{id}/text/{n}": {
+      "get": {
+        "summary": "The page's text runs, `[[x, top, width, height, text]]` in SVG coordinates.",
+        "operationId": "text",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "n",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The runs",
+            "content": {
+              "application/json": {}
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ErrorBody"
+          }
+        }
+      }
+    },
     "/api/v1/connections/microsoft/device": {
       "post": {
         "summary": "Starts a Microsoft device login; `/api/v1/me` shows how it goes.",
@@ -948,6 +1195,88 @@
           }
         }
       },
+      "books.Book": {
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "publisher",
+          "pages",
+          "toc",
+          "state",
+          "done",
+          "text"
+        ],
+        "properties": {
+          "done": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "pages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/books.Page"
+            }
+          },
+          "publisher": {
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/books.Progress"
+          },
+          "text": {
+            "type": "boolean"
+          },
+          "title": {
+            "type": "string"
+          },
+          "toc": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/books.TocEntry"
+            }
+          }
+        }
+      },
+      "books.Hit": {
+        "type": "object",
+        "required": [
+          "book",
+          "page",
+          "label",
+          "snippet",
+          "title"
+        ],
+        "properties": {
+          "book": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "label": {
+            "type": "string"
+          },
+          "page": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "snippet": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
       "books.LoginInput": {
         "type": "object",
         "properties": {
@@ -956,6 +1285,135 @@
           },
           "user": {
             "type": "string"
+          }
+        }
+      },
+      "books.Page": {
+        "type": "object",
+        "required": [
+          "label",
+          "w",
+          "h"
+        ],
+        "properties": {
+          "h": {
+            "type": "number",
+            "format": "double"
+          },
+          "label": {
+            "type": "string"
+          },
+          "w": {
+            "type": "number",
+            "format": "double"
+          }
+        }
+      },
+      "books.Progress": {
+        "type": "string",
+        "enum": [
+          "none",
+          "loading",
+          "text",
+          "partial",
+          "ready",
+          "error"
+        ]
+      },
+      "books.Shelf": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/books.Status"
+          },
+          {
+            "type": "object",
+            "required": [
+              "books"
+            ],
+            "properties": {
+              "books": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/books.ShelfBook"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "books.ShelfBook": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/books.State"
+          },
+          {
+            "type": "object",
+            "required": [
+              "id",
+              "code",
+              "name",
+              "original",
+              "hidden",
+              "publisher",
+              "cover"
+            ],
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "cover": {
+                "type": "boolean"
+              },
+              "hidden": {
+                "type": "boolean"
+              },
+              "id": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "name": {
+                "type": "string",
+                "description": "The own name, else digi4school's title."
+              },
+              "original": {
+                "type": "string"
+              },
+              "publisher": {
+                "type": "string"
+              }
+            }
+          }
+        ]
+      },
+      "books.State": {
+        "type": "object",
+        "description": "Where a book's download stands, as the website reads it.",
+        "required": [
+          "state",
+          "pages",
+          "done",
+          "text"
+        ],
+        "properties": {
+          "done": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "pages": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "state": {
+            "$ref": "#/components/schemas/books.Progress"
+          },
+          "text": {
+            "type": "boolean"
           }
         }
       },
@@ -975,6 +1433,22 @@
             "type": "boolean"
           },
           "user": {
+            "type": "string"
+          }
+        }
+      },
+      "books.TocEntry": {
+        "type": "object",
+        "required": [
+          "title",
+          "page"
+        ],
+        "properties": {
+          "page": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "title": {
             "type": "string"
           }
         }

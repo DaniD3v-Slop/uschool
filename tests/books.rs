@@ -279,7 +279,7 @@ async fn removing_a_book_drops_its_text() {
     assert_eq!(connect(&f, "pw").await, 204);
     assert_eq!(download(&f).await["state"], "ready");
 
-    assert_eq!(f.s.send(json("DELETE", "/api/v1/books/1", json!({}))).await.status(), 200);
+    assert_eq!(f.s.send(json("DELETE", "/api/v1/books/1", json!({}))).await.status(), 204);
     assert_eq!(f.s.get("/api/v1/books/1").await.status(), 404);
     assert!(hits(&f, "/api/v1/books/search?q=kapitel").await.is_empty());
     let left: i64 = f.s.app.db.write(|c| c.query_row("SELECT count(*) FROM book_pages_fts", [], |r| r.get(0))).unwrap();

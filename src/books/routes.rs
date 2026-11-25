@@ -3,16 +3,16 @@
 use std::path::PathBuf;
 
 use axum::{
-    Json, Router,
+    Json,
     extract::{Request, State},
-    http::{HeaderValue, header},
+    http::{HeaderValue, StatusCode, header},
     response::{IntoResponse, Response},
-    routing::{get, post},
 };
 use serde::Deserialize;
-use serde_json::{Value, json};
 use tower::ServiceExt;
 use tower_http::services::ServeFile;
+use utoipa::IntoParams;
+use utoipa_axum::{router::OpenApiRouter, routes};
 
 use super::{Book, Hit, Shelf, not_found};
 use crate::{
@@ -25,46 +25,79 @@ use crate::{
 /// Page SVGs come from digi4school: one opened directly must never run script on this origin.
 const SVG_CSP: &str = "default-src 'none'; img-src data:; style-src 'unsafe-inline'; sandbox";
 
-pub fn routes() -> Router<App> {
-    Router::new()
-        .route("/api/v1/books", get(shelf))
-        .route("/api/v1/books/search", get(search))
-        .route("/api/v1/books/{id}", get(book).delete(remove))
-        .route("/api/v1/books/{id}/open", post(open))
-        .route("/api/v1/books/{id}/pages/{file}", get(page))
-        .route("/api/v1/books/{id}/text/{n}", get(text))
-        .route("/api/v1/books/{id}/cover.jpg", get(cover))
+pub fn routes() -> OpenApiRouter<App> {
+    OpenApiRouter::new()
+        .routes(routes!(shelf))
+        .routes(routes!(search))
+        .routes(routes!(book, remove))
+        .routes(routes!(open))
+        .routes(routes!(page))
+        .routes(routes!(text))
+        .routes(routes!(cover))
 }
 
+/// The account's shelf joined with the downloaded books; `Cache-Control: no-cache` reads digi4school again.
+#[utoipa::path(get, path = "/api/v1/books", responses((status = 200, body = Shelf)))]
 async fn shelf(State(app): State<App>, user: UserId, Fresh(fresh): Fresh) -> Result<Json<Shelf>> {
     Ok(Json(app.books.shelf(user, fresh).await?))
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
 struct SearchQuery {
     q: String,
+    /// Only this book; 0 searches all.
     #[serde(default)]
     book: i64,
 }
 
+/// Full-text search over the downloaded books' text, at most 200 hits.
+#[utoipa::path(get, path = "/api/v1/books/search", params(SearchQuery), responses((status = 200, body = Vec<Hit>)))]
 async fn search(State(app): State<App>, user: UserId, Query(q): Query<SearchQuery>) -> Result<Json<Vec<Hit>>> {
     let book = (q.book != 0).then_some(q.book);
     Ok(Json(app.books.search(user, &q.q, book, 200).await?))
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/books/{id}",
+    params(("id" = i64, Path)),
+    responses((status = 200, body = Book))
+)]
 async fn book(State(app): State<App>, user: UserId, Path(id): Path<i64>) -> Result<Json<Book>> {
     Ok(Json(app.books.book(user, id)?))
 }
 
+/// Starts or resumes the download; the book's `state` shows how it goes.
+#[utoipa::path(
+    post,
+    path = "/api/v1/books/{id}/open",
+    params(("id" = i64, Path)),
+    responses((status = 200, body = Book))
+)]
 async fn open(State(app): State<App>, user: UserId, Path(id): Path<i64>) -> Result<Json<Book>> {
     Ok(Json(app.books.open(user, id).await?))
 }
 
-async fn remove(State(app): State<App>, user: UserId, Path(id): Path<i64>) -> Result<Json<Value>> {
+/// Deletes the downloaded copy; the book stays on the shelf.
+#[utoipa::path(
+    delete,
+    path = "/api/v1/books/{id}",
+    params(("id" = i64, Path)),
+    responses((status = 204, description = "Deleted"))
+)]
+async fn remove(State(app): State<App>, user: UserId, Path(id): Path<i64>) -> Result<StatusCode> {
     app.books.remove(user, id).await?;
-    Ok(Json(json!({"ok": true})))
+    Ok(StatusCode::NO_CONTENT)
 }
 
+/// A page as SVG; `file` is `{n}.svg`, counted from 1.
+#[utoipa::path(
+    get,
+    path = "/api/v1/books/{id}/pages/{file}",
+    params(("id" = i64, Path), ("file" = String, Path)),
+    responses((status = 200, description = "The page", content_type = "image/svg+xml"))
+)]
 async fn page(
     State(app): State<App>,
     user: UserId,
@@ -83,11 +116,23 @@ async fn page(
 }
 
 /// The page's text runs, `[[x, top, width, height, text]]` in SVG coordinates.
+#[utoipa::path(
+    get,
+    path = "/api/v1/books/{id}/text/{n}",
+    params(("id" = i64, Path), ("n" = usize, Path)),
+    responses((status = 200, description = "The runs", content_type = "application/json"))
+)]
 async fn text(State(app): State<App>, user: UserId, Path((id, n)): Path<(i64, usize)>) -> Result<Response> {
     let runs = app.books.runs(user, id, n)?;
     Ok(([(header::CONTENT_TYPE, "application/json")], runs).into_response())
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/books/{id}/cover.jpg",
+    params(("id" = i64, Path)),
+    responses((status = 200, description = "The cover", content_type = "image/jpeg"))
+)]
 async fn cover(State(app): State<App>, user: UserId, Path(id): Path<i64>, req: Request) -> Result<Response> {
     let mut res = serve(app.books.cover(user, id)?, req).await;
     let headers = res.headers_mut();
