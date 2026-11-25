@@ -34,7 +34,7 @@ import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { api, errorText } from '@/lib/api'
-import { dayLabel, fileSize, longTime, mailHtml, shortTime } from '@/lib/format'
+import { dayLabel, fileSize, longTime, mailHtml, shortTime, webHref } from '@/lib/format'
 import { q, queryClient } from '@/lib/query'
 import type { Mail, MailAddress, MailFile, MailFolder, MailMode, MailPage as MailListPage } from '@/lib/types'
 import { cn } from '@/lib/utils'
@@ -355,7 +355,7 @@ function Bubble({ mail, own, images, onImages }: { mail: Mail; own: boolean; ima
         {shown.length > 0 && (
           <div className="mt-3 flex flex-col items-start gap-2">
             {shown.map((f) => (
-              <a key={f.id} href={f.url} target="_blank" rel="noopener noreferrer">
+              <a key={f.id} href={webHref(f.url)} target="_blank" rel="noopener noreferrer">
                 <img src={f.url} alt={f.name} loading="lazy" className="max-h-[32rem] max-w-full rounded-lg" />
               </a>
             ))}
@@ -366,7 +366,7 @@ function Bubble({ mail, own, images, onImages }: { mail: Mail; own: boolean; ima
             {mail.files.map((f) => (
               <a
                 key={f.id}
-                href={f.url}
+                href={webHref(f.url)}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="flex max-w-64 items-center gap-2.5 rounded-lg bg-background/60 p-1.5 pr-3 text-sm hover:bg-accent"

@@ -7,7 +7,7 @@ import { ErrorView } from '@/components/ErrorView'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { api, errorText, fileUrl } from '@/lib/api'
-import { dueText, longTime, safeHtml } from '@/lib/format'
+import { dueText, longTime, safeHtml, webHref } from '@/lib/format'
 import { q, queryClient } from '@/lib/query'
 import type { AssignmentDetail, Resource } from '@/lib/types'
 import { cn, mainChannel } from '@/lib/utils'
@@ -20,7 +20,7 @@ const STATUS: Record<string, string> = {
 }
 
 /** Teams files open on their Office page, as in Teams, so own work can be edited there. */
-const link = (r: Resource) => (r.file ? fileUrl(r.file, 'web') : r.url)
+const link = (r: Resource) => (r.file ? fileUrl(r.file, 'web') : webHref(r.url))
 
 export function AssignmentPage() {
   const { classId, id } = useParams({ from: '/shell/assignments/$classId/$id' })
@@ -62,7 +62,7 @@ export function AssignmentView({ classId, id, compact }: { classId: string; id: 
               </div>
               {a.data.webUrl && (
                 <a
-                  href={a.data.webUrl}
+                  href={webHref(a.data.webUrl)}
                   target="_blank"
                   rel="noopener noreferrer"
                   title="Open in Teams"
@@ -210,7 +210,7 @@ function MyWork({ a }: { a: AssignmentDetail }) {
           <div key={r.id} className="flex items-center gap-2 rounded-lg bg-white/5 px-3 py-2 text-sm">
             <FileText className="size-4 shrink-0 text-muted-foreground" />
             {link(r) ? (
-              <a href={link(r) ?? undefined} target="_blank" rel="noopener noreferrer" className="flex-1 truncate hover:underline">
+              <a href={link(r)} target="_blank" rel="noopener noreferrer" className="flex-1 truncate hover:underline">
                 {r.name || 'File'}
               </a>
             ) : (
@@ -279,7 +279,7 @@ function Files({ title, items }: { title: string; items: Resource[] }) {
           return link(r) ? (
             <a
               key={r.id}
-              href={link(r) ?? undefined}
+              href={link(r)}
               target="_blank"
               rel="noopener noreferrer"
               className="flex items-center gap-2 rounded-lg bg-card px-3 py-2 text-sm hover:bg-accent"

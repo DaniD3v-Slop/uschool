@@ -25,7 +25,7 @@ import { ErrorView } from '@/components/ErrorView'
 import { Lightbox } from '@/components/Lightbox'
 import { Skeleton } from '@/components/ui/skeleton'
 import { errorText, fileUrl } from '@/lib/api'
-import { dueText, safeHtml } from '@/lib/format'
+import { dueText, safeHtml, webHref } from '@/lib/format'
 import { q } from '@/lib/query'
 import {
   courseTitle,
@@ -87,7 +87,7 @@ export function DueRow({ d, course }: { d: MoodleDue; course?: boolean }) {
       {body}
     </Link>
   ) : (
-    <a href={d.url} target="_blank" rel="noopener noreferrer" className={cls}>
+    <a href={webHref(d.url)} target="_blank" rel="noopener noreferrer" className={cls}>
       {body}
     </a>
   )
@@ -111,7 +111,7 @@ export function HitRow({ hit }: { hit: Hit }) {
   )
   const cls = 'flex items-center gap-3 rounded-lg px-3 py-2 transition-colors hover:bg-white/5'
   const target = file ?? (module.files.length === 1 && module.type === 'resource' ? module.files[0] : undefined)
-  const href = target ? fileUrl(target.id) : module.link
+  const href = target ? fileUrl(target.id) : webHref(module.link)
   if (href)
     return (
       <a href={href} target="_blank" rel="noopener noreferrer" className={cls}>
@@ -460,7 +460,7 @@ function ModuleRow({
     )
   // links, forums, quizzes and everything else open where they live
   return wrap(
-    <a className={rowCls} href={m.link ?? m.url} target="_blank" rel="noopener noreferrer">
+    <a className={rowCls} href={webHref(m.link ?? m.url)} target="_blank" rel="noopener noreferrer">
       {name}
       {m.done && <CheckCircle2 className="size-4 shrink-0 text-primary" />}
     </a>,

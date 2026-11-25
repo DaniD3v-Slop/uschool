@@ -13,7 +13,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { api, errorText } from '@/lib/api'
 import { ChannelFiles } from '@/routes/files'
 import { ClassAssignments } from '@/routes/classwork'
-import { longTime, mediaSrc, safeHtml, shortTime } from '@/lib/format'
+import { longTime, mediaSrc, safeHtml, shortTime, webHref } from '@/lib/format'
 import { q, queryClient } from '@/lib/query'
 import { isOpen } from '@/lib/tasks'
 import type { Card, Message, MessageFile } from '@/lib/types'
@@ -389,7 +389,7 @@ function CardView({ card }: { card: Card }) {
               </Button>
             ) : (
               <Button key={i} size="sm" variant="secondary" asChild>
-                <a href={a.url} target="_blank" rel="noopener noreferrer">
+                <a href={webHref(a.url)} target="_blank" rel="noopener noreferrer">
                   <ExternalLink /> {a.title}
                 </a>
               </Button>
@@ -418,7 +418,7 @@ function Files({ files }: { files: MessageFile[] }) {
         return f.url ? (
           <a
             key={i}
-            href={f.url}
+            href={webHref(f.url)}
             target="_blank"
             rel="noopener noreferrer"
             className="flex items-center gap-2 rounded-lg bg-black/20 px-3 py-2 text-sm hover:bg-black/30"

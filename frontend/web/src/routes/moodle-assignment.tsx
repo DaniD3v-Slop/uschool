@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Textarea } from '@/components/ui/textarea'
 import { errorText, fileUrl } from '@/lib/api'
-import { dueText, longTime, safeHtml } from '@/lib/format'
+import { dueText, longTime, safeHtml, webHref } from '@/lib/format'
 import { moodleApi, moodleQ, sizeText, type MoodleAssignment, type MoodleFile } from '@/lib/moodle'
 import { cn } from '@/lib/utils'
 
@@ -33,7 +33,7 @@ export function MoodleAssignmentView({ cmid, courseId, onClose }: { cmid: number
         <span className="min-w-0 flex-1 truncate text-sm font-semibold">Assignment</span>
         {a.data && (
           <a
-            href={a.data.url}
+            href={webHref(a.data.url)}
             target="_blank"
             rel="noopener noreferrer"
             title="Open in Moodle"

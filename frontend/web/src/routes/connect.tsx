@@ -4,6 +4,7 @@ import { Copy, ExternalLink, Loader2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { api, errorText } from '@/lib/api'
+import { webHref } from '@/lib/format'
 import { queryClient } from '@/lib/query'
 import type { DeviceLogin } from '@/lib/types'
 
@@ -63,7 +64,7 @@ export function ConnectPage() {
               <Copy className="size-4 text-muted-foreground" />
             </button>
             <Button asChild className="w-full">
-              <a href={device.url} target="_blank" rel="noopener noreferrer">
+              <a href={webHref(device.url)} target="_blank" rel="noopener noreferrer">
                 <ExternalLink /> microsoft.com/devicelogin
               </a>
             </Button>

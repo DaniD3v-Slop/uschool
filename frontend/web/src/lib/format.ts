@@ -36,6 +36,9 @@ export function dueText(iso: string | null): { text: string; late: boolean; soon
 
 const MEDIA_HOST = /^https:\/\/[^/]+\.(asyncgw\.teams\.microsoft\.com|asm\.skype\.com)\//
 
+/** An upstream link as an href: web addresses and this site's paths only, never `javascript:` or `data:`. */
+export const webHref = (url?: string | null) => (url && /^(https?:\/\/|\/(?![/\\]))/i.test(url) ? url : undefined)
+
 /** Teams' own images need the skype token: they load through our server. */
 export const mediaSrc = (src: string) => (MEDIA_HOST.test(src) ? '/api/v1/microsoft/media?url=' + encodeURIComponent(src) : src)
 

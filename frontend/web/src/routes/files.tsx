@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { ChevronRight, Download, ExternalLink, File, FileImage, FileSpreadsheet, FileText, FileVideo, Folder, Presentation } from 'lucide-react'
 import { ErrorView } from '@/components/ErrorView'
 import { Skeleton } from '@/components/ui/skeleton'
-import { shortTime } from '@/lib/format'
+import { shortTime, webHref } from '@/lib/format'
 import { fileUrl } from '@/lib/api'
 import { q } from '@/lib/query'
 import type { DriveItem } from '@/lib/types'
@@ -51,7 +51,7 @@ export function ChannelFiles({ teamId, channelId }: { teamId: string; channelId:
         <span className="flex-1" />
         {!current && root.data?.webUrl && (
           <a
-            href={root.data.webUrl}
+            href={webHref(root.data.webUrl)}
             target="_blank"
             rel="noopener noreferrer"
             className="shrink-0 rounded p-1.5 text-muted-foreground hover:bg-white/10 hover:text-foreground"
