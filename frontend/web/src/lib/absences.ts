@@ -50,7 +50,6 @@ export type Attendance = {
   allSubjects: string[]
 }
 
-export type UntisLogin = { connected: boolean; server: string; school: string; user: string; place: string }
 
 const enc = encodeURIComponent
 const base = '/api/v1/untis/absences'

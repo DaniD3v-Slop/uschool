@@ -19,6 +19,7 @@ use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use url::Url;
+use utoipa::ToSchema;
 
 use crate::{
     config::Upstreams,
@@ -81,7 +82,18 @@ fn hex16(bytes: &[u8]) -> String {
     bytes.iter().take(8).map(|b| format!("{b:02x}")).collect()
 }
 
-#[derive(Deserialize)]
+#[derive(Serialize, ToSchema, Default)]
+#[schema(as = untis::LoginInfo)]
+pub struct LoginInfo {
+    connected: bool,
+    server: String,
+    school: String,
+    user: String,
+    place: String,
+}
+
+#[derive(Deserialize, ToSchema)]
+#[schema(as = untis::LoginInput)]
 pub struct LoginInput {
     #[serde(default)]
     server: String,
@@ -220,17 +232,12 @@ impl Untis {
         self.db.login(user, SERVICE)
     }
 
-    /// `{connected, server, school, user, place}`: never the password.
-    pub fn login_info(&self, user: UserId) -> Result<serde_json::Value> {
-        let login = self.login(user)?;
-        let field = |f: fn(&Login) -> &String| login.as_ref().map_or("", |l| f(l).as_str()).to_owned();
-        Ok(serde_json::json!({
-            "connected": login.is_some(),
-            "server": field(|l| &l.server),
-            "school": field(|l| &l.school),
-            "user": field(|l| &l.user),
-            "place": field(|l| &l.place),
-        }))
+    /// The stored login without the password.
+    pub fn login_info(&self, user: UserId) -> Result<LoginInfo> {
+        Ok(match self.login(user)? {
+            Some(l) => LoginInfo { connected: true, server: l.server, school: l.school, user: l.user, place: l.place },
+            None => LoginInfo::default(),
+        })
     }
 
     /// Stores the login after one check at WebUntis (only when the account changed).

@@ -13,6 +13,7 @@ pub mod list;
 pub mod mcp;
 pub mod microsoft;
 pub mod moodle;
+pub mod openapi;
 pub mod prefs;
 pub mod store;
 pub mod tasks;
@@ -23,6 +24,7 @@ use std::{ops::Deref, sync::Arc, time::Duration};
 
 use axum::{
     Json, Router,
+    body::Bytes,
     http::{Extensions, HeaderMap, Request, StatusCode, Version, header},
     middleware,
     response::IntoResponse,
@@ -34,6 +36,8 @@ use tower_http::{
     compression::{CompressionLayer, DefaultPredicate, Predicate},
     trace::TraceLayer,
 };
+use utoipa::OpenApi;
+use utoipa_axum::router::OpenApiRouter;
 
 use crate::{
     config::Config,
@@ -89,17 +93,21 @@ impl App {
 }
 
 pub fn router(app: App) -> Router {
-    let guarded = Router::new()
+    let (guarded, api) = OpenApiRouter::with_openapi(openapi::Doc::openapi())
         .merge(connections::routes())
-        .merge(prefs::routes())
-        .merge(microsoft::routes::routes())
-        .merge(untis::routes::routes())
-        .merge(moodle::routes::routes(&app))
-        .merge(books::routes::routes())
-        .merge(tasks::routes())
-        .merge(courses::routes())
-        .merge(file::routes())
-        .merge(mcp::token_routes())
+        .merge(prefs::routes().into())
+        .merge(microsoft::routes::routes().into())
+        .merge(untis::routes::routes().into())
+        .merge(moodle::routes::routes(&app).into())
+        .merge(books::routes::routes().into())
+        .merge(tasks::routes().into())
+        .merge(courses::routes().into())
+        .merge(file::routes().into())
+        .merge(mcp::token_routes().into())
+        .split_for_parts();
+    let api = Bytes::from(openapi::finish(api).to_pretty_json().expect("the API description serializes"));
+    let guarded = guarded
+        .route("/api/v1/openapi.json", get(async move || ([(header::CONTENT_TYPE, "application/json")], api)))
         .route_layer(middleware::from_fn_with_state(app.clone(), auth::require));
 
     let all = Router::new()

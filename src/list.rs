@@ -1,16 +1,15 @@
 //! Lists merged over several services (AI-written): what one of them answered still shows when another fails.
 
 use serde::Serialize;
-use serde_json::Value;
 
-use crate::error::{Code, Result};
+use crate::error::{Code, ErrorBody, Result};
 
 #[derive(Serialize)]
 pub struct Page<T> {
     pub items: Vec<T>,
     /// The errors of the services that failed, in the shape of an error response.
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub failed: Vec<Value>,
+    pub failed: Vec<ErrorBody>,
 }
 
 impl<T> Page<T> {

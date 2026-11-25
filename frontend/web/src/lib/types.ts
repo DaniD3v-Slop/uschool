@@ -1,11 +1,11 @@
+import type { components } from './openapi'
+
+/** The server's types, generated from docs/openapi.json by `just api-types`. */
+export type Schemas = components['schemas']
+
 export type Me = { id: string; name: string; mail: string }
 
-export type DeviceLogin = {
-  state: 'none' | 'pending' | 'done' | 'failed' | 'expired'
-  userCode?: string
-  url?: string
-  expiresAt?: number
-}
+export type DeviceLogin = Schemas['Device']
 
 export type ChatKind = 'chat' | 'meeting' | 'channel'
 

@@ -13,6 +13,7 @@ use std::{
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use url::Url;
+use utoipa::ToSchema;
 
 use super::{Microsoft, join};
 use crate::error::{Error, Result, Service};
@@ -35,15 +36,25 @@ pub struct Stored {
 }
 
 /// A running device login, for the UI.
-#[derive(Clone, Serialize)]
+#[derive(Clone, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct Device {
     #[serde(skip)]
     id: u64,
-    state: &'static str,
+    state: DeviceState,
     user_code: String,
     url: String,
+    /// Unix seconds.
     expires_at: f64,
+}
+
+#[derive(Clone, Copy, Serialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum DeviceState {
+    Pending,
+    Done,
+    Failed,
+    Expired,
 }
 
 #[derive(Deserialize)]
@@ -116,7 +127,7 @@ impl Microsoft {
         let code: DeviceCode = super::check(res).await?.json().await?;
         let device = Device {
             id: DEVICE_IDS.fetch_add(1, Ordering::Relaxed),
-            state: "pending",
+            state: DeviceState::Pending,
             user_code: code.user_code,
             url: code.verification_uri,
             expires_at: epoch() + code.expires_in as f64,
@@ -156,10 +167,10 @@ impl Microsoft {
                 let Some(d) = device.as_mut().filter(|d| d.id == id) else { return };
                 self.forget();
                 d.state = match self.save(refresh) {
-                    Ok(()) => "done",
+                    Ok(()) => DeviceState::Done,
                     Err(e) => {
                         tracing::error!("saving the Microsoft token failed: {e}");
-                        "failed"
+                        DeviceState::Failed
                     }
                 };
                 return;
@@ -169,11 +180,11 @@ impl Microsoft {
                 Some("authorization_pending") => {}
                 error => {
                     tracing::warn!("device login failed: {error:?}");
-                    return set("failed");
+                    return set(DeviceState::Failed);
                 }
             }
         }
-        set("expired");
+        set(DeviceState::Expired);
     }
 
     /// An access token for `scope`, cached until two minutes before it expires.

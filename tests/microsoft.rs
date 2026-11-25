@@ -22,7 +22,6 @@ async fn signed_out_calls_ask_for_the_microsoft_login() {
     let s = connected(&mock, None).await;
 
     assert_eq!(common::connection(&s, "microsoft").await, json!({"connected": false, "device": null}));
-    assert_eq!(body_json(s.get("/api/v1/connections/microsoft/device").await).await, json!({"state": "none"}));
     for service in ["microsoft", "teams"] {
         let put = s.send(json("PUT", &format!("/api/v1/connections/{service}"), json!({}))).await;
         assert_eq!(body_json(put).await["error"], "bad_request", "{service}");
@@ -65,7 +64,7 @@ async fn device_login_saves_a_private_refresh_token() {
 
     let mut state = Value::Null;
     for _ in 0..200 {
-        state = body_json(s.get("/api/v1/connections/microsoft/device").await).await["state"].clone();
+        state = common::connection(&s, "microsoft").await["device"]["state"].clone();
         if state != "pending" {
             break;
         }
@@ -345,7 +344,7 @@ async fn a_logout_is_not_undone_by_a_late_answer() {
     s.send(json("DELETE", "/api/v1/connections/microsoft", json!({}))).await;
     tokio::time::sleep(Duration::from_millis(600)).await;
     assert_eq!(stored(&s), None);
-    assert_eq!(body_json(s.get("/api/v1/connections/microsoft/device").await).await["state"], "none");
+    assert_eq!(common::connection(&s, "microsoft").await["device"], Value::Null);
 }
 
 #[tokio::test]

@@ -21,6 +21,7 @@ use axum::http::StatusCode;
 use rusqlite::{OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use utoipa::ToSchema;
 
 use crate::{
     config::Config,
@@ -43,7 +44,8 @@ struct Login {
     session: Option<String>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, ToSchema)]
+#[schema(as = books::LoginInput)]
 pub struct LoginInput {
     #[serde(default)]
     user: String,
@@ -206,7 +208,8 @@ pub struct Shelf {
     books: Vec<ShelfBook>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ToSchema)]
+#[schema(as = books::Status)]
 pub struct Status {
     connected: bool,
     user: String,

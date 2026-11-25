@@ -1,35 +1,74 @@
 //! The app user's logins at the school services, one API for all of them (AI-written).
 
-use axum::{Router, extract::State, http::StatusCode, routing::get};
-use serde::de::DeserializeOwned;
-use serde_json::{Value, json};
+use axum::{extract::State, http::StatusCode};
+use serde::{Serialize, de::DeserializeOwned};
+use serde_json::Value;
+use utoipa::ToSchema;
+use utoipa_axum::{router::OpenApiRouter, routes};
 
 use crate::{
-    App,
+    App, books,
     db::UserId,
     error::{Error, Result, Service},
     extract::{Json, Path},
-    microsoft::routes::Ms,
+    microsoft::{Device, routes::Ms},
+    moodle, untis,
 };
 
-pub fn routes() -> Router<App> {
-    Router::new()
-        .route("/api/v1/me", get(me))
-        .route("/api/v1/connections/{service}", axum::routing::put(connect).delete(disconnect))
-        .route("/api/v1/connections/microsoft/device", get(device).post(start_device))
+pub fn routes() -> OpenApiRouter<App> {
+    OpenApiRouter::new().routes(routes!(me)).routes(routes!(connect, disconnect)).routes(routes!(start_device))
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct Me {
+    connections: Connections,
+}
+
+#[derive(Serialize, ToSchema)]
+struct Connections {
+    microsoft: MicrosoftConnection,
+    untis: untis::LoginInfo,
+    moodle: moodle::Status,
+    digi4school: books::Status,
+}
+
+#[derive(Serialize, ToSchema)]
+struct MicrosoftConnection {
+    connected: bool,
+    /// The last device login, also once it ended.
+    device: Option<Device>,
+}
+
+/// The service's own login form.
+#[derive(ToSchema)]
+#[serde(untagged)]
+pub enum LoginForm {
+    Untis(untis::LoginInput),
+    Moodle(moodle::LoginInput),
+    Digi4school(books::LoginInput),
 }
 
 /// Every connection's state from the app's own records: it never waits on a school service.
-async fn me(State(app): State<App>, user: UserId, Ms(ms): Ms) -> Result<axum::Json<Value>> {
-    Ok(axum::Json(json!({"connections": {
-        "microsoft": {"connected": ms.connected(), "device": ms.device()},
-        "untis": app.untis.login_info(user)?,
-        "moodle": app.moodle.status(user)?,
-        "digi4school": app.books.status(user)?,
-    }})))
+#[utoipa::path(get, path = "/api/v1/me", responses((status = 200, body = Me)))]
+async fn me(State(app): State<App>, user: UserId, Ms(ms): Ms) -> Result<axum::Json<Me>> {
+    Ok(axum::Json(Me {
+        connections: Connections {
+            microsoft: MicrosoftConnection { connected: ms.connected(), device: ms.device() },
+            untis: app.untis.login_info(user)?,
+            moodle: app.moodle.status(user)?,
+            digi4school: app.books.status(user)?,
+        },
+    }))
 }
 
-/// Stores a login once the service accepted it; the body is the service's own login form.
+/// Stores a login once the service accepted it.
+#[utoipa::path(
+    put,
+    path = "/api/v1/connections/{service}",
+    params(("service" = Service, Path)),
+    request_body = LoginForm,
+    responses((status = 204, description = "Stored"))
+)]
 async fn connect(
     State(app): State<App>,
     user: UserId,
@@ -50,6 +89,12 @@ fn input<T: DeserializeOwned>(body: Value) -> Result<T> {
 }
 
 /// Forgets the stored login; what was already fetched with it stays.
+#[utoipa::path(
+    delete,
+    path = "/api/v1/connections/{service}",
+    params(("service" = Service, Path)),
+    responses((status = 204, description = "Forgotten"))
+)]
 async fn disconnect(State(app): State<App>, user: UserId, Path(service): Path<Service>) -> Result<StatusCode> {
     match service {
         Service::Microsoft => app.ms.get(user)?.logout()?,
@@ -60,10 +105,8 @@ async fn disconnect(State(app): State<App>, user: UserId, Path(service): Path<Se
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn device(Ms(ms): Ms) -> axum::Json<Value> {
-    axum::Json(ms.device().map_or_else(|| json!({"state": "none"}), |d| json!(d)))
-}
-
-async fn start_device(Ms(ms): Ms) -> Result<axum::Json<crate::microsoft::Device>> {
+/// Starts a Microsoft device login; `/api/v1/me` shows how it goes.
+#[utoipa::path(post, path = "/api/v1/connections/microsoft/device", responses((status = 200, body = Device)))]
+async fn start_device(Ms(ms): Ms) -> Result<axum::Json<Device>> {
     Ok(axum::Json(ms.start_device_login().await?))
 }

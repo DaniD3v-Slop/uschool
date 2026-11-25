@@ -30,11 +30,11 @@ The website does not retry 400, 401, 404 and 409. Types: `frontend/web/src/lib/t
 | GET | `/api/v1/me` | `{connections: {microsoft, untis, moodle, digi4school}}` from the app's own records, without asking the services; 401 without a session |
 | PUT | `/api/v1/connections/{service}` | stores the service's login once the service accepted it: 204, or `400 login_refused`; bodies below; not for `microsoft` |
 | DELETE | `/api/v1/connections/{service}` | forgets the login (Microsoft's refresh token); what was fetched with it stays, and a login a service rejected stays marked: 204 |
-| POST | `/api/v1/connections/microsoft/device` | starts Microsoft's device login: `{state, userCode, url, expiresAt}` |
-| GET | `/api/v1/connections/microsoft/device` | device login state: `none`, `pending`, `done`, `failed`, `expired` |
+| POST | `/api/v1/connections/microsoft/device` | starts Microsoft's device login: `{state, userCode, url, expiresAt}`; `/api/v1/me` shows its state: `pending`, `done`, `failed`, `expired` |
+| GET | `/api/v1/openapi.json` | the OpenAPI description of the converted routes; `just api-types` writes it to `docs/openapi.json` and the website's types |
 | GET | `/api/v1/microsoft/me` | the Microsoft account `{id, name, mail}` |
 
-Connections, never with a password: `microsoft` `{connected, device}` (the device login under way or null); `untis`
+Connections, never with a password: `microsoft` `{connected, device}` (the last device login, or null); `untis`
 `{connected, server, school, user, place}`; `moodle` `{connected, url, user, blocked}`; `digi4school`
 `{connected, user, blocked}`. `blocked`: the stored login stopped working, enter it again.
 

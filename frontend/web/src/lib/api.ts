@@ -1,6 +1,4 @@
-import type { UntisLogin } from './absences'
-import type { MoodleLogin } from './moodle'
-import type { MailFile, MailMode, MailPage, MailThread, AssignmentDetail, ChannelFolder, Chat, Course, DeviceLogin, Folder, Me, MessagePage, Page, Person, Resource, Task, Team } from './types'
+import type { MailFile, MailMode, MailPage, MailThread, AssignmentDetail, ChannelFolder, Chat, Course, DeviceLogin, Folder, Me, MessagePage, Page, Person, Resource, Schemas, Task, Team } from './types'
 
 export class ApiError extends Error {
   status: number
@@ -16,15 +14,10 @@ export class ApiError extends Error {
 }
 
 /** The school services a user connects; error `service` fields use the same names. */
-export type Service = 'microsoft' | 'untis' | 'moodle' | 'digi4school'
+export type Service = Schemas['Service']
 
 /** Each service's stored login, never its password. */
-export type Connections = {
-  microsoft: { connected: boolean; device: DeviceLogin | null }
-  untis: UntisLogin
-  moodle: MoodleLogin
-  digi4school: { connected: boolean; user: string; blocked: boolean }
-}
+export type Connections = Schemas['Connections']
 
 /** The lists that take an own name, a hidden flag and an own order. */
 export type PrefKind = 'channel' | 'chat' | 'course' | 'book' | 'person'
@@ -90,7 +83,6 @@ export const api = {
   connect: (service: Exclude<Service, 'microsoft'>, login: object) => put(`/api/v1/connections/${service}`, login),
   disconnect: (service: Service) => request<void>(`/api/v1/connections/${service}`, { method: 'DELETE' }),
   msDevice: () => post<DeviceLogin>('/api/v1/connections/microsoft/device'),
-  msDeviceState: () => request<DeviceLogin>('/api/v1/connections/microsoft/device'),
   msMe: () => request<Me>('/api/v1/microsoft/me'),
   chats: () => request<Chat[]>('/api/v1/microsoft/chats'),
   messages: (id: string, cursor?: string) =>

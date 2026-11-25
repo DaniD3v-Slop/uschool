@@ -7,12 +7,12 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use utoipa::{ToResponse, ToSchema};
 
 pub type Result<T, E = Error> = std::result::Result<T, E>;
 
 /// What went wrong, for clients to act on; `detail` says the rest.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Code {
     BadRequest,
@@ -31,13 +31,23 @@ pub enum Code {
 }
 
 /// The school service an error is about.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum Service {
     Microsoft,
     Untis,
     Moodle,
     Digi4school,
+}
+
+/// The body of every error response.
+#[derive(Serialize, ToSchema, ToResponse)]
+#[response(description = "An error; `detail` is for people")]
+pub struct ErrorBody {
+    pub error: Code,
+    pub detail: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub service: Option<Service>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -138,7 +148,7 @@ impl From<QueryRejection> for Error {
 
 impl Error {
     /// The status and the JSON body a client gets; what it doesn't get is logged.
-    pub fn reply(&self) -> (StatusCode, Value) {
+    pub fn reply(&self) -> (StatusCode, ErrorBody) {
         let (status, code) = match self {
             Self::Api { status, code, .. } => (*status, *code),
             Self::Upstream { status, service, .. } => {
@@ -155,11 +165,7 @@ impl Error {
                 (StatusCode::INTERNAL_SERVER_ERROR, Code::Internal)
             }
         };
-        let mut body = json!({"error": code, "detail": self.to_string()});
-        if let Some(service) = self.service() {
-            body["service"] = json!(service);
-        }
-        (status, body)
+        (status, ErrorBody { error: code, detail: self.to_string(), service: self.service() })
     }
 }
 

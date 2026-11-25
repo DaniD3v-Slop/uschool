@@ -98,7 +98,6 @@ export type MoodlePublication = {
   files: { id: string; name: string; modified: string; by: string }[]
   canUpload: boolean
 }
-export type MoodleLogin = { connected: boolean; url: string; user: string; blocked: boolean }
 
 const enc = encodeURIComponent
 const base = '/api/v1/moodle'

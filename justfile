@@ -26,6 +26,12 @@ test *args: (cargo "test" args)
 
 check: (cargo "clippy" "--workspace" "--all-targets" "--" "-D" "warnings") (cargo "fmt" "--all" "--check") (cargo "test" "--workspace")
 
+# Writes docs/openapi.json from the server and the website's types from it; the generator runs apart from the
+# website's packages, which pin a TypeScript it doesn't support yet.
+api-types:
+    nice -n 19 podman run --rm --network none {{cargo_volumes}} -e CARGO_NET_OFFLINE=true -e OPENAPI_WRITE=1 -v {{justfile_directory()}}:/src:Z -w /src {{rust}} cargo test --test openapi
+    nice -n 19 podman run --rm -v {{justfile_directory()}}/docs:/docs:ro,Z -v {{justfile_directory()}}/frontend/web/src/lib:/out:Z {{node}} npx -y openapi-typescript@7.13.0 /docs/openapi.json -o /out/openapi.d.ts
+
 npm-ci:
     nice -n 19 podman run --rm -v slop-evaluate-school-node-modules:/src/web/node_modules -v {{justfile_directory()}}/frontend/web:/src/web:Z -w /src/web {{node}} npm ci --ignore-scripts --no-audit --no-fund
 

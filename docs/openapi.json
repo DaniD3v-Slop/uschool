@@ -1,0 +1,424 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "school",
+    "description": "docs/API.md describes the behavior behind the shapes.",
+    "license": {
+      "name": ""
+    },
+    "version": "0.1.0"
+  },
+  "paths": {
+    "/api/v1/connections/microsoft/device": {
+      "post": {
+        "summary": "Starts a Microsoft device login; `/api/v1/me` shows how it goes.",
+        "operationId": "start_device",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Device"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ErrorBody"
+          }
+        }
+      }
+    },
+    "/api/v1/connections/{service}": {
+      "put": {
+        "summary": "Stores a login once the service accepted it.",
+        "operationId": "connect",
+        "parameters": [
+          {
+            "name": "service",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Service"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Stored"
+          },
+          "default": {
+            "$ref": "#/components/responses/ErrorBody"
+          }
+        }
+      },
+      "delete": {
+        "summary": "Forgets the stored login; what was already fetched with it stays.",
+        "operationId": "disconnect",
+        "parameters": [
+          {
+            "name": "service",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Service"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Forgotten"
+          },
+          "default": {
+            "$ref": "#/components/responses/ErrorBody"
+          }
+        }
+      }
+    },
+    "/api/v1/me": {
+      "get": {
+        "summary": "Every connection's state from the app's own records: it never waits on a school service.",
+        "operationId": "me",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Me"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ErrorBody"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Code": {
+        "type": "string",
+        "description": "What went wrong, for clients to act on; `detail` says the rest.",
+        "enum": [
+          "bad_request",
+          "login_required",
+          "login_refused",
+          "forbidden",
+          "not_found",
+          "not_connected",
+          "upstream",
+          "unavailable",
+          "internal"
+        ]
+      },
+      "Connections": {
+        "type": "object",
+        "required": [
+          "microsoft",
+          "untis",
+          "moodle",
+          "digi4school"
+        ],
+        "properties": {
+          "digi4school": {
+            "$ref": "#/components/schemas/books.Status"
+          },
+          "microsoft": {
+            "$ref": "#/components/schemas/MicrosoftConnection"
+          },
+          "moodle": {
+            "$ref": "#/components/schemas/moodle.Status"
+          },
+          "untis": {
+            "$ref": "#/components/schemas/untis.LoginInfo"
+          }
+        }
+      },
+      "Device": {
+        "type": "object",
+        "description": "A running device login, for the UI.",
+        "required": [
+          "state",
+          "userCode",
+          "url",
+          "expiresAt"
+        ],
+        "properties": {
+          "expiresAt": {
+            "type": "number",
+            "format": "double",
+            "description": "Unix seconds."
+          },
+          "state": {
+            "$ref": "#/components/schemas/DeviceState"
+          },
+          "url": {
+            "type": "string"
+          },
+          "userCode": {
+            "type": "string"
+          }
+        }
+      },
+      "DeviceState": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "done",
+          "failed",
+          "expired"
+        ]
+      },
+      "ErrorBody": {
+        "type": "object",
+        "description": "The body of every error response.",
+        "required": [
+          "error",
+          "detail"
+        ],
+        "properties": {
+          "detail": {
+            "type": "string"
+          },
+          "error": {
+            "$ref": "#/components/schemas/Code"
+          },
+          "service": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Service"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "LoginForm": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/untis.LoginInput"
+          },
+          {
+            "$ref": "#/components/schemas/moodle.LoginInput"
+          },
+          {
+            "$ref": "#/components/schemas/books.LoginInput"
+          }
+        ],
+        "description": "The service's own login form."
+      },
+      "Me": {
+        "type": "object",
+        "required": [
+          "connections"
+        ],
+        "properties": {
+          "connections": {
+            "$ref": "#/components/schemas/Connections"
+          }
+        }
+      },
+      "MicrosoftConnection": {
+        "type": "object",
+        "required": [
+          "connected"
+        ],
+        "properties": {
+          "connected": {
+            "type": "boolean"
+          },
+          "device": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Device",
+                "description": "The last device login, also once it ended."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "Service": {
+        "type": "string",
+        "description": "The school service an error is about.",
+        "enum": [
+          "microsoft",
+          "untis",
+          "moodle",
+          "digi4school"
+        ]
+      },
+      "books.LoginInput": {
+        "type": "object",
+        "properties": {
+          "password": {
+            "type": "string"
+          },
+          "user": {
+            "type": "string"
+          }
+        }
+      },
+      "books.Status": {
+        "type": "object",
+        "required": [
+          "connected",
+          "user",
+          "blocked"
+        ],
+        "properties": {
+          "blocked": {
+            "type": "boolean",
+            "description": "A login is stored but digi4school ended its session."
+          },
+          "connected": {
+            "type": "boolean"
+          },
+          "user": {
+            "type": "string"
+          }
+        }
+      },
+      "moodle.LoginInput": {
+        "type": "object",
+        "properties": {
+          "password": {
+            "type": "string",
+            "description": "Left empty, the stored password stays, provided the user name is unchanged."
+          },
+          "url": {
+            "type": "string",
+            "description": "The website still sends the site address; anything but the configured site is refused."
+          },
+          "user": {
+            "type": "string"
+          }
+        }
+      },
+      "moodle.Status": {
+        "type": "object",
+        "required": [
+          "connected",
+          "url",
+          "user",
+          "blocked"
+        ],
+        "properties": {
+          "blocked": {
+            "type": "boolean",
+            "description": "Moodle rejected the stored login; nothing is sent with it until it changes."
+          },
+          "connected": {
+            "type": "boolean"
+          },
+          "url": {
+            "type": "string",
+            "description": "The configured Moodle site."
+          },
+          "user": {
+            "type": "string"
+          }
+        }
+      },
+      "untis.LoginInfo": {
+        "type": "object",
+        "required": [
+          "connected",
+          "server",
+          "school",
+          "user",
+          "place"
+        ],
+        "properties": {
+          "connected": {
+            "type": "boolean"
+          },
+          "place": {
+            "type": "string"
+          },
+          "school": {
+            "type": "string"
+          },
+          "server": {
+            "type": "string"
+          },
+          "user": {
+            "type": "string"
+          }
+        }
+      },
+      "untis.LoginInput": {
+        "type": "object",
+        "properties": {
+          "password": {
+            "type": "string",
+            "description": "Empty keeps the stored password, for the same server and user only."
+          },
+          "place": {
+            "type": "string"
+          },
+          "school": {
+            "type": "string"
+          },
+          "server": {
+            "type": "string"
+          },
+          "user": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "responses": {
+      "ErrorBody": {
+        "description": "An error; `detail` is for people",
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "description": "The body of every error response.",
+              "required": [
+                "error",
+                "detail"
+              ],
+              "properties": {
+                "detail": {
+                  "type": "string"
+                },
+                "error": {
+                  "$ref": "#/components/schemas/Code"
+                },
+                "service": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Service"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -25,6 +25,7 @@ use moodle::{Client, Function, web::WebSession};
 use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use utoipa::ToSchema;
 
 use crate::{
     config::Config,
@@ -43,7 +44,19 @@ struct Login {
     password: String,
 }
 
-#[derive(Deserialize)]
+#[derive(Serialize, ToSchema)]
+#[schema(as = moodle::Status)]
+pub struct Status {
+    connected: bool,
+    /// The configured Moodle site.
+    url: String,
+    user: String,
+    /// Moodle rejected the stored login; nothing is sent with it until it changes.
+    blocked: bool,
+}
+
+#[derive(Deserialize, ToSchema)]
+#[schema(as = moodle::LoginInput)]
 pub struct LoginInput {
     /// The website still sends the site address; anything but the configured site is refused.
     #[serde(default)]
@@ -174,18 +187,18 @@ impl Moodle {
     }
 
     /// Shows whether a login is stored and whether Moodle rejected it, without the password.
-    pub fn status(&self, user: UserId) -> Result<serde_json::Value> {
+    pub fn status(&self, user: UserId) -> Result<Status> {
         let login = self.login(user)?;
         let blocked = match &login {
             Some(l) => self.token_row(user)?.2 == Some(self.key(l)),
             None => false,
         };
-        Ok(serde_json::json!({
-            "connected": login.is_some(),
-            "url": self.site(),
-            "user": login.as_ref().map_or("", |l| l.user.as_str()),
-            "blocked": blocked,
-        }))
+        Ok(Status {
+            connected: login.is_some(),
+            url: self.site().to_owned(),
+            user: login.map(|l| l.user).unwrap_or_default(),
+            blocked,
+        })
     }
 
     /// Stores the login only after Moodle accepted it once.
