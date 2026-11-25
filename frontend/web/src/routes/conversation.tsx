@@ -12,7 +12,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { api, errorText } from '@/lib/api'
 import { ChannelFiles } from '@/routes/files'
 import { ClassAssignments } from '@/routes/classwork'
-import { longTime, safeHtml, shortTime } from '@/lib/format'
+import { longTime, mediaSrc, safeHtml, shortTime } from '@/lib/format'
 import { q, queryClient } from '@/lib/query'
 import { isOpen } from '@/lib/tasks'
 import type { Card, Message, MessageFile } from '@/lib/types'
@@ -293,7 +293,7 @@ function CardView({ card }: { card: Card }) {
         </p>
       ))}
       {card.images.map((src) => (
-        <img key={src} src={src} alt="" loading="lazy" data-zoomable className="max-h-60 cursor-zoom-in rounded-lg" />
+        <img key={src} src={mediaSrc(src)} alt="" loading="lazy" data-zoomable className="max-h-60 cursor-zoom-in rounded-lg" />
       ))}
       {card.actions.length > 0 && (
         <div className="mt-1.5 flex flex-wrap gap-2">

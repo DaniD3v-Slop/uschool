@@ -36,6 +36,9 @@ export function dueText(iso: string | null): { text: string; late: boolean; soon
 
 const MEDIA_HOST = /^https:\/\/[^/]+\.(asyncgw\.teams\.microsoft\.com|asm\.skype\.com)\//
 
+/** Teams' own images need the skype token: they load through our server. */
+export const mediaSrc = (src: string) => (MEDIA_HOST.test(src) ? '/api/v1/microsoft/media?url=' + encodeURIComponent(src) : src)
+
 /** Set while a mail is sanitized (the hooks are global and sanitize is synchronous). */
 let mail: { images: boolean; blocked: number; quote: boolean } | null = null
 
@@ -69,14 +72,13 @@ DOMPurify.addHook('uponSanitizeElement', (node) => {
 DOMPurify.addHook('afterSanitizeAttributes', (node) => {
   if (node.tagName === 'IMG') {
     const src = node.getAttribute('src') ?? ''
-    if (mail && !/^\/api\/mail\/[^/]+\/attachments\//.test(src) && !src.startsWith('data:')) {
+    if (mail && !/^\/api\/v1\/microsoft\/mail\/[^/]+\/attachments\//.test(src) && !src.startsWith('data:')) {
       // a remote image tells the sender that the mail was opened (and from where): only on request
       const remote = /^(https?:)?\/\//i.test(src)
       if (remote && !mail.images) mail.blocked++
       if (!remote || !mail.images) return node.remove()
     }
-    // pasted images need the skype token: load them through our server
-    if (MEDIA_HOST.test(src)) node.setAttribute('src', '/api/v1/microsoft/media?url=' + encodeURIComponent(src))
+    node.setAttribute('src', mediaSrc(src))
     node.setAttribute('loading', 'lazy')
   }
   if (node.tagName === 'A') {
