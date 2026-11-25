@@ -3,9 +3,10 @@
 //! own folder under DATA_DIR/moodle-uploads, and ids are random.
 
 use std::{
+    collections::HashMap,
     fmt::Display,
     path::PathBuf,
-    sync::LazyLock,
+    sync::{Arc, LazyLock, Mutex},
     time::{Duration, SystemTime},
 };
 
@@ -22,12 +23,18 @@ use crate::{
 
 pub const MAX_UPLOAD: u64 = 100 << 20;
 const KEEP: Duration = Duration::from_secs(60 * 60);
+/// A few full-size files: an upload is kept for an hour even when nothing names it.
+const QUOTA: u64 = 3 * MAX_UPLOAD;
 
 static ID: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[A-Za-z0-9_-]{16,40}$").expect("static regex"));
 
 #[derive(Clone)]
 pub struct Uploads {
     dir: PathBuf,
+    /// The most bytes one user keeps waiting at once.
+    quota: u64,
+    /// One upload per user at a time, so the files on disk are all that counts against the quota.
+    busy: Arc<Mutex<HashMap<UserId, Arc<tokio::sync::Mutex<()>>>>>,
 }
 
 /// The file stays on disk until [`Uploads::remove`].
@@ -37,13 +44,17 @@ pub struct Taken {
     pub size: u64,
 }
 
-fn too_big() -> Error {
-    Error::bad(format!("Larger than {} MB", MAX_UPLOAD >> 20))
+fn too_big(limit: u64) -> Error {
+    if limit < MAX_UPLOAD {
+        Error::bad(format!("Over {} MB of uploads are waiting; unused ones go after an hour", QUOTA >> 20))
+    } else {
+        Error::bad(format!("Larger than {} MB", MAX_UPLOAD >> 20))
+    }
 }
 
 impl Uploads {
     pub fn new(dir: PathBuf) -> Self {
-        Self { dir }
+        Self { dir, quota: QUOTA, busy: Arc::default() }
     }
 
     async fn user_dir(&self, user: UserId) -> Result<PathBuf> {
@@ -65,12 +76,18 @@ impl Uploads {
             return Err(Error::bad("A file name is needed"));
         }
         if declared.is_some_and(|n| n > MAX_UPLOAD) {
-            return Err(too_big());
+            return Err(too_big(MAX_UPLOAD));
         }
         self.purge().await;
-        let id = store::token(18);
+        let busy = self.busy.lock().expect("lock").entry(user).or_default().clone();
+        let _one = busy.lock().await;
         let dir = self.user_dir(user).await?;
-        let size = write(&dir.join(format!("{id}.data")), body).await?;
+        let limit = MAX_UPLOAD.min(self.quota.saturating_sub(used(&dir).await));
+        if declared.is_some_and(|n| n > limit) {
+            return Err(too_big(limit));
+        }
+        let id = store::token(18);
+        let size = write(&dir.join(format!("{id}.data")), body, limit).await?;
         if size == 0 {
             fs::remove_file(dir.join(format!("{id}.data"))).await?;
             return Err(Error::bad("Empty file"));
@@ -87,7 +104,7 @@ impl Uploads {
         body: impl Stream<Item = Result<Bytes, E>>,
     ) -> Result<Taken> {
         let path = self.user_dir(user).await?.join(format!("{}.data", store::token(18)));
-        let size = write(&path, body).await?;
+        let size = write(&path, body, MAX_UPLOAD).await?;
         Ok(Taken { name: name.to_owned(), path, size })
     }
 
@@ -134,8 +151,18 @@ impl Uploads {
     }
 }
 
-/// Stops at MAX_UPLOAD bytes; a body that's too large or breaks off leaves no file behind.
-async fn write<E: Display>(path: &PathBuf, body: impl Stream<Item = Result<Bytes, E>>) -> Result<u64> {
+/// The bytes of a user's files on disk.
+async fn used(dir: &PathBuf) -> u64 {
+    let mut used = 0;
+    let Ok(mut files) = fs::read_dir(dir).await else { return 0 };
+    while let Ok(Some(file)) = files.next_entry().await {
+        used += file.metadata().await.map_or(0, |m| m.len());
+    }
+    used
+}
+
+/// Stops at `limit` bytes; a body that's too large or breaks off leaves no file behind.
+async fn write<E: Display>(path: &PathBuf, body: impl Stream<Item = Result<Bytes, E>>, limit: u64) -> Result<u64> {
     let mut file = fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(path).await?;
     let mut body = std::pin::pin!(body);
     let mut size = 0;
@@ -145,8 +172,8 @@ async fn write<E: Display>(path: &PathBuf, body: impl Stream<Item = Result<Bytes
             Some(Err(e)) => break Some(Error::bad(format!("Upload broke off: {e}"))),
             Some(Ok(chunk)) => {
                 size += chunk.len() as u64;
-                if size > MAX_UPLOAD {
-                    break Some(too_big());
+                if size > limit {
+                    break Some(too_big(limit));
                 }
                 if let Err(e) = file.write_all(&chunk).await {
                     break Some(e.into());
@@ -161,4 +188,28 @@ async fn write<E: Display>(path: &PathBuf, body: impl Stream<Item = Result<Bytes
     }
     file.flush().await?;
     Ok(size)
+}
+
+#[cfg(test)]
+mod tests {
+    use bytes::Bytes;
+
+    use super::Uploads;
+    use crate::db::UserId;
+
+    #[tokio::test]
+    async fn a_user_keeps_only_so_much_waiting() {
+        let tmp = tempfile::tempdir().unwrap();
+        let up = Uploads { quota: 10, ..Uploads::new(tmp.path().into()) };
+        let body = |n| futures_util::stream::iter([Ok::<_, std::io::Error>(Bytes::from(vec![b'a'; n]))]);
+        let (a, b) = (UserId(1), UserId(2));
+
+        let (first, _) = up.store(a, "1", None, body(6)).await.unwrap();
+        assert!(up.store(a, "2", None, body(6)).await.is_err());
+        assert!(up.store(a, "3", Some(6), body(1)).await.is_err());
+        assert!(up.store(b, "4", None, body(6)).await.is_ok());
+
+        Uploads::remove(&up.take(a, &[first]).await.unwrap()).await;
+        assert!(up.store(a, "5", None, body(6)).await.is_ok());
+    }
 }

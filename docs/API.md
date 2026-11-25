@@ -185,7 +185,7 @@ Errors: 409 `not_connected` (no login, or Moodle rejects it); `bad_request`, `no
 | `POST /api/v1/moodle/publications/{cmid}` | `{add: [upload ids], remove: [file names]}` changes the own files through Moodle's own Edit/upload form (limits checked first; a new file with a taken name replaces it; visible to everyone) -> the publication afterwards |
 | `GET /api/v1/moodle/publications/{cmid}/zip` | all published files as one zip (Moodle builds it) |
 | `POST /api/v1/moodle/choices/{cmid}?course=` | `{options: [ids]}` picks for real -> the choice afterwards |
-| `POST /api/v1/moodle/uploads?name=` | raw file body (max 100 MB) -> `{id, size}`; waits an hour at most for a submission |
+| `POST /api/v1/moodle/uploads?name=` | raw file body (max 100 MB, 300 MB waiting per user) -> `{id, size}`; waits an hour at most for a submission |
 | `POST /api/v1/moodle/assignments/{cmid}/submission?course=` | `{add: [upload ids], remove: [file names], text}` -> the assignment afterwards. Files already there are kept |
 | `POST /api/v1/moodle/assignments/{cmid}/submit?course=` | submits a draft for grading (assignments with a submit button) -> the assignment afterwards |
 | `GET /api/v1/moodle/page?file=` | `{html}` of a page activity (untrusted: sanitize); `file` is the file id of its `index.html` |
