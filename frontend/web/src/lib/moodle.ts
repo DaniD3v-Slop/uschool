@@ -190,7 +190,7 @@ export function sizeText(n: number): string {
 }
 
 /** "NSCS - Netzwerksysteme und Cyber Security - 5EHIF - SJ2627" -> code "NSCS", title "Netzwerksysteme und Cyber Security" */
-export function courseTitle(c: { name: string; short?: string }): { code: string; title: string } {
+export function courseTitle(c: { name: string; short?: string | null }): { code: string; title: string } {
   // teachers type a hyphen or an en dash (–) between the parts
   const parts = c.name.split(/\s+[-–]\s+/)
   if (parts.length >= 2 && parts[0].length <= 8) return { code: parts[0], title: parts[1] }

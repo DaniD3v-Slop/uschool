@@ -65,7 +65,7 @@ async fn me(State(app): State<App>, user: UserId, Ms(ms): Ms) -> Result<axum::Js
 #[utoipa::path(
     put,
     path = "/api/v1/connections/{service}",
-    params(("service" = Service, Path)),
+    params(("service" = inline(Service), Path)),
     request_body = LoginForm,
     responses((status = 204, description = "Stored"))
 )]
@@ -92,7 +92,7 @@ fn input<T: DeserializeOwned>(body: Value) -> Result<T> {
 #[utoipa::path(
     delete,
     path = "/api/v1/connections/{service}",
-    params(("service" = Service, Path)),
+    params(("service" = inline(Service), Path)),
     responses((status = 204, description = "Forgotten"))
 )]
 async fn disconnect(State(app): State<App>, user: UserId, Path(service): Path<Service>) -> Result<StatusCode> {

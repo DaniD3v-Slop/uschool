@@ -1,10 +1,11 @@
 //! Lists merged over several services (AI-written): what one of them answered still shows when another fails.
 
 use serde::Serialize;
+use utoipa::ToSchema;
 
 use crate::error::{Code, ErrorBody, Result};
 
-#[derive(Serialize)]
+#[derive(Serialize, ToSchema)]
 pub struct Page<T> {
     pub items: Vec<T>,
     /// The errors of the services that failed, in the shape of an error response.

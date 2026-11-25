@@ -47,7 +47,7 @@ export type Channel = { id: string; name: string; original: string; hidden: bool
 export type Team = Channel & { channels: Channel[] }
 
 /** A Teams team or Moodle course; `id` is `teams:{team}` or `moodle:{course}`. */
-export type Course = Channel & { source: 'microsoft' | 'moodle'; short?: string; grade?: string; channels?: Channel[] }
+export type Course = Schemas['Page_Course']['items'][number]
 
 export type Resource = { id: string; name: string; kind: string; file: string | null; url: string | null }
 
@@ -66,19 +66,10 @@ export type Assignment = {
 }
 
 /** A Teams or Moodle assignment in one shape; `id` and `course.id` start with the source. */
-export type Task = {
-  id: string
-  source: 'microsoft' | 'moodle'
-  title: string
-  course: { id: string; name: string }
-  due: string | null
-  closes: string | null
-  state: 'open' | 'submitted' | 'returned' | 'graded'
-  maxPoints: number | null
-}
+export type Task = Schemas['Page_Task']['items'][number]
 
 /** A list from several services; `failed` holds the error bodies of those that failed. */
-export type Page<T> = { items: T[]; failed?: { error: string; detail: string; service?: string }[] }
+export type Page<T> = { items: T[]; failed?: Schemas['ErrorBody'][] }
 
 export type AssignmentDetail = Assignment & {
   canEdit?: boolean

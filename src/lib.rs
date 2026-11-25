@@ -95,13 +95,13 @@ impl App {
 pub fn router(app: App) -> Router {
     let (guarded, api) = OpenApiRouter::with_openapi(openapi::Doc::openapi())
         .merge(connections::routes())
-        .merge(prefs::routes().into())
+        .merge(prefs::routes())
         .merge(microsoft::routes::routes().into())
         .merge(untis::routes::routes().into())
         .merge(moodle::routes::routes(&app).into())
         .merge(books::routes::routes().into())
-        .merge(tasks::routes().into())
-        .merge(courses::routes().into())
+        .merge(tasks::routes())
+        .merge(courses::routes())
         .merge(file::routes().into())
         .merge(mcp::token_routes().into())
         .split_for_parts();

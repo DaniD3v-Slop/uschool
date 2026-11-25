@@ -1,7 +1,9 @@
 //! One task list over Teams and Moodle assignments (AI-written). Each task opens in its own service's page.
 
-use axum::{Json, Router, extract::State, routing::get};
+use axum::{Json, extract::State};
 use serde::Serialize;
+use utoipa::ToSchema;
+use utoipa_axum::{router::OpenApiRouter, routes};
 
 use crate::{
     App,
@@ -11,7 +13,7 @@ use crate::{
     prefs::Prefs,
 };
 
-#[derive(Serialize)]
+#[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct Task {
     /// `teams:{class}:{assignment}` or `moodle:{course}:{cmid}`.
@@ -26,7 +28,7 @@ pub struct Task {
     pub max_points: Option<f64>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ToSchema)]
 pub struct CourseRef {
     /// `teams:{class}` or `moodle:{course}`.
     pub id: String,
@@ -34,7 +36,7 @@ pub struct CourseRef {
     pub name: String,
 }
 
-#[derive(Serialize, Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Serialize, ToSchema, Clone, Copy, PartialEq, Eq, Debug)]
 #[serde(rename_all = "lowercase")]
 pub enum TaskState {
     Open,
@@ -43,10 +45,12 @@ pub enum TaskState {
     Graded,
 }
 
-pub fn routes() -> Router<App> {
-    Router::new().route("/api/v1/tasks", get(tasks))
+pub fn routes() -> OpenApiRouter<App> {
+    OpenApiRouter::new().routes(routes!(tasks))
 }
 
+/// Teams and Moodle assignments by due date, undated last.
+#[utoipa::path(get, path = "/api/v1/tasks", responses((status = 200, body = Page<Task>)))]
 async fn tasks(State(app): State<App>, user: UserId) -> Result<Json<Page<Task>>> {
     let prefs = Prefs::load(&app.db, user)?;
     let teams = async { app.ms.get(user)?.tasks().await };

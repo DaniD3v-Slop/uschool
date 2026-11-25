@@ -39,7 +39,14 @@
             "in": "path",
             "required": true,
             "schema": {
-              "$ref": "#/components/schemas/Service"
+              "type": "string",
+              "description": "The school service an error is about.",
+              "enum": [
+                "microsoft",
+                "untis",
+                "moodle",
+                "digi4school"
+              ]
             }
           }
         ],
@@ -71,13 +78,40 @@
             "in": "path",
             "required": true,
             "schema": {
-              "$ref": "#/components/schemas/Service"
+              "type": "string",
+              "description": "The school service an error is about.",
+              "enum": [
+                "microsoft",
+                "untis",
+                "moodle",
+                "digi4school"
+              ]
             }
           }
         ],
         "responses": {
           "204": {
             "description": "Forgotten"
+          },
+          "default": {
+            "$ref": "#/components/responses/ErrorBody"
+          }
+        }
+      }
+    },
+    "/api/v1/courses": {
+      "get": {
+        "summary": "Teams and Moodle courses in the own order; without one Moodle's by last use, then the teams by name.",
+        "operationId": "courses",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_Course"
+                }
+              }
+            }
           },
           "default": {
             "$ref": "#/components/responses/ErrorBody"
@@ -104,10 +138,140 @@
           }
         }
       }
+    },
+    "/api/v1/prefs/{kind}": {
+      "put": {
+        "summary": "The given items get positions in the given order; items left out keep theirs.",
+        "operationId": "set_order",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The lists that take prefs.",
+              "enum": [
+                "channel",
+                "chat",
+                "course",
+                "book",
+                "person"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Order"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Saved"
+          },
+          "default": {
+            "$ref": "#/components/responses/ErrorBody"
+          }
+        }
+      }
+    },
+    "/api/v1/prefs/{kind}/{item}": {
+      "put": {
+        "summary": "Sets or clears an item's own name and hidden flag.",
+        "operationId": "set_pref",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The lists that take prefs.",
+              "enum": [
+                "channel",
+                "chat",
+                "course",
+                "book",
+                "person"
+              ]
+            }
+          },
+          {
+            "name": "item",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Change"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Saved"
+          },
+          "default": {
+            "$ref": "#/components/responses/ErrorBody"
+          }
+        }
+      }
+    },
+    "/api/v1/tasks": {
+      "get": {
+        "summary": "Teams and Moodle assignments by due date, undated last.",
+        "operationId": "tasks",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_Task"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ErrorBody"
+          }
+        }
+      }
     }
   },
   "components": {
     "schemas": {
+      "Change": {
+        "type": "object",
+        "description": "`name`: the own name, empty or null puts the service's back. `hidden`: true or false. Absent fields stay.",
+        "properties": {
+          "hidden": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "Code": {
         "type": "string",
         "description": "What went wrong, for clients to act on; `detail` says the rest.",
@@ -143,6 +307,76 @@
           },
           "untis": {
             "$ref": "#/components/schemas/untis.LoginInfo"
+          }
+        }
+      },
+      "Course": {
+        "type": "object",
+        "required": [
+          "id",
+          "source",
+          "name",
+          "original",
+          "hidden"
+        ],
+        "properties": {
+          "channels": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/Team"
+            },
+            "description": "Teams: the channels in the own order."
+          },
+          "grade": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Moodle: the course total once graded."
+          },
+          "hidden": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string",
+            "description": "`teams:{team}` or `moodle:{course}`; also its id in the prefs."
+          },
+          "name": {
+            "type": "string",
+            "description": "The own name, else the service's."
+          },
+          "original": {
+            "type": "string"
+          },
+          "short": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Moodle: the short name."
+          },
+          "source": {
+            "$ref": "#/components/schemas/Service"
+          }
+        }
+      },
+      "CourseRef": {
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "`teams:{class}` or `moodle:{course}`."
+          },
+          "name": {
+            "type": "string",
+            "description": "The own name when one is set."
           }
         }
       },
@@ -254,6 +488,158 @@
           }
         }
       },
+      "Order": {
+        "type": "object",
+        "description": "One list in its new order: a team's channels, or all items of the other kinds.",
+        "required": [
+          "order"
+        ],
+        "properties": {
+          "order": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "Page_Course": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "failed": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ErrorBody"
+            },
+            "description": "The errors of the services that failed, in the shape of an error response."
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "source",
+                "name",
+                "original",
+                "hidden"
+              ],
+              "properties": {
+                "channels": {
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "$ref": "#/components/schemas/Team"
+                  },
+                  "description": "Teams: the channels in the own order."
+                },
+                "grade": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Moodle: the course total once graded."
+                },
+                "hidden": {
+                  "type": "boolean"
+                },
+                "id": {
+                  "type": "string",
+                  "description": "`teams:{team}` or `moodle:{course}`; also its id in the prefs."
+                },
+                "name": {
+                  "type": "string",
+                  "description": "The own name, else the service's."
+                },
+                "original": {
+                  "type": "string"
+                },
+                "short": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Moodle: the short name."
+                },
+                "source": {
+                  "$ref": "#/components/schemas/Service"
+                }
+              }
+            }
+          }
+        }
+      },
+      "Page_Task": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "failed": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ErrorBody"
+            },
+            "description": "The errors of the services that failed, in the shape of an error response."
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "source",
+                "title",
+                "course",
+                "state"
+              ],
+              "properties": {
+                "closes": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "After this nothing can be handed in any more."
+                },
+                "course": {
+                  "$ref": "#/components/schemas/CourseRef"
+                },
+                "due": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "id": {
+                  "type": "string",
+                  "description": "`teams:{class}:{assignment}` or `moodle:{course}:{cmid}`."
+                },
+                "maxPoints": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "format": "double"
+                },
+                "source": {
+                  "$ref": "#/components/schemas/Service"
+                },
+                "state": {
+                  "$ref": "#/components/schemas/TaskState"
+                },
+                "title": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
       "Service": {
         "type": "string",
         "description": "The school service an error is about.",
@@ -263,6 +649,97 @@
           "moodle",
           "digi4school"
         ]
+      },
+      "Task": {
+        "type": "object",
+        "required": [
+          "id",
+          "source",
+          "title",
+          "course",
+          "state"
+        ],
+        "properties": {
+          "closes": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "After this nothing can be handed in any more."
+          },
+          "course": {
+            "$ref": "#/components/schemas/CourseRef"
+          },
+          "due": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "description": "`teams:{class}:{assignment}` or `moodle:{course}:{cmid}`."
+          },
+          "maxPoints": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "source": {
+            "$ref": "#/components/schemas/Service"
+          },
+          "state": {
+            "$ref": "#/components/schemas/TaskState"
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
+      "TaskState": {
+        "type": "string",
+        "enum": [
+          "open",
+          "submitted",
+          "returned",
+          "graded"
+        ]
+      },
+      "Team": {
+        "type": "object",
+        "description": "A team or channel as shown: `name` is the own display name (prefs), `original` Microsoft's.",
+        "required": [
+          "id",
+          "name",
+          "original",
+          "hidden"
+        ],
+        "properties": {
+          "channels": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/Team"
+            },
+            "description": "A team's channels; a channel has none."
+          },
+          "hidden": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "original": {
+            "type": "string"
+          }
+        }
       },
       "books.LoginInput": {
         "type": "object",

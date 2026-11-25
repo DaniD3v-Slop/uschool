@@ -3,6 +3,7 @@
 mod common;
 
 use common::body;
+use serde_json::Value;
 
 const COMMITTED: &str = "docs/openapi.json";
 
@@ -18,4 +19,30 @@ async fn the_committed_description_is_current() {
     }
     let committed = std::fs::read_to_string(COMMITTED).unwrap_or_default();
     assert!(committed == served, "{COMMITTED} is stale: run `just api-types`");
+}
+
+/// A type used only as a parameter isn't registered by utoipa; its reference would point nowhere.
+#[tokio::test]
+async fn every_reference_resolves() {
+    fn refs<'a>(v: &'a Value, out: &mut Vec<&'a str>) {
+        match v {
+            Value::Object(m) => {
+                if let Some(Value::String(r)) = m.get("$ref") {
+                    out.push(r);
+                }
+                m.values().for_each(|v| refs(v, out));
+            }
+            Value::Array(a) => a.iter().for_each(|v| refs(v, out)),
+            _ => {}
+        }
+    }
+
+    let s = common::server(&[]);
+    let api = common::body_json(s.get("/api/v1/openapi.json").await).await;
+    let mut found = vec![];
+    refs(&api, &mut found);
+    for r in found {
+        let target = r.strip_prefix('#').and_then(|p| api.pointer(p));
+        assert!(target.is_some(), "{r} points nowhere");
+    }
 }

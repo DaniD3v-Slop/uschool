@@ -1,8 +1,10 @@
 //! One course list over Teams teams and Moodle courses in one own order (AI-written). Each course opens in its own
 //! service's page.
 
-use axum::{Json, Router, extract::State, routing::get};
+use axum::{Json, extract::State};
 use serde::Serialize;
+use utoipa::ToSchema;
+use utoipa_axum::{router::OpenApiRouter, routes};
 
 use crate::{
     App,
@@ -13,7 +15,7 @@ use crate::{
     prefs::{Kind, Prefs},
 };
 
-#[derive(Serialize)]
+#[derive(Serialize, ToSchema)]
 pub struct Course {
     /// `teams:{team}` or `moodle:{course}`; also its id in the prefs.
     pub id: String,
@@ -48,11 +50,12 @@ impl From<Team> for Course {
     }
 }
 
-pub fn routes() -> Router<App> {
-    Router::new().route("/api/v1/courses", get(courses))
+pub fn routes() -> OpenApiRouter<App> {
+    OpenApiRouter::new().routes(routes!(courses))
 }
 
-/// Without an own order: Moodle's courses by last use, then the teams by name.
+/// Teams and Moodle courses in the own order; without one Moodle's by last use, then the teams by name.
+#[utoipa::path(get, path = "/api/v1/courses", responses((status = 200, body = Page<Course>)))]
 async fn courses(State(app): State<App>, user: UserId) -> Result<Json<Page<Course>>> {
     let prefs = Prefs::load(&app.db, user)?;
     let teams = async { Ok(app.ms.get(user)?.teams().await?.into_iter().map(Course::from).collect()) };

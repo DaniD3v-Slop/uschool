@@ -3,13 +3,15 @@
 
 use std::{collections::HashMap, sync::LazyLock};
 
-use axum::{Router, extract::State, http::StatusCode, routing::put};
+use axum::{extract::State, http::StatusCode};
 use regex::Regex;
 use rusqlite::{
     Connection, ToSql,
     types::{FromSql, FromSqlError, FromSqlResult, ToSqlOutput, ValueRef},
 };
 use serde::Deserialize;
+use utoipa::ToSchema;
+use utoipa_axum::{router::OpenApiRouter, routes};
 
 use crate::{
     App,
@@ -24,7 +26,7 @@ const MAX_ROWS: i64 = 5000;
 static ID: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[A-Za-z0-9:@._\-]{1,200}$").expect("static regex"));
 
 /// The lists that take prefs.
-#[derive(Deserialize, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Deserialize, ToSchema, Clone, Copy, PartialEq, Eq, Hash)]
 #[serde(rename_all = "lowercase")]
 pub enum Kind {
     Channel,
@@ -68,7 +70,7 @@ struct Pref {
 pub struct Prefs(HashMap<Kind, HashMap<String, Pref>>);
 
 /// `name`: the own name, empty or null puts the service's back. `hidden`: true or false. Absent fields stay.
-#[derive(Deserialize)]
+#[derive(Deserialize, ToSchema)]
 pub struct Change {
     #[serde(default, deserialize_with = "present")]
     name: Option<Option<String>>,
@@ -80,7 +82,7 @@ fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(d: D) -> Resul
 }
 
 /// One list in its new order: a team's channels, or all items of the other kinds.
-#[derive(Deserialize)]
+#[derive(Deserialize, ToSchema)]
 pub struct Order {
     order: Vec<String>,
 }
@@ -124,10 +126,18 @@ impl Prefs {
     }
 }
 
-pub fn routes() -> Router<App> {
-    Router::new().route("/api/v1/prefs/{kind}", put(set_order)).route("/api/v1/prefs/{kind}/{item}", put(set_pref))
+pub fn routes() -> OpenApiRouter<App> {
+    OpenApiRouter::new().routes(routes!(set_order)).routes(routes!(set_pref))
 }
 
+/// Sets or clears an item's own name and hidden flag.
+#[utoipa::path(
+    put,
+    path = "/api/v1/prefs/{kind}/{item}",
+    params(("kind" = inline(Kind), Path), ("item" = String, Path)),
+    request_body = Change,
+    responses((status = 204, description = "Saved"))
+)]
 async fn set_pref(
     State(app): State<App>,
     user: UserId,
@@ -153,6 +163,13 @@ async fn set_pref(
 }
 
 /// The given items get positions in the given order; items left out keep theirs.
+#[utoipa::path(
+    put,
+    path = "/api/v1/prefs/{kind}",
+    params(("kind" = inline(Kind), Path)),
+    request_body = Order,
+    responses((status = 204, description = "Saved"))
+)]
 async fn set_order(
     State(app): State<App>,
     user: UserId,

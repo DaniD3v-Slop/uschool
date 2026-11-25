@@ -39,6 +39,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/courses": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Teams and Moodle courses in the own order; without one Moodle's by last use, then the teams by name. */
+        get: operations["courses"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me": {
         parameters: {
             query?: never;
@@ -56,10 +73,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/prefs/{kind}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** The given items get positions in the given order; items left out keep theirs. */
+        put: operations["set_order"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/prefs/{kind}/{item}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Sets or clears an item's own name and hidden flag. */
+        put: operations["set_pref"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Teams and Moodle assignments by due date, undated last. */
+        get: operations["tasks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @description `name`: the own name, empty or null puts the service's back. `hidden`: true or false. Absent fields stay. */
+        Change: {
+            hidden?: boolean | null;
+            name?: string | null;
+        };
         /**
          * @description What went wrong, for clients to act on; `detail` says the rest.
          * @enum {string}
@@ -70,6 +143,27 @@ export interface components {
             microsoft: components["schemas"]["MicrosoftConnection"];
             moodle: components["schemas"]["moodle.Status"];
             untis: components["schemas"]["untis.LoginInfo"];
+        };
+        Course: {
+            /** @description Teams: the channels in the own order. */
+            channels?: components["schemas"]["Team"][] | null;
+            /** @description Moodle: the course total once graded. */
+            grade?: string | null;
+            hidden: boolean;
+            /** @description `teams:{team}` or `moodle:{course}`; also its id in the prefs. */
+            id: string;
+            /** @description The own name, else the service's. */
+            name: string;
+            original: string;
+            /** @description Moodle: the short name. */
+            short?: string | null;
+            source: components["schemas"]["Service"];
+        };
+        CourseRef: {
+            /** @description `teams:{class}` or `moodle:{course}`. */
+            id: string;
+            /** @description The own name when one is set. */
+            name: string;
         };
         /** @description A running device login, for the UI. */
         Device: {
@@ -99,11 +193,75 @@ export interface components {
             connected: boolean;
             device?: components["schemas"]["Device"] | null;
         };
+        /** @description One list in its new order: a team's channels, or all items of the other kinds. */
+        Order: {
+            order: string[];
+        };
+        Page_Course: {
+            /** @description The errors of the services that failed, in the shape of an error response. */
+            failed?: components["schemas"]["ErrorBody"][];
+            items: {
+                /** @description Teams: the channels in the own order. */
+                channels?: components["schemas"]["Team"][] | null;
+                /** @description Moodle: the course total once graded. */
+                grade?: string | null;
+                hidden: boolean;
+                /** @description `teams:{team}` or `moodle:{course}`; also its id in the prefs. */
+                id: string;
+                /** @description The own name, else the service's. */
+                name: string;
+                original: string;
+                /** @description Moodle: the short name. */
+                short?: string | null;
+                source: components["schemas"]["Service"];
+            }[];
+        };
+        Page_Task: {
+            /** @description The errors of the services that failed, in the shape of an error response. */
+            failed?: components["schemas"]["ErrorBody"][];
+            items: {
+                /** @description After this nothing can be handed in any more. */
+                closes?: string | null;
+                course: components["schemas"]["CourseRef"];
+                due?: string | null;
+                /** @description `teams:{class}:{assignment}` or `moodle:{course}:{cmid}`. */
+                id: string;
+                /** Format: double */
+                maxPoints?: number | null;
+                source: components["schemas"]["Service"];
+                state: components["schemas"]["TaskState"];
+                title: string;
+            }[];
+        };
         /**
          * @description The school service an error is about.
          * @enum {string}
          */
         Service: "microsoft" | "untis" | "moodle" | "digi4school";
+        Task: {
+            /** @description After this nothing can be handed in any more. */
+            closes?: string | null;
+            course: components["schemas"]["CourseRef"];
+            due?: string | null;
+            /** @description `teams:{class}:{assignment}` or `moodle:{course}:{cmid}`. */
+            id: string;
+            /** Format: double */
+            maxPoints?: number | null;
+            source: components["schemas"]["Service"];
+            state: components["schemas"]["TaskState"];
+            title: string;
+        };
+        /** @enum {string} */
+        TaskState: "open" | "submitted" | "returned" | "graded";
+        /** @description A team or channel as shown: `name` is the own display name (prefs), `original` Microsoft's. */
+        Team: {
+            /** @description A team's channels; a channel has none. */
+            channels?: components["schemas"]["Team"][] | null;
+            hidden: boolean;
+            id: string;
+            name: string;
+            original: string;
+        };
         "books.LoginInput": {
             password?: string;
             user?: string;
@@ -192,7 +350,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                service: components["schemas"]["Service"];
+                service: "microsoft" | "untis" | "moodle" | "digi4school";
             };
             cookie?: never;
         };
@@ -217,7 +375,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                service: components["schemas"]["Service"];
+                service: "microsoft" | "untis" | "moodle" | "digi4school";
             };
             cookie?: never;
         };
@@ -229,6 +387,26 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            default: components["responses"]["ErrorBody"];
+        };
+    };
+    courses: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_Course"];
+                };
             };
             default: components["responses"]["ErrorBody"];
         };
@@ -248,6 +426,77 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Me"];
+                };
+            };
+            default: components["responses"]["ErrorBody"];
+        };
+    };
+    set_order: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kind: "channel" | "chat" | "course" | "book" | "person";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Order"];
+            };
+        };
+        responses: {
+            /** @description Saved */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["ErrorBody"];
+        };
+    };
+    set_pref: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kind: "channel" | "chat" | "course" | "book" | "person";
+                item: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Change"];
+            };
+        };
+        responses: {
+            /** @description Saved */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["ErrorBody"];
+        };
+    };
+    tasks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_Task"];
                 };
             };
             default: components["responses"]["ErrorBody"];

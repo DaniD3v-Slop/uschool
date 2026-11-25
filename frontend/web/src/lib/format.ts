@@ -24,7 +24,7 @@ export function longTime(iso?: string | null): string {
 }
 
 /** "in 3 d", "today", "2 d late" relative to now, for due dates. */
-export function dueText(iso: string | null): { text: string; late: boolean; soon: boolean } {
+export function dueText(iso?: string | null): { text: string; late: boolean; soon: boolean } {
   if (!iso) return { text: 'No due date', late: false, soon: false }
   const d = new Date(iso)
   const days = Math.floor((d.getTime() - Date.now()) / 86_400_000)

@@ -10,6 +10,7 @@ use regex::Regex;
 use reqwest::Method;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use utoipa::ToSchema;
 
 use super::{Microsoft, check};
 use crate::{
@@ -32,13 +33,15 @@ pub struct RawTeam {
 }
 
 /// A team or channel as shown: `name` is the own display name (prefs), `original` Microsoft's.
-#[derive(Serialize)]
+#[derive(Serialize, ToSchema)]
 pub struct Team {
     pub id: String,
     pub name: String,
     pub original: String,
     pub hidden: bool,
+    /// A team's channels; a channel has none.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(no_recursion)]
     pub channels: Option<Vec<Team>>,
 }
 
