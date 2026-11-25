@@ -2,13 +2,13 @@
 
 use std::sync::LazyLock;
 
-use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
+use percent_encoding::{NON_ALPHANUMERIC, percent_decode_str, utf8_percent_encode};
 use regex::Regex;
-use reqwest::Method;
+use reqwest::{Method, header};
 use serde::Serialize;
 use serde_json::{Value, json};
 
-use super::{Microsoft, check, show, text};
+use super::{Microsoft, join, show, text};
 use crate::{
     error::{Error, Result, Service, truncate},
     prefs::{Kind, Prefs},
@@ -65,25 +65,30 @@ impl Microsoft {
     }
 
     /// The chat with `members` (user ids): the existing one-to-one chat with one person, else a new group chat.
+    /// Graph's `POST /chats` needs a scope the Teams token lacks, so this goes through the chat service as Teams does.
     pub async fn open_chat(&self, members: &[String]) -> Result<String> {
         if members.is_empty() || members.len() > MAX_MEMBERS || !members.iter().all(|m| USER_ID.is_match(m)) {
             return Err(Error::bad("Pick 1 to 20 people of the school"));
         }
 
         let me = self.me().await?.id;
-        let member = |id: &str| {
-            json!({
-                "@odata.type": "#microsoft.graph.aadUserConversationMember",
-                "roles": ["owner"],
-                "user@odata.bind": format!("{}users('{id}')", self.up.graph),
-            })
-        };
-        let kind = if members.len() == 1 { "oneOnOne" } else { "group" };
+        let member = |id: &str, role| json!({"id": format!("8:orgid:{id}"), "role": role});
         let all: Vec<Value> =
-            std::iter::once(me.as_str()).chain(members.iter().map(String::as_str)).map(member).collect();
-        let req = self.bearer(Method::POST, self.graph_url(&["chats"], None)).await?;
-        let chat: Value =
-            check(req.json(&json!({"chatType": kind, "members": all})).send().await?).await?.json().await?;
-        text(&chat["id"]).map(str::to_owned).ok_or_else(|| Error::upstream(Service::Microsoft, 502, "No chat id"))
+            std::iter::once(member(&me, "Admin")).chain(members.iter().map(|m| member(m, "User"))).collect();
+        let mut properties = json!({"threadType": "chat", "chatFilesIndexId": "2"});
+        if members.len() == 1 {
+            properties["fixedRoster"] = "true".into();
+            properties["uniquerosterthread"] = "true".into();
+        }
+
+        // A new thread answers with its address; an existing one redirects to itself, which names it.
+        let body = json!({"members": all, "properties": properties});
+        let res = self.chat(Method::POST, |b| Ok(join(b, &["v1", "threads"], None)), Some(body)).await?;
+        let location = res.headers().get(header::LOCATION).and_then(|l| l.to_str().ok()).map(str::to_owned);
+        let id = match location {
+            Some(l) => l.rsplit('/').next().map(|id| percent_decode_str(id).decode_utf8_lossy().into_owned()),
+            None => res.json::<Value>().await.ok().and_then(|d| text(&d["id"]).map(str::to_owned)),
+        };
+        id.filter(|id| id.starts_with("19:")).ok_or_else(|| Error::upstream(Service::Microsoft, 502, "No chat id"))
     }
 }

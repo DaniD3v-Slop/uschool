@@ -157,7 +157,7 @@ async fn chats_are_named_sorted_and_marked_unread() {
 async fn people_search_with_own_names_and_open_a_chat() {
     let mock = MockServer::start().await;
     tokens(&mock).await;
-    let ann = "11111111-2222-3333-4444-555555555555";
+    let (ann, bob) = ("11111111-2222-3333-4444-555555555555", "66666666-2222-3333-4444-555555555555");
     let user = json!({"class": "Person", "subclass": "OrganizationUser"});
     graph(&mock, "/graph/me/people", json!({"value": [
         {"id": ann, "displayName": "Ann Teacher", "personType": user, "scoredEmailAddresses": [{"address": "ann@school.at"}]},
@@ -167,9 +167,22 @@ async fn people_search_with_own_names_and_open_a_chat() {
     ]}))
     .await;
     graph(&mock, "/graph/me", json!({"id": "me-oid", "displayName": "Me"})).await;
-    Mock::given(method("POST"))
-        .and(path("/graph/chats"))
-        .respond_with(ResponseTemplate::new(201).set_body_json(json!({"id": "19:a_b@unq.gbl.spaces"})))
+    let one = "19:a_b@unq.gbl.spaces";
+    let threads =
+        |body: &str| Mock::given(method("POST")).and(path("/chat/v1/threads")).and(body_string_contains(body));
+    // A one-to-one chat redirects to the existing thread; a group answers with the new thread's address.
+    threads("uniquerosterthread")
+        .respond_with(
+            ResponseTemplate::new(303).insert_header("location", format!("{}/chat/v1/threads/{one}", mock.uri())),
+        )
+        .mount(&mock)
+        .await;
+    graph(&mock, &format!("/chat/v1/threads/{one}"), json!({"id": one})).await;
+    threads(bob)
+        .respond_with(
+            ResponseTemplate::new(201)
+                .insert_header("location", format!("{}/chat/v1/threads/19%3Anew%40thread.v2", mock.uri())),
+        )
         .mount(&mock)
         .await;
     let s = connected(&mock, Some("rt")).await;
@@ -196,19 +209,23 @@ async fn people_search_with_own_names_and_open_a_chat() {
     assert_eq!(search, ["\"an\"", "\"Ann-Marie x\""]);
 
     let open = |members: Value| json("POST", "/api/v1/microsoft/chats", json!({"members": members}));
-    assert_eq!(body_json(s.send(open(json!([ann]))).await).await, json!({"id": "19:a_b@unq.gbl.spaces"}));
-    let sent = bodies(&mock.received_requests().await.unwrap(), "/graph/chats");
-    assert_eq!(sent[0]["chatType"], "oneOnOne");
-    let bound: Vec<_> = sent[0]["members"].as_array().unwrap().iter().map(|m| m["user@odata.bind"].clone()).collect();
+    assert_eq!(body_json(s.send(open(json!([ann]))).await).await, json!({"id": one}));
+    assert_eq!(body_json(s.send(open(json!([ann, bob]))).await).await, json!({"id": "19:new@thread.v2"}));
+    let sent = bodies(&mock.received_requests().await.unwrap(), "/chat/v1/threads");
     assert_eq!(
-        bound,
-        [json!(format!("{}/graph/users('me-oid')", mock.uri())), json!(format!("{}/graph/users('{ann}')", mock.uri()))]
+        sent[0],
+        json!({
+            "members": [{"id": "8:orgid:me-oid", "role": "Admin"}, {"id": format!("8:orgid:{ann}"), "role": "User"}],
+            "properties": {"threadType": "chat", "chatFilesIndexId": "2", "fixedRoster": "true", "uniquerosterthread": "true"},
+        })
     );
+    assert_eq!(sent[1]["properties"], json!({"threadType": "chat", "chatFilesIndexId": "2"}));
+    assert_eq!(sent[1]["members"][2]["id"], format!("8:orgid:{bob}"));
 
     for bad in [json!([]), json!(["../me"]), json!(["c1"])] {
         assert_eq!(s.send(open(bad)).await.status(), 400);
     }
-    assert_eq!(bodies(&mock.received_requests().await.unwrap(), "/graph/chats").len(), 1);
+    assert_eq!(bodies(&mock.received_requests().await.unwrap(), "/chat/v1/threads").len(), 2);
 }
 
 #[tokio::test]
