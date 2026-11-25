@@ -123,6 +123,8 @@ impl Search {
     /// lower. Hidden courses are left out unless asked for.
     pub async fn find(&self, books: &Books, user: UserId, q: Query<'_>) -> Result<Found> {
         let query = fts_query(q.q);
+        // Nobody pages past the fused ranks.
+        let q = Query { offset: q.offset.min(DEPTH), ..q };
         let depth = (q.offset + q.limit + 1).min(DEPTH);
         let files = q.kind != Some(Kind::Book) && q.book.is_none() && !query.is_empty();
         let in_books = q.kind != Some(Kind::File) && q.course.is_none();
@@ -133,13 +135,11 @@ impl Search {
         let pages = if in_books { books.search(user, q.q, q.book, depth).await? } else { vec![] };
 
         let prefs = Prefs::load(&self.db, user)?;
-        let shown = |course: &str| q.course.is_some() || !prefs.hidden(PrefKind::Course, course);
         let mut fused: HashMap<String, (f64, Hit)> = HashMap::new();
         let rank = |r: usize| 1.0 / (60.0 + r as f64);
         let file_lists = [(text, true), (titles, false)];
         for (rows, with_text) in file_lists {
-            let rows = rows.into_iter().filter(|r| shown(&r.2));
-            for (r, (id, title, course, place, modified, at, page, snippet)) in rows.enumerate() {
+            for (r, (id, title, course, place, modified, at, page, snippet)) in rows.into_iter().enumerate() {
                 let e = fused.entry(id.clone()).or_insert_with(|| {
                     let place = prefs.name(PrefKind::Course, &course, &place);
                     let hit = Hit {
@@ -185,7 +185,7 @@ impl Search {
         Ok(Found { hits, next: more.then_some(q.offset + q.limit), syncing })
     }
 
-    /// The files whose text matches, best chunk each, and those whose name matches.
+    /// The files whose text matches, best chunk each, and those whose name matches; hidden courses only when asked for.
     async fn files(
         &self,
         user: UserId,
@@ -193,17 +193,31 @@ impl Search {
         course: Option<&str>,
         depth: usize,
     ) -> Result<(Vec<Row>, Vec<Row>)> {
+        let within = "i.user_id = ?2 AND (?3 IS NULL OR i.parent = ?3)
+             AND (?3 IS NOT NULL OR NOT EXISTS (SELECT 1 FROM item_prefs p
+                  WHERE p.user_id = ?2 AND p.kind = 'course' AND p.item = i.parent AND p.hidden))";
+        // Ranked whole, then each file's best chunk, so one file's many chunks don't push the others out; the snippet
+        // only for the hits.
         let text_sql = format!(
-            "SELECT i.ref, i.title, i.parent, i.place, i.modified, c.at, c.page,
+            "WITH ranked AS MATERIALIZED (
+                 SELECT c.rowid AS chunk, i.ref, i.title, i.parent, i.place, i.modified, c.at, c.page,
+                     bm25(chunks_fts) AS score
+                 FROM chunks_fts JOIN chunks c ON c.rowid = chunks_fts.rowid JOIN items i ON i.doc_id = c.doc_id
+                 WHERE chunks_fts MATCH ?1 AND {within}),
+             best AS (
+                 SELECT * FROM (SELECT *, row_number() OVER (PARTITION BY ref ORDER BY score) AS n FROM ranked)
+                 WHERE n = 1 ORDER BY score LIMIT ?4)
+             SELECT b.ref, b.title, b.parent, b.place, b.modified, b.at, b.page,
                  snippet(chunks_fts, 0, '{MARK_ON}', '{MARK_OFF}', '…', 14)
-             FROM chunks_fts JOIN chunks c ON c.rowid = chunks_fts.rowid JOIN items i ON i.doc_id = c.doc_id
-             WHERE chunks_fts MATCH ?1 AND i.user_id = ?2 AND (?3 IS NULL OR i.parent = ?3)
-             ORDER BY bm25(chunks_fts) LIMIT ?4"
+             FROM best b JOIN chunks_fts ON chunks_fts.rowid = b.chunk
+             WHERE chunks_fts MATCH ?1 ORDER BY b.score"
         );
-        let title_sql = "SELECT i.ref, i.title, i.parent, i.place, i.modified, '', NULL, ''
+        let title_sql = format!(
+            "SELECT i.ref, i.title, i.parent, i.place, i.modified, '', NULL, ''
              FROM items_fts JOIN items i ON i.rowid = items_fts.rowid
-             WHERE items_fts MATCH ?1 AND i.user_id = ?2 AND (?3 IS NULL OR i.parent = ?3)
-             ORDER BY bm25(items_fts) LIMIT ?4";
+             WHERE items_fts MATCH ?1 AND {within}
+             ORDER BY bm25(items_fts) LIMIT ?4"
+        );
         let db = self.db.clone();
         let course = course.map(str::to_owned);
         // A common word matches many chunks: too long for an async worker.
@@ -217,15 +231,11 @@ impl Search {
                         })?
                         .collect()
                 };
-                // Several chunks of one file match: fetch more, keep each file's best.
-                let mut seen = HashSet::new();
-                let mut text = run(&text_sql, depth * 4)?;
-                text.retain(|r| seen.insert(r.0.clone()));
-                text.truncate(depth);
+                let mut text = run(&text_sql, depth)?;
                 for r in &mut text {
                     r.7 = r.7.split_whitespace().collect::<Vec<_>>().join(" ");
                 }
-                Ok((text, run(title_sql, depth)?))
+                Ok((text, run(&title_sql, depth)?))
             })
         })
         .await

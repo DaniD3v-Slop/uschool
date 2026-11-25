@@ -376,7 +376,8 @@ async fn failed_files_wait_before_the_next_try_and_refused_ones_until_they_chang
 #[tokio::test]
 async fn a_text_file_that_comes_as_pdf_is_read_as_pdf() {
     let (mock, s) = with_extractor(Some("/extract")).await;
-    let items = json!([{"id": "root", "name": "root", "folder": {}, "root": {}}, file("f4", "Brief.rtf", "text/rtf", "h4")]);
+    let items =
+        json!([{"id": "root", "name": "root", "folder": {}, "root": {}}, file("f4", "Brief.rtf", "text/rtf", "h4")]);
     Mock::given(path(format!("{DRIVE}/root/delta")))
         .respond_with(ResponseTemplate::new(200).set_body_json(page(&mock, items, "t2")))
         .mount(&mock)
@@ -399,4 +400,53 @@ async fn a_text_file_that_comes_as_pdf_is_read_as_pdf() {
     let found = search(&s, "q=eltern").await;
     assert_eq!((&found["hits"][0]["id"], &found["hits"][0]["page"]), (&json!("drive:b!d:f4"), &Value::Null));
     assert_eq!(ids(&search(&s, "q=endobj").await), Vec::<&str>::new());
+}
+
+/// A user with a sync just stamped, so a search starts none, and an item with `doc` as its text.
+fn item(s: &common::Server, id: &str, course: &str, title: &str, doc: Option<i64>) {
+    let user = common::local_user(s);
+    let sync =
+        "INSERT OR IGNORE INTO cursors (user_id, source, cursor, synced_at) VALUES (?1, 'sync', NULL, unixepoch())";
+    let sql = "INSERT INTO items (user_id, ref, kind, parent, place, title, mime, version, size, doc_id)
+               VALUES (?1, ?2, 'file', ?3, 'P', ?4, 'text/plain', 'v', 9, ?5)";
+    s.app.db.write(|c| c.execute(sync, [user]).and_then(|_| c.execute(sql, (user, id, course, title, doc)))).unwrap();
+}
+
+fn doc(s: &common::Server, hash: &str, texts: &[&str]) -> i64 {
+    s.app
+        .db
+        .write(|c| {
+            c.execute("INSERT INTO docs (hash) VALUES (?1)", [hash.as_bytes()])?;
+            let doc = c.last_insert_rowid();
+            for (n, t) in texts.iter().enumerate() {
+                c.execute("INSERT INTO chunks (doc_id, n, at, text) VALUES (?1, ?2, '', ?3)", (doc, n as i64, t))?;
+            }
+            Ok(doc)
+        })
+        .unwrap()
+}
+
+#[tokio::test]
+async fn hidden_courses_and_files_with_many_matches_crowd_out_no_hits() {
+    let s = common::server(&[]);
+    for n in 0..30 {
+        item(&s, &format!("drive:b!h:{n}"), "teams:hid", "Blatt", None);
+    }
+    item(&s, "drive:b!v:1", "teams:vis", "Blatt grün rot gelb blau", None);
+    let hide = json("PUT", "/api/v1/prefs/course/teams:hid", json!({"hidden": true}));
+    assert_eq!(s.send(hide).await.status(), 204);
+    assert_eq!(ids(&search(&s, "q=blatt").await), ["drive:b!v:1"]);
+
+    let many = doc(&s, "h1", &["Photosynthese"; 100]);
+    let long = format!("{} Photosynthese {}", "Wort ".repeat(200), "Satz ".repeat(200));
+    let one = doc(&s, "h2", &[&long]);
+    item(&s, "drive:b!d:f1", "teams:vis", "eins.txt", Some(many));
+    item(&s, "drive:b!d:f2", "teams:vis", "zwei.txt", Some(one));
+    let found = search(&s, "q=photosynthese").await;
+    let mut found = ids(&found);
+    found.sort();
+    assert_eq!(found, ["drive:b!d:f1", "drive:b!d:f2"]);
+
+    let res = s.get("/api/v1/search?q=blatt&cursor=18446744073709551615").await;
+    assert_eq!(body_json(res).await["hits"], json!([]));
 }
