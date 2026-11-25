@@ -191,6 +191,24 @@ async fn files_are_found_by_name_and_text_in_teams_and_moodle() {
 }
 
 #[tokio::test]
+async fn course_files_rank_before_equally_good_book_pages() {
+    let (mock, s) = both().await;
+    first_delta(&mock).await;
+    let user = common::local_user(&s);
+    s.app
+        .db
+        .write(|c| {
+            c.execute("INSERT INTO books (user_id, id, code, title, publisher, state) VALUES (?1, 1, 'c', 'Aa Bio', 'p', 'ready')", [user])?;
+            c.execute("INSERT INTO book_pages (user_id, book_id, n, label, runs, text) VALUES (?1, 1, 1, '7', '[]', 'Das Chlorophyll im Blatt.')", [user])
+        })
+        .unwrap();
+
+    let found = search(&s, "q=chlorophyll").await;
+    let kinds: Vec<&str> = found["hits"].as_array().unwrap().iter().map(|h| h["kind"].as_str().unwrap()).collect();
+    assert_eq!(kinds, ["file", "book"]);
+}
+
+#[tokio::test]
 async fn a_sync_follows_the_delta_and_drops_gone_files_and_their_text() {
     let (mock, s) = both().await;
     first_delta(&mock).await;

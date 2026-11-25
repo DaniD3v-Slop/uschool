@@ -26,6 +26,9 @@ use crate::{
 /// Ranks past this offset aren't fused; nobody pages that deep.
 const DEPTH: usize = 200;
 
+/// Book pages rank as if this many files came before them: course files are what a search is mostly for.
+const BOOKS_AFTER: usize = 10;
+
 pub struct Search {
     db: Arc<Db>,
     /// Syncs at once, over all users.
@@ -94,8 +97,8 @@ impl Search {
         self.running.lock().expect("lock").contains(&user)
     }
 
-    /// Hits by reciprocal rank fusion of file text, file titles and book pages, each ranked by BM25. Hidden courses
-    /// are left out unless asked for.
+    /// Hits by reciprocal rank fusion of file text, file titles and book pages, each ranked by BM25, books a bit
+    /// lower. Hidden courses are left out unless asked for.
     pub async fn find(&self, books: &Books, user: UserId, q: Query<'_>) -> Result<Found> {
         let query = fts_query(q.q);
         let depth = (q.offset + q.limit + 1).min(DEPTH);
@@ -147,7 +150,7 @@ impl Search {
                 snippet: p.snippet,
                 modified: None,
             };
-            fused.insert(format!("book:{}:{}", p.book, p.page), (rank(r), hit));
+            fused.insert(format!("book:{}:{}", p.book, p.page), (rank(r + BOOKS_AFTER), hit));
         }
 
         let mut hits: Vec<(f64, Hit)> = fused.into_values().collect();

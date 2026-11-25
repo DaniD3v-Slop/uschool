@@ -229,7 +229,7 @@ Words match as in the book search (prefixes, all words, accents ignored, ß = ss
 
 | Route | What |
 |---|---|
-| `GET /api/v1/search?q=&kind=&course=&book=&limit=&cursor=` | `{hits[], next, syncing}`, best first (the text, name and book page rankings fused). A hit is `{kind (file, book), id, title, course, place, at, page, snippet, modified}`: `id` a file id or book id, `course` and `place` the file's course id and own course name, `at` where (`line 12`, or the printed page with `page` the viewer page), `snippet` with `\x02...\x03` around the words, empty for a name match. `kind` and `course` (`teams:{team}`, `moodle:{course}`) or `book` narrow it; hidden courses show only when asked for by `course`. `limit` 20, at most 50; `next` is the `cursor` of the next page, up to 200 hits. `syncing`: a sync runs and more hits may follow |
+| `GET /api/v1/search?q=&kind=&course=&book=&limit=&cursor=` | `{hits[], next, syncing}`, best first (the text, name and book page rankings fused, course files a bit ahead of book pages). A hit is `{kind (file, book), id, title, course, place, at, page, snippet, modified}`: `id` a file id or book id, `course` and `place` the file's course id and own course name, `at` where (`line 12`, or the printed page with `page` the viewer page), `snippet` with `\x02...\x03` around the words, empty for a name match. `kind` and `course` (`teams:{team}`, `moodle:{course}`) or `book` narrow it; hidden courses show only when asked for by `course`. `limit` 20, at most 50; `next` is the `cursor` of the next page, up to 200 hits. `syncing`: a sync runs and more hits may follow |
 | `POST /api/v1/search/sync` | syncs now unless a sync started in the last 10 minutes: 202 |
 
 ## MCP
