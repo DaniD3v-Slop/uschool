@@ -44,6 +44,12 @@ export const SCOPE_TEXT: Record<Scope, string> = {
   vote: 'Answer Moodle choices',
 }
 
+/** Scopes that act on the school accounts; the rest only read. */
+export const WRITE_SCOPES = new Set<Scope>(['send', 'mail_send', 'edit', 'delete', 'upload', 'remove_file', 'toggle_turn_in', 'excuse', 'vote'])
+
+/** Every scope, reads first. */
+export const SCOPES = Object.keys(SCOPE_TEXT) as Scope[]
+
 /** The lists that take an own name, a hidden flag and an own order. */
 export type PrefKind = 'channel' | 'chat' | 'course' | 'book' | 'person'
 
@@ -120,6 +126,7 @@ export const api = {
   oauthAllow: (id: string, scopes: Scope[]) => post<Schemas['oauth.Answer']>(`/api/v1/oauth/requests/${enc(id)}`, { scopes }),
   oauthDeny: (id: string) => request<Schemas['oauth.Answer']>(`/api/v1/oauth/requests/${enc(id)}`, { method: 'DELETE' }),
   grants: () => request<Schemas['oauth.Grant'][]>('/api/v1/oauth/grants'),
+  changeGrant: (id: number, scopes: Scope[]) => put(`/api/v1/oauth/grants/${id}`, { scopes }),
   endGrant: (id: number) => request<void>(`/api/v1/oauth/grants/${id}`, { method: 'DELETE' }),
   chats: () => request<Chat[]>('/api/v1/microsoft/chats'),
   messages: (id: string, cursor?: string) =>

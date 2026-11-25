@@ -257,6 +257,18 @@ async fn the_website_lists_and_ends_grants() {
     assert_eq!(grants[0]["scopes"], json!(["files", "edit"]));
 
     let id = grants[0]["id"].as_i64().unwrap();
+    // New scopes hold for the token at once.
+    let token = tokens["access_token"].as_str().unwrap();
+    assert!(tool_names(&s, token).await.contains(&"edit".to_owned()));
+    let change = json("PUT", &format!("/api/v1/oauth/grants/{id}"), json!({"scopes": ["books"]}));
+    assert_eq!(s.send(change).await.status(), 204);
+    assert_eq!(body_json(s.get("/api/v1/oauth/grants").await).await[0]["scopes"], json!(["books"]));
+    assert_eq!(tool_names(&s, token).await, ["list", "read", "search"]);
+    let none = json("PUT", &format!("/api/v1/oauth/grants/{id}"), json!({"scopes": []}));
+    assert_eq!(s.send(none).await.status(), 400);
+    let unknown = json("PUT", "/api/v1/oauth/grants/999", json!({"scopes": ["books"]}));
+    assert_eq!(s.send(unknown).await.status(), 404);
+
     assert_eq!(s.send(json("DELETE", &format!("/api/v1/oauth/grants/{id}"), json!({}))).await.status(), 204);
     assert_eq!(s.send(mcp(tokens["access_token"].as_str().unwrap(), json!({}))).await.status(), 401);
     assert_eq!(body_json(s.get("/api/v1/oauth/grants").await).await, json!([]));

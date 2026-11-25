@@ -505,7 +505,7 @@ struct Answer {
 }
 
 pub fn api_routes() -> OpenApiRouter<App> {
-    OpenApiRouter::new().routes(routes!(request, allow, deny)).routes(routes!(grants)).routes(routes!(revoke))
+    OpenApiRouter::new().routes(routes!(request, allow, deny)).routes(routes!(grants)).routes(routes!(change, revoke))
 }
 
 fn gone() -> Error {
@@ -695,6 +695,31 @@ async fn grants(State(app): State<App>, user: UserId) -> Result<axum::Json<Vec<G
         .collect()
     })?;
     Ok(axum::Json(grants))
+}
+
+/// Gives a grant these scopes: its tokens get them at once.
+#[utoipa::path(
+    put,
+    path = "/api/v1/oauth/grants/{id}",
+    params(("id" = i64, Path)),
+    request_body = Consent,
+    responses((status = 204, description = "Changed"))
+)]
+async fn change(
+    State(app): State<App>,
+    user: UserId,
+    Path(id): Path<i64>,
+    Json(c): Json<Consent>,
+) -> Result<StatusCode> {
+    let scopes: Vec<Scope> = Scope::ALL.into_iter().filter(|s| c.scopes.contains(s)).collect();
+    if scopes.is_empty() {
+        return Err(Error::bad("Pick at least one scope"));
+    }
+    let sql = "UPDATE oauth_grants SET scopes = ?1 WHERE id = ?2 AND user_id = ?3";
+    if app.db.write(|c| c.execute(sql, (scope_string(scopes), id, user)))? == 0 {
+        return Err(Error::not_found("No such app"));
+    }
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// Ends a grant: its tokens stop working at once.

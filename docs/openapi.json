@@ -1752,6 +1752,39 @@
       }
     },
     "/api/v1/oauth/grants/{id}": {
+      "put": {
+        "summary": "Gives a grant these scopes: its tokens get them at once.",
+        "operationId": "change",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/oauth.Consent"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Changed"
+          },
+          "default": {
+            "$ref": "#/components/responses/ErrorBody"
+          }
+        }
+      },
       "delete": {
         "summary": "Ends a grant: its tokens stop working at once.",
         "operationId": "revoke",

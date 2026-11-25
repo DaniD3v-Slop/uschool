@@ -247,6 +247,7 @@ OAuth 2.1 for public clients (MCP authorization 2025-11-25): PKCE S256, `resourc
 | POST | `/api/v1/oauth/requests/{id}` | `{scopes}` (at least one): `{redirect}` back to the client with `code`, `state`, `iss` |
 | DELETE | `/api/v1/oauth/requests/{id}` | `{redirect}` with `error=access_denied` |
 | GET | `/api/v1/oauth/grants` | connected apps: `[{id, name, clientId, scopes, createdAt, usedAt}]`, last used first |
+| PUT | `/api/v1/oauth/grants/{id}` | `{scopes}` (at least one): the app's tokens get these scopes at once, 204; 404 for another user's |
 | DELETE | `/api/v1/oauth/grants/{id}` | ends the grant and its tokens: 204 |
 
 A `client_id` is either an id from `/oauth/register` or the https URL of a client metadata document (public addresses only, no redirects, at most 16 KB, cached 10 minutes); `site` is its host. Loopback redirect URIs match on any port. Codes and consent requests last 10 minutes and work once. Access tokens last an hour; refresh tokens 30 days from their last use and rotate on every use, and a reused one ends the grant. Token errors are `{error, error_description}` (RFC 6749). A user keeps at most 50 grants; the least recently used goes first.

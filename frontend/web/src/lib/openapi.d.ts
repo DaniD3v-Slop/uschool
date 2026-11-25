@@ -770,7 +770,8 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        put?: never;
+        /** Gives a grant these scopes: its tokens get them at once. */
+        put: operations["change"];
         post?: never;
         /** Ends a grant: its tokens stop working at once. */
         delete: operations["revoke"];
@@ -3186,6 +3187,31 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["oauth.Grant"][];
                 };
+            };
+            default: components["responses"]["ErrorBody"];
+        };
+    };
+    change: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["oauth.Consent"];
+            };
+        };
+        responses: {
+            /** @description Changed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             default: components["responses"]["ErrorBody"];
         };
