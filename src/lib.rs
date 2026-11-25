@@ -13,6 +13,7 @@ pub mod list;
 pub mod mcp;
 pub mod microsoft;
 pub mod moodle;
+pub mod oauth;
 pub mod openapi;
 pub mod prefs;
 pub mod store;
@@ -59,6 +60,8 @@ pub struct Inner {
     pub moodle: moodle::Moodle,
     pub books: books::Books,
     pub uploads: uploads::Uploads,
+    /// None without `PUBLIC_URL`; the MCP needs it.
+    pub oauth: Option<oauth::Oauth>,
 }
 
 impl Deref for App {
@@ -90,6 +93,7 @@ impl App {
             // Its own connection: storing a book's text is one long write that must not hold up every request.
             books: books::Books::new(&config, Arc::new(Db::open(&config.data_dir.join("school.db"))?)),
             uploads,
+            oauth: oauth::Oauth::new(&config, db.clone())?,
             db,
             config,
         })))
@@ -108,7 +112,7 @@ pub fn router(app: App) -> Router {
         .merge(courses::routes())
         .merge(file::routes())
         .merge(uploads::routes())
-        .merge(mcp::token_routes())
+        .merge(oauth::api_routes())
         .split_for_parts();
     let api = Bytes::from(openapi::finish(api).to_pretty_json().expect("the API description serializes"));
     let guarded = guarded
@@ -118,6 +122,7 @@ pub fn router(app: App) -> Router {
     let all = Router::new()
         .route("/healthz", get(|| async { Json(json!({"ok": true})) }))
         .merge(auth::routes())
+        .merge(oauth::routes())
         .merge(guarded)
         .merge(mcp::routes(&app))
         .merge(web::website(&app));

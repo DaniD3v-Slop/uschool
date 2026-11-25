@@ -5,7 +5,8 @@ import { toast } from 'sonner'
 import { Avatar } from '@/components/Avatar'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { api, errorText, type Service } from '@/lib/api'
+import { api, errorText, SCOPE_TEXT, type Service } from '@/lib/api'
+import { shortTime } from '@/lib/format'
 import { forgetMoodle } from '@/lib/moodle'
 import { q, queryClient } from '@/lib/query'
 
@@ -54,6 +55,7 @@ export function SettingsPage() {
           </Button>
         )}
       </section>
+      <ConnectedApps />
       {LOGINS.map((l) => (
         <LoginCard key={l.service} {...l} />
       ))}
@@ -171,6 +173,46 @@ function LoginCard({ service, title, fields, keepsPassword, cached }: (typeof LO
           </div>
         </form>
       )}
+    </section>
+  )
+}
+
+/** Apps that use the MCP for this user, each until it is disconnected. */
+function ConnectedApps() {
+  const qc = useQueryClient()
+  const grants = useQuery(q.grants()).data
+  if (!grants) return null
+
+  const end = async (id: number) => {
+    try {
+      await api.endGrant(id)
+      await qc.invalidateQueries({ queryKey: ['grants'] })
+    } catch (e) {
+      toast.error(errorText(e))
+    }
+  }
+
+  return (
+    <section className="mt-3 rounded-xl bg-card p-4">
+      <span className="block font-medium">Connected apps</span>
+      {grants.length === 0 && (
+        <span className="block text-sm text-muted-foreground">
+          None. MCP clients connect to <span className="font-mono">{location.origin}/api/mcp</span>
+        </span>
+      )}
+      {grants.map((g) => (
+        <div key={g.id} className="mt-3 flex items-center gap-3">
+          <span className="min-w-0 flex-1">
+            <span className="block truncate">{g.name}</span>
+            <span className="block text-sm text-muted-foreground">
+              Last used {shortTime(new Date(g.usedAt * 1000).toISOString())} · {g.scopes.map((s) => SCOPE_TEXT[s]).join(', ')}
+            </span>
+          </span>
+          <Button variant="secondary" size="sm" onClick={() => void end(g.id)}>
+            Disconnect
+          </Button>
+        </div>
+      ))}
     </section>
   )
 }

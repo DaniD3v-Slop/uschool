@@ -60,7 +60,8 @@ fn redirect(canonical: &str, req: &Request) -> Option<String> {
     if req.method() != Method::GET
         || path.starts_with("/api/")
         || path.starts_with("/auth/")
-        || path.starts_with("/oauth2/")
+        || path.starts_with("/oauth/")
+        || path.starts_with("/.well-known/")
         || path == "/healthz"
     {
         return None;

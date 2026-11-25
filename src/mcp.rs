@@ -1,36 +1,36 @@
-//! MCP server (AI-written): streamable HTTP at /api/mcp, stateless with JSON answers, behind a per-user bearer token
-//! instead of the app login. Tools live next to the code they call (`microsoft::tools`) and act for the token's user.
-//! Provisional until the MCP design is agreed with the user.
+//! MCP server (AI-written): streamable HTTP at /api/mcp, stateless with JSON answers, behind OAuth access tokens
+//! (`oauth`). Tools live next to the code they call (`microsoft::tools`), act for the token's user and are left out
+//! when the token lacks their scope.
 
 use std::sync::Arc;
 
 use axum::{
-    Json, Router,
+    Router,
     extract::{Request, State},
-    http::{HeaderMap, StatusCode, header, request::Parts},
+    http::{HeaderMap, header, request::Parts},
     middleware::{self, Next},
     response::{IntoResponse, Response},
 };
 use rmcp::{
-    ServerHandler,
-    handler::server::router::tool::ToolRouter,
+    ErrorData, RoleServer, ServerHandler,
+    handler::server::{router::tool::ToolRouter, tool::ToolCallContext},
+    model::{
+        CacheScope, CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, ListToolsResult,
+        PaginatedRequestParams, ProtocolVersion, ResultType,
+    },
+    service::RequestContext,
     tool_handler,
     transport::streamable_http_server::{
         StreamableHttpServerConfig, StreamableHttpService, session::local::LocalSessionManager,
     },
 };
-use rusqlite::OptionalExtension;
-use serde::Serialize;
-use serde_json::json;
-use utoipa::ToSchema;
-use utoipa_axum::{router::OpenApiRouter, routes};
 
 use crate::{
     App,
     db::UserId,
-    error::{Error, Result},
+    error::Error,
     microsoft::Microsoft,
-    store,
+    oauth::{Access, Scope},
 };
 
 pub type ToolResult = Result<String, String>;
@@ -66,7 +66,59 @@ impl Mcp {
         turn_in, undo_turn_in. Every write (send, edit, delete, turn in, remove) changes the real school account: only \
         on the user's word."
 )]
-impl ServerHandler for Mcp {}
+impl ServerHandler for Mcp {
+    async fn list_tools(
+        &self,
+        _: Option<PaginatedRequestParams>,
+        context: RequestContext<RoleServer>,
+    ) -> Result<ListToolsResult, ErrorData> {
+        let cache_hints = context.protocol_version().is_some_and(|v| v >= ProtocolVersion::V_2026_07_28);
+        let tools = self.router.list_all().into_iter().filter(|t| granted(&context, &t.name)).collect();
+        Ok(ListToolsResult {
+            result_type: Some(ResultType::COMPLETE),
+            tools,
+            meta: None,
+            next_cursor: None,
+            ttl_ms: cache_hints.then_some(0),
+            // The list depends on the token's scopes.
+            cache_scope: cache_hints.then_some(CacheScope::Private),
+        })
+    }
+
+    async fn call_tool(
+        &self,
+        request: CallToolRequestParams,
+        context: RequestContext<RoleServer>,
+    ) -> Result<CallToolResponse, ErrorData> {
+        if self.router.has_route(&request.name) && !granted(&context, &request.name) {
+            let text = format!("Not granted: connect the app again and allow {}", request.name);
+            return Ok(CallToolResult::error(vec![ContentBlock::text(text)]).into());
+        }
+        self.router.call(ToolCallContext::new(self, request, context)).await
+    }
+}
+
+/// The scope a tool needs; a tool without one is never shown.
+fn scope(tool: &str) -> Option<Scope> {
+    Some(match tool {
+        "list_assignments" | "get_assignment" => Scope::Tasks,
+        "list_teams" => Scope::Courses,
+        "list_chats" => Scope::Chats,
+        "read_messages" => Scope::Messages,
+        "list_files" => Scope::Files,
+        "send_message" => Scope::Send,
+        "edit_message" => Scope::Edit,
+        "delete_message" => Scope::Delete,
+        "remove_assignment_file" => Scope::RemoveFile,
+        "turn_in" | "undo_turn_in" => Scope::ToggleTurnIn,
+        _ => return None,
+    })
+}
+
+fn granted(context: &RequestContext<RoleServer>, tool: &str) -> bool {
+    let access = context.extensions.get::<Parts>().and_then(|p| p.extensions.get::<Access>());
+    access.zip(scope(tool)).is_some_and(|(a, s)| a.scopes.contains(&s))
+}
 
 pub fn routes(app: &App) -> Router<App> {
     let router = Arc::new(Mcp::microsoft_tools());
@@ -87,49 +139,18 @@ pub fn routes(app: &App) -> Router<App> {
     Router::new().route_service("/api/mcp", service).route_layer(middleware::from_fn_with_state(app.clone(), bearer))
 }
 
-/// Finds the token's user by the token's hash and hands it to the tools as a request extension.
+/// Finds the token's grant and hands its user and scopes to the tools as request extensions.
 async fn bearer(State(app): State<App>, headers: HeaderMap, mut req: Request, next: Next) -> Response {
+    let Some(oauth) = &app.oauth else { return Error::not_found("The MCP needs PUBLIC_URL").into_response() };
     let token = headers.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()?.strip_prefix("Bearer "));
-    let user = token.map_or(Ok(None), |t| {
-        app.db.read(|c| {
-            c.query_row("SELECT user_id FROM mcp_tokens WHERE token_hash = ?1", [store::hash(t)], |r| {
-                r.get::<_, UserId>(0)
-            })
-            .optional()
-        })
-    });
-    match user {
-        Ok(Some(user)) => {
-            req.extensions_mut().insert(user);
+    let Some(token) = token else { return oauth.challenge(false) };
+    match oauth.access(&app.db, token) {
+        Ok(Some(access)) => {
+            req.extensions_mut().insert(access.user);
+            req.extensions_mut().insert(access);
             next.run(req).await
         }
-        Ok(None) => (StatusCode::UNAUTHORIZED, Json(json!({"error": "unauthorized"}))).into_response(),
+        Ok(None) => oauth.challenge(true),
         Err(e) => e.into_response(),
     }
-}
-
-/// `POST /api/v1/mcp/token` (app login): a new token for the user; the old one stops working.
-pub fn token_routes() -> OpenApiRouter<App> {
-    OpenApiRouter::new().routes(routes!(new_token))
-}
-
-#[derive(Serialize, ToSchema)]
-#[schema(as = mcp::Token)]
-struct Token {
-    /// The bearer token for `/api/mcp`, shown once.
-    token: String,
-}
-
-/// A new MCP token; the previous one stops working.
-#[utoipa::path(post, path = "/api/v1/mcp/token", responses((status = 200, body = Token)))]
-async fn new_token(State(app): State<App>, user: UserId) -> Result<Json<Token>> {
-    let token = store::token(36);
-    app.db.write(|c| {
-        c.execute(
-            "INSERT INTO mcp_tokens (token_hash, user_id) VALUES (?1, ?2)
-             ON CONFLICT (user_id) DO UPDATE SET token_hash = excluded.token_hash",
-            (store::hash(&token), user),
-        )
-    })?;
-    Ok(Json(Token { token }))
 }

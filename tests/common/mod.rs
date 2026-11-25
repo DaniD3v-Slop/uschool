@@ -103,3 +103,87 @@ pub fn set_cookie(res: &Response<Body>, name: &str) -> String {
         .find(|v| v.starts_with(&prefix))
         .unwrap_or_else(|| panic!("no {name} cookie"))
 }
+
+/// A form POST, as OAuth clients send to the token endpoint.
+pub fn form(path: &str, pairs: &[(&str, &str)]) -> Request<Body> {
+    let body = url::form_urlencoded::Serializer::new(String::new()).extend_pairs(pairs).finish();
+    Request::post(path).header("content-type", "application/x-www-form-urlencoded").body(Body::from(body)).unwrap()
+}
+
+/// The PKCE verifier of the test clients and its S256 challenge.
+pub const VERIFIER: &str = "a-test-verifier-that-is-long-enough-for-pkce-43";
+
+pub fn challenge(verifier: &str) -> String {
+    use base64::Engine;
+    use sha2::Digest;
+    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(sha2::Sha256::digest(verifier))
+}
+
+/// Starts an authorization for `client` and returns the consent request id (the local user is signed in).
+pub async fn authorize(s: &Server, client: &str, redirect: &str, scope: &str) -> String {
+    let query = url::form_urlencoded::Serializer::new(String::new())
+        .extend_pairs([
+            ("response_type", "code"),
+            ("client_id", client),
+            ("redirect_uri", redirect),
+            ("code_challenge", &challenge(VERIFIER)),
+            ("code_challenge_method", "S256"),
+            ("state", "st"),
+            ("scope", scope),
+            ("resource", "https://school.example/api/mcp"),
+        ])
+        .finish();
+    let res = s.get(&format!("/oauth/authorize?{query}")).await;
+    assert_eq!(res.status(), 303, "{:?}", body_json(res).await);
+    header(&res, "location").strip_prefix("/consent?request=").unwrap().to_owned()
+}
+
+/// Grants a consent request and returns the code from the redirect back to the client.
+pub async fn consent(s: &Server, request: &str, scopes: &[&str]) -> String {
+    let res = s.send(json("POST", &format!("/api/v1/oauth/requests/{request}"), serde_json::json!({"scopes": scopes})));
+    let answer = body_json(res.await).await;
+    let to = url::Url::parse(answer["redirect"].as_str().unwrap()).unwrap();
+    to.query_pairs().find(|(k, _)| k == "code").unwrap().1.into_owned()
+}
+
+/// Tokens for a newly registered client with these scopes: registration, consent and the code exchange.
+pub async fn mcp_tokens(s: &Server, scopes: &[&str]) -> serde_json::Value {
+    let redirect = "http://127.0.0.1:4000/cb";
+    let reg = json("POST", "/oauth/register", serde_json::json!({"client_name": "Test", "redirect_uris": [redirect]}));
+    let client = body_json(s.send(reg).await).await["client_id"].as_str().unwrap().to_owned();
+    let code = consent(s, &authorize(s, &client, redirect, "").await, scopes).await;
+    let res = s
+        .send(form(
+            "/oauth/token",
+            &[
+                ("grant_type", "authorization_code"),
+                ("code", &code),
+                ("client_id", &client),
+                ("code_verifier", VERIFIER),
+            ],
+        ))
+        .await;
+    let mut tokens = body_json(res).await;
+    tokens["client_id"] = client.into();
+    tokens
+}
+
+/// A JSON-RPC call to the MCP server with this access token.
+pub fn mcp(token: &str, body: serde_json::Value) -> Request<Body> {
+    Request::post("/api/mcp")
+        .header("host", "school.example")
+        .header("authorization", format!("Bearer {token}"))
+        .header("content-type", "application/json")
+        .header("accept", "application/json, text/event-stream")
+        .header("mcp-protocol-version", "2025-06-18")
+        .body(Body::from(body.to_string()))
+        .unwrap()
+}
+
+/// The tool names a token sees.
+pub async fn tool_names(s: &Server, token: &str) -> Vec<String> {
+    let list =
+        body_json(s.send(mcp(token, serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}))).await)
+            .await;
+    list["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap().to_owned()).collect()
+}

@@ -119,6 +119,14 @@ AI-written (fullslop mode).
   one list (channels per team). Listings return `name`, `original` and `hidden` and come in the own order: ordered
   items first, the rest in the service's order. Hidden means muted where there is unread state. The website moves rows
   through Move up and Move down in the same context menu as Rename and Hide.
+- MCP OAuth: a narrow authorization server of its own (oauth-as 1.1 is three months old with one maintainer and
+  wants a 20-method storage trait). Issuer is `PUBLIC_URL`, resource `PUBLIC_URL/api/mcp`; public clients only
+  (PKCE S256, no secrets). Clients come as metadata document URLs (https, public addresses only, no redirects,
+  16 KB, cached 10 minutes) or through `/oauth/register`. Loopback redirect URIs may use any port. Access tokens
+  last an hour, refresh tokens 30 days from their last use and rotate; a reused refresh token ends its grant.
+  Codes and consent requests live in memory for 10 minutes. The consent page `/consent` asks for read scopes
+  ticked and write scopes unticked, plus whatever the client asked for. Ungranted tools are left out of
+  `tools/list`, and calling one answers a tool error. Settings lists the grants under Connected apps.
 - Embeddings for unified search: the user suggested trying the PPLX v2 Context 0.6B model, later (2026-11-24).
 - One crate at the repo root: axum, tokio, reqwest (rustls), rusqlite (bundled, FTS5), rmcp for MCP, typst for the letter PDF,
   pdf_oxide for PDF text, scraper for Moodle HTML, wiremock for upstream mocks in tests.

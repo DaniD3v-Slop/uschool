@@ -59,4 +59,4 @@ backup:
 # Rebuilds the local instance at http://127.0.0.1:8788 on the same data, after a backup.
 local: (container local_image) backup
     podman rm -f school-local
-    podman run -d --name school-local --read-only --cap-drop ALL --security-opt no-new-privileges --memory 512m -p 127.0.0.1:8788:8000 -v school-local-data:/data -e APP_AUTH=none -e SECURE_COOKIES=0 {{local_image}}
+    podman run -d --name school-local --read-only --cap-drop ALL --security-opt no-new-privileges --memory 512m -p 127.0.0.1:8788:8000 -v school-local-data:/data -e APP_AUTH=none -e SECURE_COOKIES=0 -e PUBLIC_URL=http://127.0.0.1:8788 {{local_image}}

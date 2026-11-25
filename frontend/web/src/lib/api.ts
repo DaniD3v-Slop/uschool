@@ -19,6 +19,22 @@ export type Service = Schemas['Service']
 /** Each service's stored login, never its password. */
 export type Connections = Schemas['Connections']
 
+/** What an app connected to the MCP may do. */
+export type Scope = Schemas['oauth.Scope']
+
+export const SCOPE_TEXT: Record<Scope, string> = {
+  tasks: 'See your assignments',
+  courses: 'See your teams and courses',
+  chats: 'See your chat list',
+  messages: 'Read chat messages',
+  files: 'See files in teams',
+  send: 'Send chat messages',
+  edit: 'Edit your chat messages',
+  delete: 'Delete your chat messages',
+  remove_file: 'Remove files from your assignments',
+  toggle_turn_in: 'Turn assignments in and take them back',
+}
+
 /** The lists that take an own name, a hidden flag and an own order. */
 export type PrefKind = 'channel' | 'chat' | 'course' | 'book' | 'person'
 
@@ -84,6 +100,11 @@ export const api = {
   disconnect: (service: Service) => request<void>(`/api/v1/connections/${service}`, { method: 'DELETE' }),
   msDevice: () => post<DeviceLogin>('/api/v1/connections/microsoft/device'),
   msMe: () => request<Me>('/api/v1/microsoft/me'),
+  oauthRequest: (id: string) => request<Schemas['oauth.Request']>(`/api/v1/oauth/requests/${enc(id)}`),
+  oauthAllow: (id: string, scopes: Scope[]) => post<Schemas['oauth.Answer']>(`/api/v1/oauth/requests/${enc(id)}`, { scopes }),
+  oauthDeny: (id: string) => request<Schemas['oauth.Answer']>(`/api/v1/oauth/requests/${enc(id)}`, { method: 'DELETE' }),
+  grants: () => request<Schemas['oauth.Grant'][]>('/api/v1/oauth/grants'),
+  endGrant: (id: number) => request<void>(`/api/v1/oauth/grants/${id}`, { method: 'DELETE' }),
   chats: () => request<Chat[]>('/api/v1/microsoft/chats'),
   messages: (id: string, cursor?: string) =>
     request<MessagePage>(`/api/v1/microsoft/chats/${enc(id)}/messages${cursor ? `?cursor=${enc(cursor)}` : ''}`),

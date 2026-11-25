@@ -217,7 +217,26 @@ Errors: 409 `not_connected`; `bad_request`, `not_found` and `upstream` with digi
 
 ## MCP
 
-`POST /api/mcp`: MCP over streamable HTTP (stateless JSON-RPC), bearer token of one user from `POST /api/v1/mcp/token` (app login; a new token replaces the old one). Tools act for that user. Not behind the Pocket ID gate (personal-infra `apps/school-hub/mcp-route.yaml`), tailnet only.
+`POST /api/mcp`: MCP over streamable HTTP (stateless JSON-RPC) with an OAuth access token; needs `PUBLIC_URL`, else 404. Tools act for the user who connected the app. Without a valid token: 401 with `WWW-Authenticate: Bearer resource_metadata="<PUBLIC_URL>/.well-known/oauth-protected-resource/api/mcp", scope="..."` (plus `error="invalid_token"` for an unknown or expired one). `tools/list` holds only the granted tools; calling another answers a tool error.
+
+OAuth 2.1 for public clients (MCP authorization 2025-11-25): PKCE S256, `resource` `<PUBLIC_URL>/api/mcp`, no client secrets. Behind a login proxy (the Pocket ID gate, personal-infra `apps/school-hub/mcp-route.yaml`), `/api/mcp`, `/oauth/` and `/.well-known/` stay outside it; `/consent` stays behind it.
+
+| Method | Path | Returns |
+|---|---|---|
+| GET | `/.well-known/oauth-protected-resource[/api/mcp]` | RFC 9728 metadata: `resource`, `authorization_servers` (`PUBLIC_URL`), `scopes_supported` |
+| GET | `/.well-known/oauth-authorization-server` | RFC 8414 metadata; `client_id_metadata_document_supported: true` |
+| POST | `/oauth/register` | RFC 7591: `{client_name?, redirect_uris}` (1 to 5, https or http loopback, no fragment): 201 `{client_id, ...}`; unused clients go after a day |
+| GET | `/oauth/authorize` | `response_type=code`, `client_id`, `redirect_uri`, `code_challenge`, `code_challenge_method=S256`, `state?`, `scope?`, `resource?`: 303 to `/auth/login` when signed out, else to `/consent?request=` |
+| POST | `/oauth/token` | form: `grant_type=authorization_code` (`code`, `client_id`, `code_verifier`, `redirect_uri?`) or `refresh_token` (`refresh_token`, `client_id`): `{access_token, token_type, expires_in, refresh_token, scope}` |
+| GET | `/api/v1/oauth/requests/{id}` | the consent page's request: `{name, site?, redirectHost, scopes: [{scope, write, ticked}]}`; 404 for another user's |
+| POST | `/api/v1/oauth/requests/{id}` | `{scopes}` (at least one): `{redirect}` back to the client with `code`, `state`, `iss` |
+| DELETE | `/api/v1/oauth/requests/{id}` | `{redirect}` with `error=access_denied` |
+| GET | `/api/v1/oauth/grants` | connected apps: `[{id, name, clientId, scopes, createdAt, usedAt}]`, last used first |
+| DELETE | `/api/v1/oauth/grants/{id}` | ends the grant and its tokens: 204 |
+
+A `client_id` is either an id from `/oauth/register` or the https URL of a client metadata document (public addresses only, no redirects, at most 16 KB, cached 10 minutes); `site` is its host. Loopback redirect URIs match on any port. Codes and consent requests last 10 minutes and work once. Access tokens last an hour; refresh tokens 30 days from their last use and rotate on every use, and a reused one ends the grant. Token errors are `{error, error_description}` (RFC 6749). A user keeps at most 50 grants; the least recently used goes first.
+
+Scopes: reads `tasks` (`list_assignments`, `get_assignment`), `courses` (`list_teams`), `chats` (`list_chats`), `messages` (`read_messages`), `files` (`list_files`); writes `send` (`send_message`), `edit` (`edit_message`), `delete` (`delete_message`), `remove_file` (`remove_assignment_file`), `toggle_turn_in` (`turn_in`, `undo_turn_in`). The consent page ticks the reads and whatever the client asked for.
 
 | Area | Tools |
 |---|---|

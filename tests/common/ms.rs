@@ -12,7 +12,7 @@ use super::{Server, local_user, server_with};
 /// A server whose Microsoft endpoints all point at `mock`, signed in when `refresh` is given.
 pub async fn connected(mock: &MockServer, refresh: Option<&str>) -> Server {
     let base = mock.uri();
-    let s = server_with(&[], |c| {
+    let s = server_with(&["--public-url", "https://school.example"], |c| {
         let url = |p: &str| Url::parse(&format!("{base}{p}")).unwrap();
         c.upstreams.ms_login = url("/login/");
         c.upstreams.teams_authz = url("/authz");

@@ -208,23 +208,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/mcp/token": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** A new MCP token; the previous one stops working. */
-        post: operations["new_token"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/me": {
         parameters: {
             query?: never;
@@ -758,6 +741,59 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/oauth/grants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The apps the user let in, last used first. */
+        get: operations["grants"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/oauth/grants/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Ends a grant: its tokens stop working at once. */
+        delete: operations["revoke"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/oauth/requests/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A sign-in request of an MCP client, for the consent page. */
+        get: operations["request"];
+        put?: never;
+        /** Grants the request these scopes; the client gets a code. */
+        post: operations["allow"];
+        /** Refuses the request. */
+        delete: operations["deny"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/prefs/{kind}": {
         parameters: {
             query?: never;
@@ -1141,10 +1177,6 @@ export interface components {
         "books.TocEntry": {
             page: number;
             title: string;
-        };
-        "mcp.Token": {
-            /** @description The bearer token for `/api/mcp`, shown once. */
-            token: string;
         };
         "microsoft.Action": {
             assignment?: components["schemas"]["microsoft.AssignmentLink"] | null;
@@ -1580,6 +1612,54 @@ export interface components {
             status: string;
             text: string;
         };
+        /** @description Where the browser goes with the answer. */
+        "oauth.Answer": {
+            redirect: string;
+        };
+        "oauth.Choice": {
+            scope: components["schemas"]["oauth.Scope"];
+            /** @description Ticked at first: the read scopes and what the client asked for. */
+            ticked: boolean;
+            /** @description Acts on the school account. */
+            write: boolean;
+        };
+        "oauth.Consent": {
+            scopes: components["schemas"]["oauth.Scope"][];
+        };
+        /** @description An app the user let in. */
+        "oauth.Grant": {
+            clientId: string;
+            /**
+             * Format: int64
+             * @description Unix seconds.
+             */
+            createdAt: number;
+            /** Format: int64 */
+            id: number;
+            /** @description The client's own name. */
+            name: string;
+            scopes: components["schemas"]["oauth.Scope"][];
+            /**
+             * Format: int64
+             * @description Unix seconds of the last token refresh, within an hour of the last use.
+             */
+            usedAt: number;
+        };
+        /** @description The consent page's view of a request. */
+        "oauth.Request": {
+            /** @description The client's own name; nothing vouches for it. */
+            name: string;
+            /** @description Where the answer goes. */
+            redirectHost: string;
+            scopes: components["schemas"]["oauth.Choice"][];
+            /** @description The host of the client's metadata document, which does vouch for the client; none for a registered client. */
+            site?: string | null;
+        };
+        /**
+         * @description What a token may read (one scope per kind) and change (one per write tool).
+         * @enum {string}
+         */
+        "oauth.Scope": "tasks" | "courses" | "chats" | "messages" | "files" | "send" | "edit" | "delete" | "remove_file" | "toggle_turn_in";
         "untis.Absence": {
             /** Format: date */
             date: string;
@@ -2041,26 +2121,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["microsoft.Folder"];
-                };
-            };
-            default: components["responses"]["ErrorBody"];
-        };
-    };
-    new_token: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["mcp.Token"];
                 };
             };
             default: components["responses"]["ErrorBody"];
@@ -2932,6 +2992,117 @@ export interface operations {
                 };
                 content: {
                     "application/zip": unknown;
+                };
+            };
+            default: components["responses"]["ErrorBody"];
+        };
+    };
+    grants: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["oauth.Grant"][];
+                };
+            };
+            default: components["responses"]["ErrorBody"];
+        };
+    };
+    revoke: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Ended */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["ErrorBody"];
+        };
+    };
+    request: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["oauth.Request"];
+                };
+            };
+            default: components["responses"]["ErrorBody"];
+        };
+    };
+    allow: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["oauth.Consent"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["oauth.Answer"];
+                };
+            };
+            default: components["responses"]["ErrorBody"];
+        };
+    };
+    deny: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["oauth.Answer"];
                 };
             };
             default: components["responses"]["ErrorBody"];

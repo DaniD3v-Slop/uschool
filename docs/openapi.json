@@ -444,26 +444,6 @@
         }
       }
     },
-    "/api/v1/mcp/token": {
-      "post": {
-        "summary": "A new MCP token; the previous one stops working.",
-        "operationId": "new_token",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/mcp.Token"
-                }
-              }
-            }
-          },
-          "default": {
-            "$ref": "#/components/responses/ErrorBody"
-          }
-        }
-      }
-    },
     "/api/v1/me": {
       "get": {
         "summary": "Every connection's state from the app's own records: it never waits on a school service.",
@@ -1736,6 +1716,150 @@
         }
       }
     },
+    "/api/v1/oauth/grants": {
+      "get": {
+        "summary": "The apps the user let in, last used first.",
+        "operationId": "grants",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/oauth.Grant"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ErrorBody"
+          }
+        }
+      }
+    },
+    "/api/v1/oauth/grants/{id}": {
+      "delete": {
+        "summary": "Ends a grant: its tokens stop working at once.",
+        "operationId": "revoke",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Ended"
+          },
+          "default": {
+            "$ref": "#/components/responses/ErrorBody"
+          }
+        }
+      }
+    },
+    "/api/v1/oauth/requests/{id}": {
+      "get": {
+        "summary": "A sign-in request of an MCP client, for the consent page.",
+        "operationId": "request",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/oauth.Request"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ErrorBody"
+          }
+        }
+      },
+      "post": {
+        "summary": "Grants the request these scopes; the client gets a code.",
+        "operationId": "allow",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/oauth.Consent"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/oauth.Answer"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ErrorBody"
+          }
+        }
+      },
+      "delete": {
+        "summary": "Refuses the request.",
+        "operationId": "deny",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/oauth.Answer"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ErrorBody"
+          }
+        }
+      }
+    },
     "/api/v1/prefs/{kind}": {
       "put": {
         "summary": "The given items get positions in the given order; items left out keep theirs.",
@@ -2811,18 +2935,6 @@
           },
           "title": {
             "type": "string"
-          }
-        }
-      },
-      "mcp.Token": {
-        "type": "object",
-        "required": [
-          "token"
-        ],
-        "properties": {
-          "token": {
-            "type": "string",
-            "description": "The bearer token for `/api/mcp`, shown once."
           }
         }
       },
@@ -4568,6 +4680,142 @@
             "type": "string"
           }
         }
+      },
+      "oauth.Answer": {
+        "type": "object",
+        "description": "Where the browser goes with the answer.",
+        "required": [
+          "redirect"
+        ],
+        "properties": {
+          "redirect": {
+            "type": "string"
+          }
+        }
+      },
+      "oauth.Choice": {
+        "type": "object",
+        "required": [
+          "scope",
+          "write",
+          "ticked"
+        ],
+        "properties": {
+          "scope": {
+            "$ref": "#/components/schemas/oauth.Scope"
+          },
+          "ticked": {
+            "type": "boolean",
+            "description": "Ticked at first: the read scopes and what the client asked for."
+          },
+          "write": {
+            "type": "boolean",
+            "description": "Acts on the school account."
+          }
+        }
+      },
+      "oauth.Consent": {
+        "type": "object",
+        "required": [
+          "scopes"
+        ],
+        "properties": {
+          "scopes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/oauth.Scope"
+            }
+          }
+        }
+      },
+      "oauth.Grant": {
+        "type": "object",
+        "description": "An app the user let in.",
+        "required": [
+          "id",
+          "name",
+          "clientId",
+          "scopes",
+          "createdAt",
+          "usedAt"
+        ],
+        "properties": {
+          "clientId": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unix seconds."
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string",
+            "description": "The client's own name."
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/oauth.Scope"
+            }
+          },
+          "usedAt": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unix seconds of the last token refresh, within an hour of the last use."
+          }
+        }
+      },
+      "oauth.Request": {
+        "type": "object",
+        "description": "The consent page's view of a request.",
+        "required": [
+          "name",
+          "redirectHost",
+          "scopes"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The client's own name; nothing vouches for it."
+          },
+          "redirectHost": {
+            "type": "string",
+            "description": "Where the answer goes."
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/oauth.Choice"
+            }
+          },
+          "site": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The host of the client's metadata document, which does vouch for the client; none for a registered client."
+          }
+        }
+      },
+      "oauth.Scope": {
+        "type": "string",
+        "description": "What a token may read (one scope per kind) and change (one per write tool).",
+        "enum": [
+          "tasks",
+          "courses",
+          "chats",
+          "messages",
+          "files",
+          "send",
+          "edit",
+          "delete",
+          "remove_file",
+          "toggle_turn_in"
+        ]
       },
       "untis.Absence": {
         "type": "object",

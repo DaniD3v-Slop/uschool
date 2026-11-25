@@ -1,0 +1,281 @@
+//! The MCP's OAuth: metadata, registration and metadata documents, consent, PKCE, rotation and revocation
+//! (AI-written).
+
+mod common;
+
+use axum::{body::Body, http::Request};
+use common::{
+    Server, VERIFIER, authorize, body_json, challenge, consent, form, header, json, mcp, mcp_tokens, server,
+    server_with, tool_names,
+};
+use serde_json::json;
+use wiremock::{Mock, MockServer, ResponseTemplate, matchers::path};
+
+fn app() -> Server {
+    server(&["--public-url", "https://school.example"])
+}
+
+#[tokio::test]
+async fn clients_find_the_server_from_the_mcp_challenge() {
+    let s = app();
+    let res = s.send(mcp("nope", json!({}))).await;
+    assert_eq!(res.status(), 401);
+    assert_eq!(
+        header(&res, "www-authenticate"),
+        r#"Bearer error="invalid_token", resource_metadata="https://school.example/.well-known/oauth-protected-resource/api/mcp", scope="tasks courses chats messages files""#
+    );
+    let res = s.send(Request::post("/api/mcp").body(Body::empty()).unwrap()).await;
+    assert!(header(&res, "www-authenticate").starts_with("Bearer resource_metadata="));
+
+    let prm = body_json(s.get("/.well-known/oauth-protected-resource/api/mcp").await).await;
+    assert_eq!(prm["resource"], "https://school.example/api/mcp");
+    assert_eq!(prm["authorization_servers"], json!(["https://school.example"]));
+
+    let meta = body_json(s.get("/.well-known/oauth-authorization-server").await).await;
+    assert_eq!(meta["issuer"], "https://school.example");
+    assert_eq!(meta["token_endpoint"], "https://school.example/oauth/token");
+    assert_eq!(meta["code_challenge_methods_supported"], json!(["S256"]));
+    assert_eq!(meta["client_id_metadata_document_supported"], true);
+
+    // Without PUBLIC_URL there is no issuer and no MCP.
+    let s = server(&[]);
+    assert_eq!(s.get("/.well-known/oauth-authorization-server").await.status(), 404);
+    assert_eq!(s.send(mcp("x", json!({}))).await.status(), 404);
+}
+
+#[tokio::test]
+async fn a_token_sees_only_its_granted_tools() {
+    let s = app();
+    let tokens = mcp_tokens(&s, &["chats", "courses"]).await;
+    assert_eq!(tokens["token_type"], "Bearer");
+    assert_eq!(tokens["expires_in"], 3600);
+    assert_eq!(tokens["scope"], "courses chats");
+    let token = tokens["access_token"].as_str().unwrap();
+    assert_eq!(tool_names(&s, token).await, ["list_chats", "list_teams"]);
+
+    let call = json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+        "params": {"name": "send_message", "arguments": {"chat_id": "19:a@thread.v2", "text": "hi"}}});
+    let res = body_json(s.send(mcp(token, call)).await).await;
+    assert_eq!(res["result"]["isError"], true);
+    assert_eq!(res["result"]["content"][0]["text"], "Not granted: connect the app again and allow send_message");
+}
+
+#[tokio::test]
+async fn the_consent_page_ticks_reads_and_what_the_client_asked_for() {
+    let s = app();
+    let reg =
+        json("POST", "/oauth/register", json!({"client_name": "Agent\u{7}", "redirect_uris": ["http://127.0.0.1/cb"]}));
+    let res = s.send(reg).await;
+    assert_eq!(res.status(), 201);
+    let client = body_json(res).await;
+    assert_eq!(client["client_name"], "Agent");
+    assert_eq!(client["token_endpoint_auth_method"], "none");
+
+    let id = authorize(&s, client["client_id"].as_str().unwrap(), "http://127.0.0.1:5555/cb", "chats send bogus").await;
+    let req = body_json(s.get(&format!("/api/v1/oauth/requests/{id}")).await).await;
+    assert_eq!(req["name"], "Agent");
+    assert_eq!(req["site"], json!(null));
+    assert_eq!(req["redirectHost"], "127.0.0.1");
+    let ticked: Vec<_> =
+        req["scopes"].as_array().unwrap().iter().filter(|c| c["ticked"] == true).map(|c| c["scope"].clone()).collect();
+    assert_eq!(ticked, ["tasks", "courses", "chats", "messages", "files", "send"]);
+
+    let answer = body_json(s.send(json("DELETE", &format!("/api/v1/oauth/requests/{id}"), json!({}))).await).await;
+    assert_eq!(
+        answer["redirect"],
+        "http://127.0.0.1:5555/cb?error=access_denied&error_description=The+user+said+no&state=st&iss=https%3A%2F%2Fschool.example"
+    );
+    assert_eq!(s.get(&format!("/api/v1/oauth/requests/{id}")).await.status(), 404);
+}
+
+#[tokio::test]
+async fn a_code_needs_its_verifier_and_works_once() {
+    let s = app();
+    let reg = json("POST", "/oauth/register", json!({"redirect_uris": ["https://app.example/cb"]}));
+    let client = body_json(s.send(reg).await).await["client_id"].as_str().unwrap().to_owned();
+    let exchange = |code: String, verifier: &'static str| {
+        form(
+            "/oauth/token",
+            &[
+                ("grant_type", "authorization_code"),
+                ("code", &code),
+                ("client_id", &client),
+                ("code_verifier", verifier),
+            ],
+        )
+    };
+
+    let code = consent(&s, &authorize(&s, &client, "https://app.example/cb", "").await, &["tasks"]).await;
+    let res = s.send(exchange(code.clone(), "wrong-verifier-wrong-verifier-wrong-verifier-wrong")).await;
+    assert_eq!(res.status(), 400);
+    assert_eq!(header(&res, "cache-control"), "no-store");
+    assert_eq!(body_json(res).await["error"], "invalid_grant");
+    // The failed try used the code up.
+    assert_eq!(s.send(exchange(code, VERIFIER)).await.status(), 400);
+
+    let code = consent(&s, &authorize(&s, &client, "https://app.example/cb", "").await, &["tasks"]).await;
+    assert_eq!(s.send(exchange(code.clone(), VERIFIER)).await.status(), 200);
+    assert_eq!(body_json(s.send(exchange(code, VERIFIER)).await).await["error"], "invalid_grant");
+}
+
+#[tokio::test]
+async fn bad_requests_never_reach_a_foreign_redirect() {
+    let s = app();
+    let reg = json("POST", "/oauth/register", json!({"redirect_uris": ["https://app.example/cb"]}));
+    let client = body_json(s.send(reg).await).await["client_id"].as_str().unwrap().to_owned();
+
+    let res = s
+        .get(&format!("/oauth/authorize?response_type=code&client_id={client}&redirect_uri=https://evil.example/cb"))
+        .await;
+    assert_eq!(res.status(), 400);
+    assert_eq!(s.get("/oauth/authorize?client_id=nope&redirect_uri=https://app.example/cb").await.status(), 400);
+
+    // Once the redirect is the client's, errors go back to it.
+    let res = s
+        .get(&format!(
+            "/oauth/authorize?response_type=code&client_id={client}&redirect_uri=https://app.example/cb&state=s"
+        ))
+        .await;
+    assert_eq!(res.status(), 303);
+    assert!(header(&res, "location").starts_with("https://app.example/cb?error=invalid_request&"));
+
+    let bad = ["http://app.example/cb", "myapp://cb", "https://app.example/cb#frag"];
+    for uri in bad {
+        let res = s.send(json("POST", "/oauth/register", json!({"redirect_uris": [uri]}))).await;
+        assert_eq!(body_json(res).await["error"], "invalid_redirect_uri", "{uri}");
+    }
+}
+
+#[tokio::test]
+async fn refresh_tokens_rotate_and_a_reused_one_ends_the_grant() {
+    let s = app();
+    let first = mcp_tokens(&s, &["chats"]).await;
+    let client = first["client_id"].as_str().unwrap();
+    let refresh = |token: &str| {
+        form("/oauth/token", &[("grant_type", "refresh_token"), ("refresh_token", token), ("client_id", client)])
+    };
+
+    let second = body_json(s.send(refresh(first["refresh_token"].as_str().unwrap())).await).await;
+    assert_eq!(second["scope"], "chats");
+    assert_ne!(second["refresh_token"], first["refresh_token"]);
+    assert_eq!(s.send(mcp(first["access_token"].as_str().unwrap(), json!({}))).await.status(), 401);
+    assert_eq!(tool_names(&s, second["access_token"].as_str().unwrap()).await, ["list_chats"]);
+
+    // Another client can't use it.
+    let res = s
+        .send(form(
+            "/oauth/token",
+            &[
+                ("grant_type", "refresh_token"),
+                ("refresh_token", second["refresh_token"].as_str().unwrap()),
+                ("client_id", "x"),
+            ],
+        ))
+        .await;
+    assert_eq!(body_json(res).await["error"], "invalid_grant");
+
+    // The old one again: whoever holds the new tokens loses them too.
+    assert_eq!(s.send(refresh(first["refresh_token"].as_str().unwrap())).await.status(), 400);
+    assert_eq!(s.send(mcp(second["access_token"].as_str().unwrap(), json!({}))).await.status(), 401);
+    assert_eq!(s.send(refresh(second["refresh_token"].as_str().unwrap())).await.status(), 400);
+}
+
+#[tokio::test]
+async fn the_website_lists_and_ends_grants() {
+    let s = app();
+    let tokens = mcp_tokens(&s, &["files", "edit"]).await;
+    let grants = body_json(s.get("/api/v1/oauth/grants").await).await;
+    assert_eq!(grants.as_array().unwrap().len(), 1);
+    assert_eq!(grants[0]["name"], "Test");
+    assert_eq!(grants[0]["scopes"], json!(["files", "edit"]));
+
+    let id = grants[0]["id"].as_i64().unwrap();
+    assert_eq!(s.send(json("DELETE", &format!("/api/v1/oauth/grants/{id}"), json!({}))).await.status(), 204);
+    assert_eq!(s.send(mcp(tokens["access_token"].as_str().unwrap(), json!({}))).await.status(), 401);
+    assert_eq!(body_json(s.get("/api/v1/oauth/grants").await).await, json!([]));
+}
+
+#[tokio::test]
+async fn clients_can_be_metadata_documents() {
+    let docs = MockServer::start().await;
+    let id = format!("{}/client.json", docs.uri());
+    let doc = json!({"client_id": id, "client_name": "Doc client", "redirect_uris": ["http://127.0.0.1/cb"]});
+    Mock::given(path("/client.json")).respond_with(ResponseTemplate::new(200).set_body_json(&doc)).mount(&docs).await;
+    let other = json!({"client_id": "https://elsewhere.example/c", "client_name": "x", "redirect_uris": ["http://127.0.0.1/cb"]});
+    Mock::given(path("/other.json")).respond_with(ResponseTemplate::new(200).set_body_json(&other)).mount(&docs).await;
+    let s = server_with(&["--public-url", "https://school.example"], |c| c.upstreams.local_client_documents = true);
+
+    let request = authorize(&s, &id, "http://127.0.0.1:9000/cb", "").await;
+    let req = body_json(s.get(&format!("/api/v1/oauth/requests/{request}")).await).await;
+    assert_eq!(req["name"], "Doc client");
+    assert_eq!(req["site"], "127.0.0.1");
+    let code = consent(&s, &request, &["tasks"]).await;
+    let res = s
+        .send(form(
+            "/oauth/token",
+            &[("grant_type", "authorization_code"), ("code", &code), ("client_id", &id), ("code_verifier", VERIFIER)],
+        ))
+        .await;
+    assert_eq!(body_json(res).await["scope"], "tasks");
+
+    // A document must name itself; nothing else is fetched from the network for a client.
+    let res =
+        s.get(&format!("/oauth/authorize?client_id={}/other.json&redirect_uri=http://127.0.0.1/cb", docs.uri())).await;
+    assert_eq!(body_json(res).await["detail"], "The metadata document names another client id");
+    let s = app();
+    let res = s.get(&format!("/oauth/authorize?client_id={id}&redirect_uri=http://127.0.0.1/cb")).await;
+    assert_eq!(res.status(), 400);
+    assert_eq!(docs.received_requests().await.unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn signed_out_users_log_in_first_and_requests_stay_with_their_user() {
+    let s = server(&[
+        "--app-auth",
+        "oidc",
+        "--oidc-issuer",
+        "https://idp.example",
+        "--oidc-client-id",
+        "school",
+        "--public-url",
+        "https://school.example",
+    ]);
+    let reg = json("POST", "/oauth/register", json!({"redirect_uris": ["https://app.example/cb"]}));
+    let client = body_json(s.send(reg).await).await["client_id"].as_str().unwrap().to_owned();
+    let query = format!(
+        "response_type=code&client_id={client}&redirect_uri=https%3A%2F%2Fapp.example%2Fcb&code_challenge={}&code_challenge_method=S256",
+        challenge(VERIFIER)
+    );
+    let res = s.get(&format!("/oauth/authorize?{query}")).await;
+    assert_eq!(res.status(), 303);
+    let login = url::Url::parse(&format!("https://school.example{}", header(&res, "location"))).unwrap();
+    assert_eq!(login.path(), "/auth/login");
+    let back = login.query_pairs().find(|(k, _)| k == "redirect").unwrap().1.into_owned();
+    assert_eq!(back, format!("/oauth/authorize?{query}"));
+
+    let session = |sub: &str| {
+        let token = format!("session-{sub}");
+        s.app
+            .db
+            .write(|c| {
+                let user: i64 = c.query_row(
+                    "INSERT INTO users (issuer, subject, created_at) VALUES ('i', ?1, 0) RETURNING id",
+                    [sub],
+                    |r| r.get(0),
+                )?;
+                c.execute(
+                    "INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?1, ?2, 9999999999)",
+                    (school::store::hash(&token), user),
+                )
+            })
+            .unwrap();
+        format!("__Host-tm_session={token}")
+    };
+    let (a, b) = (session("a"), session("b"));
+    let get =
+        |path: String, cookie: &str| s.send(Request::get(path).header("cookie", cookie).body(Body::empty()).unwrap());
+    let res = get(format!("/oauth/authorize?{query}"), &a).await;
+    let id = header(&res, "location").strip_prefix("/consent?request=").unwrap().to_owned();
+    assert_eq!(get(format!("/api/v1/oauth/requests/{id}"), &b).await.status(), 404);
+    assert_eq!(get(format!("/api/v1/oauth/requests/{id}"), &a).await.status(), 200);
+}

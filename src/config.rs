@@ -69,6 +69,8 @@ pub struct Upstreams {
     /// WebUntis' public school search.
     pub untis_schools: Url,
     pub books: digi4school::Sites,
+    /// Lets OAuth client metadata documents come over http from any address (tests).
+    pub local_client_documents: bool,
 }
 
 impl Default for Upstreams {
@@ -82,6 +84,7 @@ impl Default for Upstreams {
             untis: None,
             untis_schools: url("https://mobile.webuntis.com/ms/schoolquery2"),
             books: digi4school::Sites::default(),
+            local_client_documents: false,
         }
     }
 }

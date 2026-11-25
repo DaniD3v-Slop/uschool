@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use axum::{body::Body, http::Request};
 use common::{
-    body, body_json, json,
+    body, body_json, json, mcp, mcp_tokens,
     ms::{bodies, connected, graph, stored, tokens},
 };
 use school::file::FileId;
@@ -678,59 +678,42 @@ async fn upload_goes_in_chunks_to_the_upload_session() {
 }
 
 #[tokio::test]
-async fn mcp_needs_its_token_and_lists_chats() {
+async fn mcp_tools_list_teams_and_check_ids() {
     let mock = MockServer::start().await;
     tokens(&mock).await;
     teams_mocks(&mock).await;
     let s = connected(&mock, Some("rt")).await;
-    let token = body_json(s.send(json("POST", "/api/v1/mcp/token", json!({}))).await).await["token"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    let rpc = |auth: &str, body: Value| {
-        Request::post("/api/mcp")
-            .header("host", "school.example")
-            .header("authorization", auth)
-            .header("content-type", "application/json")
-            .header("accept", "application/json, text/event-stream")
-            .header("mcp-protocol-version", "2025-06-18")
-            .body(Body::from(body.to_string()))
-            .unwrap()
-    };
+    let token = mcp_tokens(&s, &["courses", "files", "tasks", "toggle_turn_in", "edit"]).await;
+    let token = token["access_token"].as_str().unwrap();
 
-    let res = s.send(rpc("Bearer nope", json!({}))).await;
-    assert_eq!(res.status(), 401);
-    assert_eq!(body_json(res).await, json!({"error": "unauthorized"}));
-
-    let auth = format!("Bearer {token}");
     let init = json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
         "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "1"}}});
-    let res = body_json(s.send(rpc(&auth, init)).await).await;
+    let res = body_json(s.send(mcp(token, init)).await).await;
     assert_eq!(res["result"]["serverInfo"]["name"], "school");
 
-    let res = body_json(s.send(rpc(&auth, json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}))).await).await;
+    let res = body_json(s.send(mcp(token, json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}))).await).await;
     let tools = res["result"]["tools"].as_array().unwrap();
     let tool = |n: &str| tools.iter().find(|t| t["name"] == n).unwrap();
-    assert_eq!(tool("list_chats")["annotations"]["readOnlyHint"], true);
+    assert_eq!(tool("list_teams")["annotations"]["readOnlyHint"], true);
     assert_eq!(tool("turn_in")["annotations"]["destructiveHint"], true);
-    assert_eq!(tool("delete_message")["annotations"]["destructiveHint"], true);
+    assert_eq!(tool("edit_message")["annotations"]["destructiveHint"], true);
 
     let call =
         json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "list_teams", "arguments": {}}});
-    let res = body_json(s.send(rpc(&auth, call)).await).await;
+    let res = body_json(s.send(mcp(token, call)).await).await;
     assert_eq!(
         res["result"]["content"][0]["text"],
         "- A class team_id=t2\n- b class team_id=t1\n  # General channel_id=19:c1@thread.tacv2"
     );
 
     let call = json!({"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "list_files", "arguments": {"folder_id": "drive:../x:y"}}});
-    let res = body_json(s.send(rpc(&auth, call)).await).await;
+    let res = body_json(s.send(mcp(token, call)).await).await;
     assert_eq!(res["result"]["isError"], true);
 
     // The MCP checks message ids in the same place as the website: nothing goes out.
     let call = json!({"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {"name": "edit_message", "arguments": {"chat_id": "19:a@thread.v2", "message_id": "../5", "text": "x"}}});
     let sent = mock.received_requests().await.unwrap().len();
-    let res = body_json(s.send(rpc(&auth, call)).await).await;
+    let res = body_json(s.send(mcp(token, call)).await).await;
     assert_eq!(res["result"]["isError"], true);
     assert_eq!(mock.received_requests().await.unwrap().len(), sent);
 }

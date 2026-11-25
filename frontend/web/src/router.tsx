@@ -18,6 +18,13 @@ const connectRoute = createRoute({
   component: lazyRouteComponent(() => import('@/routes/connect'), 'ConnectPage'),
 })
 
+const consentRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/consent',
+  validateSearch: (s: Record<string, unknown>): { request: string } => ({ request: String(s.request ?? '') }),
+  component: lazyRouteComponent(() => import('@/routes/consent'), 'ConsentPage'),
+})
+
 const shellRoute = createRoute({ getParentRoute: () => rootRoute, id: 'shell', component: AppShell })
 
 const indexRoute = createRoute({
@@ -178,6 +185,7 @@ const settingsRoute = createRoute({
 const routeTree = rootRoute.addChildren([
   loginRoute,
   connectRoute,
+  consentRoute,
   shellRoute.addChildren([
     indexRoute,
     chatsRoute.addChildren([chatsIndexRoute, chatRoute]),
