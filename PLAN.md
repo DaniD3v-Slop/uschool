@@ -186,9 +186,10 @@ AI-written (fullslop mode).
   - Store (fullslop, 2026-11-26): pgvector 0.8.7 HNSW (cosine) in its own container in profile `rag`, rows keyed by
     (model, SHA-256 of the chunk or book page text); the ANN requirement rules out stable sqlite-vec. Query latency is
     still measured on the whole data.
-  - Embedder (fullslop, 2026-11-26): pplx-embed-v1-0.6B on TEI cpu-1.9 until the eval picks a model; changing the
-    model drops the old vectors and embeds everything again. Texts are embedded whole (truncated by TEI), not yet with
-    late chunking.
+  - Embedder (user, 2026-11-26): pplx-embed-v1-0.6B on TEI cpu-1.9. The comparison with Qwen3-Embedding runs only
+    locally and stays out of the repository; changing the model drops the old vectors and embeds everything again.
+    Texts are embedded whole (truncated by TEI), not yet with late chunking.
+  - Hidden courses, tasks and books (user, 2026-11-26): searched too, ranked a bit lower and grayed out.
   - Xberg 1.5.2 (MIT): `pdf` is lopdf-based pure Rust, `office` and `excel` pull no C libraries; it releases several
     times a week, so it is pinned exactly and updated on purpose.
   - Schema (`0013_search.sql`, fullslop): `docs (id, hash UNIQUE)` is file text by SHA-256, shared; `chunks (doc_id,
