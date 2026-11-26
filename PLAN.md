@@ -231,3 +231,8 @@ AI-written (fullslop mode).
 14. One task list for Teams and Moodle assignments: design it with the user first.
 15. API v1: the agreed routes, shapes and errors, an OpenAPI document and generated website types. Done when the
     website runs on v1 alone and the type check fails on a stale schema.
+16. Deploy to the homelab (user, 2026-11-26): image `ghcr.io/danid3v-slop/school` built from `DaniD3v-Slop/school`,
+    `school.danidev.vip` reachable over the VPN only, profile `rag` with a CPU cap, and the locally computed vectors
+    imported. Done when the user signs in there and a search by meaning finds an embedded text.
+17. After the deploy (user, 2026-11-26): a visible Hide button on list rows; prefetch a page's data while its link is
+    hovered, since every page takes a moment to load; the progress of embedding the user's texts in the website.
