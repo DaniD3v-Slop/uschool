@@ -1,4 +1,4 @@
-name: school
+name: uschool
 compose_files: [compose.yaml]
 timeout: 15m
 remove_orphans: true

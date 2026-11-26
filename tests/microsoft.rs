@@ -9,8 +9,8 @@ use common::{
     body, body_json, json, mcp, mcp_tokens,
     ms::{bodies, connected, graph, stored, tokens},
 };
-use school::file::FileId;
 use serde_json::{Value, json};
+use uschool::file::FileId;
 use wiremock::{
     Mock, MockServer, ResponseTemplate,
     matchers::{body_string_contains, header, method, path, query_param},
@@ -740,7 +740,7 @@ async fn mcp_lists_courses_and_checks_ids() {
     let init = json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
         "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "1"}}});
     let res = body_json(s.send(mcp(token, init)).await).await;
-    assert_eq!(res["result"]["serverInfo"]["name"], "school");
+    assert_eq!(res["result"]["serverInfo"]["name"], "uschool");
 
     let res = body_json(s.send(mcp(token, json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}))).await).await;
     let tools = res["result"]["tools"].as_array().unwrap();

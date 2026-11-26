@@ -1,4 +1,4 @@
-//! School hub server (AI-written Rust port of the Python server). Contract: docs/API.md.
+//! uschool server (AI-written Rust port of the Python server). Contract: docs/API.md.
 
 pub mod account;
 pub mod auth;

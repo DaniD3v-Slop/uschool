@@ -1,7 +1,7 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "school",
+    "title": "uschool",
     "description": "docs/API.md describes the behavior behind the shapes.",
     "license": {
       "name": ""

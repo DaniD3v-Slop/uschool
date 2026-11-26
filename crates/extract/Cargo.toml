@@ -1,5 +1,5 @@
 [package]
-name = "school-extract"
+name = "uschool-extract"
 description = "The text of PDF and Office files, as a service without network or disk for the school hub (AI-written)"
 version = "0.1.0"
 edition = "2024"

@@ -4595,71 +4595,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "school"
-version = "0.1.0"
-dependencies = [
- "ammonia",
- "axum",
- "axum-extra",
- "base64 0.23.1",
- "brotli",
- "bytes",
- "chrono",
- "clap",
- "deadpool-postgres",
- "digi4school",
- "futures-util",
- "html-escape",
- "html2text",
- "http-body-util",
- "jiff 1.0.3",
- "mail-parser",
- "moka",
- "moodle",
- "openidconnect",
- "pdf-writer",
- "percent-encoding",
- "pgvector",
- "rand 0.10.4",
- "regex",
- "reqwest",
- "rmcp",
- "rusqlite",
- "rusqlite_migration",
- "schemars 1.2.3",
- "serde",
- "serde_json",
- "sha2 0.11.1",
- "subtle",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "tokio-util",
- "tower",
- "tower-http",
- "tracing",
- "tracing-subscriber",
- "url",
- "utoipa",
- "utoipa-axum",
- "webuntis",
- "wiremock",
-]
-
-[[package]]
-name = "school-extract"
-version = "0.1.0"
-dependencies = [
- "axum",
- "clap",
- "serde",
- "tokio",
- "tracing",
- "tracing-subscriber",
- "xberg",
-]
-
-[[package]]
 name = "scopeguard"
 version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5887,6 +5822,71 @@ name = "urlencoding"
 version = "2.1.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "daf8dba3b7eb870caf1ddeed7bc9d2a049f3cfdfae7cb521b087cc33ae4c49da"
+
+[[package]]
+name = "uschool"
+version = "0.1.0"
+dependencies = [
+ "ammonia",
+ "axum",
+ "axum-extra",
+ "base64 0.23.1",
+ "brotli",
+ "bytes",
+ "chrono",
+ "clap",
+ "deadpool-postgres",
+ "digi4school",
+ "futures-util",
+ "html-escape",
+ "html2text",
+ "http-body-util",
+ "jiff 1.0.3",
+ "mail-parser",
+ "moka",
+ "moodle",
+ "openidconnect",
+ "pdf-writer",
+ "percent-encoding",
+ "pgvector",
+ "rand 0.10.4",
+ "regex",
+ "reqwest",
+ "rmcp",
+ "rusqlite",
+ "rusqlite_migration",
+ "schemars 1.2.3",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
+ "subtle",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-util",
+ "tower",
+ "tower-http",
+ "tracing",
+ "tracing-subscriber",
+ "url",
+ "utoipa",
+ "utoipa-axum",
+ "webuntis",
+ "wiremock",
+]
+
+[[package]]
+name = "uschool-extract"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "clap",
+ "serde",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+ "xberg",
+]
 
 [[package]]
 name = "utf8_iter"

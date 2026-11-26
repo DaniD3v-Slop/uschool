@@ -81,7 +81,7 @@ async fn files_are_found_by_meaning_without_a_shared_word() {
     let s = server(&mock.uri()).await;
     file(&s, "drive:b!d:f1", "eins.txt", "Das Chlorophyll fängt Licht.");
     file(&s, "drive:b!d:f2", "zwei.txt", "Die Zelle teilt sich.");
-    tokio::spawn(school::search::embed(s.app.clone()));
+    tokio::spawn(uschool::search::embed(s.app.clone()));
 
     let mut found = vec![];
     for _ in 0..250 {
@@ -100,7 +100,7 @@ async fn files_are_found_by_meaning_without_a_shared_word() {
 async fn the_search_answers_by_words_while_the_embedder_is_down() {
     let s = server("http://127.0.0.1:9").await;
     file(&s, "drive:b!d:f1", "eins.txt", "Das Chlorophyll fängt Licht.");
-    tokio::spawn(school::search::embed(s.app.clone()));
+    tokio::spawn(uschool::search::embed(s.app.clone()));
     assert_eq!(ids(&s, "licht").await, ["drive:b!d:f1"]);
 }
 
@@ -122,7 +122,7 @@ async fn book_pages_are_found_by_meaning_and_only_by_their_owner() {
             c.execute(page, (other, 1, "3", "Die Sonne scheint auf das Blatt."))
         })
         .unwrap();
-    tokio::spawn(school::search::embed(s.app.clone()));
+    tokio::spawn(uschool::search::embed(s.app.clone()));
 
     let mut found = Value::Null;
     for _ in 0..250 {

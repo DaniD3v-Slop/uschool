@@ -55,7 +55,7 @@ export function AppShell() {
   useNotifications(chats.data)
   useSearchKey()
   useEffect(() => {
-    document.title = unread ? `(${unread}) School` : 'School'
+    document.title = unread ? `(${unread}) uschool` : 'uschool'
   }, [unread])
   // On phones a detail page covers the whole screen, without the bottom bar
   const path = useRouterState({ select: (s) => s.location.pathname })

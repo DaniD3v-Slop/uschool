@@ -391,7 +391,7 @@ async fn resource_metadata(State(app): State<App>) -> Result<Response> {
         "authorization_servers": [o.issuer],
         "scopes_supported": Scope::ALL.map(Scope::name),
         "bearer_methods_supported": ["header"],
-        "resource_name": "School",
+        "resource_name": "uschool",
     }))
     .into_response())
 }

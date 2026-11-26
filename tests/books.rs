@@ -49,7 +49,7 @@ async fn fake() -> Fake {
     fake_with(|_| {}).await
 }
 
-async fn fake_with(tweak: impl FnOnce(&mut school::config::Config)) -> Fake {
+async fn fake_with(tweak: impl FnOnce(&mut uschool::config::Config)) -> Fake {
     let (site, viewer) = (MockServer::start().await, MockServer::start().await);
     let base = Url::parse(&format!("{}/", site.uri())).unwrap();
     let s = common::server_with(&[], |c| {

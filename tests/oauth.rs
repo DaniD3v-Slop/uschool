@@ -344,7 +344,7 @@ async fn signed_out_users_log_in_first_and_requests_stay_with_their_user() {
                 )?;
                 c.execute(
                     "INSERT INTO sessions (token_hash, user_id, created_at, used_at, expires_at, device) VALUES (?1, ?2, unixepoch(), unixepoch(), 9999999999, '')",
-                    (school::store::hash(&token), user),
+                    (uschool::store::hash(&token), user),
                 )
             })
             .unwrap();

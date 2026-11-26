@@ -3,9 +3,9 @@
 mod common;
 
 use common::{body, body_json, json, upload};
-use school::file::FileId;
 use serde_json::{Value, json};
 use url::Url;
+use uschool::file::FileId;
 use wiremock::{
     Mock, MockServer, ResponseTemplate,
     matchers::{body_string_contains, method, path},

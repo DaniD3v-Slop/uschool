@@ -202,7 +202,7 @@ AI-written (fullslop mode).
   - Search API (fullslop): `GET /api/v1/search` returns `{kind, id, title, course, place, at, page, snippet,
     modified}` hits, the website's ids rather than MCP refs; the MCP `search` turns them into refs. Books are
     searched in `book_pages_fts` directly, not copied into `chunks`. Hidden courses are left out unless asked for.
-  - Extractor (fullslop): a second binary, `school-extract`, in the same image rather than a `school extract`
+  - Extractor (fullslop): a second binary, `uschool-extract`, in the same image rather than a `uschool extract`
     subcommand, so Xberg stays out of the server's build and tests. It runs as a second compose service on an
     internal network without internet, read-only, 512 MB; the server posts a file and gets `[{page, text}]` back.
     No container socket for the server. Without `EXTRACT_URL` only text files are read.
@@ -231,8 +231,8 @@ AI-written (fullslop mode).
 14. One task list for Teams and Moodle assignments: design it with the user first.
 15. API v1: the agreed routes, shapes and errors, an OpenAPI document and generated website types. Done when the
     website runs on v1 alone and the type check fails on a stale schema.
-16. Deploy to the homelab (user, 2026-11-26): image `ghcr.io/danid3v-slop/school` built from `DaniD3v-Slop/school`,
-    `school.danidev.vip` reachable over the VPN only, profile `rag` with a CPU cap, and the locally computed vectors
+16. Deploy to the homelab (user, 2026-11-26): image `ghcr.io/danid3v-slop/uschool` built from `DaniD3v-Slop/uschool`,
+    `uschool.danidev.vip` reachable over the VPN only, profile `rag` with a CPU cap, and the locally computed vectors
     imported. Done when the user signs in there and a search by meaning finds an embedded text.
 17. After the deploy (user, 2026-11-26): a visible Hide button on list rows; prefetch a page's data while its link is
     hovered, since every page takes a moment to load; the progress of embedding the user's texts in the website.

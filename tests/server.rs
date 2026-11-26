@@ -4,8 +4,8 @@ mod common;
 
 use axum::{body::Body, http::Request};
 use common::{body, body_json, header, json, local_user, server};
-use school::prefs::{Kind, Prefs};
 use serde_json::{Value, json};
+use uschool::prefs::{Kind, Prefs};
 
 #[tokio::test]
 async fn healthz() {

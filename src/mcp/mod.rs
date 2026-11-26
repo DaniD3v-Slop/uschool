@@ -75,7 +75,7 @@ impl Mcp {
 
 #[tool_handler(
     router = self.router,
-    name = "school",
+    name = "uschool",
     instructions = "The user's school accounts: Teams and Moodle tasks and courses, Teams chats, files and mail, \
         WebUntis absences, Moodle choices and school books. list a kind, then read or write with the ref= it shows. \
         Write tools act as the user on the real accounts: use them only for what the user asked."

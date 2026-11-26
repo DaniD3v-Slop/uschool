@@ -1,4 +1,4 @@
-//! `school-extract` (AI-written): the text of PDF and Office files, page by page, for the school hub's search.
+//! `uschool-extract` (AI-written): the text of PDF and Office files, page by page, for uschool's search.
 //!
 //! `POST /` with the file as the body answers `[{page, text}]`, `page` from 1 or null when the format has none, or 422
 //! when the file can't be read. The type comes from the bytes, else from `Content-Type`: names and listed types can be

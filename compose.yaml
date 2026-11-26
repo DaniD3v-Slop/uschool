@@ -1,6 +1,6 @@
-# The school hub (AI-written). Copy .env.example to .env next to this file, fill it in, then run
+# uschool (AI-written). Copy .env.example to .env next to this file, fill it in, then run
 # `docker compose up -d --build` in a checkout. It needs https in front: the login cookies are Secure.
-name: school
+name: uschool
 
 services:
   app:
@@ -38,7 +38,7 @@ services:
   # Reads PDF and Office files for the search, without internet or disk.
   extract:
     build: .
-    entrypoint: [/school-extract]
+    entrypoint: [/uschool-extract]
     restart: unless-stopped
     environment:
       RAG_FILE_LIMIT: ${RAG_FILE_LIMIT:-50}

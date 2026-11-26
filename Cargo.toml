@@ -14,7 +14,7 @@ tokio = "1.54.1"
 url = "2.5.9"
 
 [package]
-name = "school"
+name = "uschool"
 version = "0.1.0"
 edition = "2024"
 

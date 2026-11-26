@@ -15,12 +15,12 @@ use openidconnect::{
     StandardClaims, SubjectIdentifier,
     core::{CoreIdToken, CoreIdTokenClaims, CoreJwsSigningAlgorithm, CoreRsaPrivateSigningKey},
 };
-use school::{
+use serde_json::json;
+use url::Url;
+use uschool::{
     db::UserId,
     prefs::{Kind, Prefs},
 };
-use serde_json::json;
-use url::Url;
 use wiremock::{
     Mock, MockServer, ResponseTemplate,
     matchers::{method, path},
@@ -321,8 +321,8 @@ async fn logins_return_only_to_this_site() {
 fn oidc_needs_its_settings() {
     let dir = tempfile::tempdir().unwrap();
     let data = dir.path().to_string_lossy().into_owned();
-    let config = <school::config::Config as clap::Parser>::try_parse_from(["school", "--data-dir", &data]).unwrap();
-    let err = school::App::new(config).err().unwrap();
+    let config = <uschool::config::Config as clap::Parser>::try_parse_from(["uschool", "--data-dir", &data]).unwrap();
+    let err = uschool::App::new(config).err().unwrap();
     assert!(err.to_string().contains("OIDC_ISSUER"), "{err}");
 }
 

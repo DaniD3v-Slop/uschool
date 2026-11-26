@@ -9,7 +9,7 @@ use crate::error::ErrorBody;
 
 #[derive(OpenApi)]
 #[openapi(
-    info(title = "school", description = "docs/API.md describes the behavior behind the shapes."),
+    info(title = "uschool", description = "docs/API.md describes the behavior behind the shapes."),
     components(schemas(ErrorBody), responses(ErrorBody))
 )]
 pub struct Doc;

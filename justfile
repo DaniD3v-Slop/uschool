@@ -2,10 +2,10 @@
 # the host, and outside `fetch` and `npm-ci` it runs without network on a read-only source tree.
 
 rust_base := "docker.io/library/rust:1-trixie"
-rust := "localhost/slop-evaluate-school-rust"
+rust := "localhost/slop-evaluate-uschool-rust"
 node := "docker.io/library/node:24-trixie-slim"
 pg := "docker.io/pgvector/pgvector:0.8.7-pg18-trixie"
-cargo_volumes := "-v slop-evaluate-school-cargo:/usr/local/cargo/registry -v slop-evaluate-school-target:/target -e CARGO_TARGET_DIR=/target -e CARGO_BUILD_JOBS=8"
+cargo_volumes := "-v slop-evaluate-uschool-cargo:/usr/local/cargo/registry -v slop-evaluate-uschool-target:/target -e CARGO_TARGET_DIR=/target -e CARGO_BUILD_JOBS=8"
 
 # The Rust image with clippy and rustfmt.
 image:
@@ -25,12 +25,12 @@ cargo-rw *args:
 
 # A throwaway Postgres with pgvector for the vector tests, on a network without internet.
 test-db:
-    podman network exists slop-evaluate-school-test || podman network create --internal slop-evaluate-school-test
-    podman start slop-evaluate-school-pg 2>/dev/null || podman run -d --name slop-evaluate-school-pg --network slop-evaluate-school-test -e POSTGRES_PASSWORD=test --tmpfs /var/lib/postgresql {{pg}}
-    until podman exec slop-evaluate-school-pg pg_isready -q -U postgres; do sleep 1; done
+    podman network exists slop-evaluate-uschool-test || podman network create --internal slop-evaluate-uschool-test
+    podman start slop-evaluate-uschool-pg 2>/dev/null || podman run -d --name slop-evaluate-uschool-pg --network slop-evaluate-uschool-test -e POSTGRES_PASSWORD=test --tmpfs /var/lib/postgresql {{pg}}
+    until podman exec slop-evaluate-uschool-pg pg_isready -q -U postgres; do sleep 1; done
 
 test *args: test-db
-    nice -n 19 podman run --rm --network slop-evaluate-school-test {{cargo_volumes}} -e CARGO_NET_OFFLINE=true -e "TEST_VECTORS_URL=host=slop-evaluate-school-pg user=postgres password=test" -v {{justfile_directory()}}:/src:ro,Z -w /src {{rust}} cargo test {{args}}
+    nice -n 19 podman run --rm --network slop-evaluate-uschool-test {{cargo_volumes}} -e CARGO_NET_OFFLINE=true -e "TEST_VECTORS_URL=host=slop-evaluate-uschool-pg user=postgres password=test" -v {{justfile_directory()}}:/src:ro,Z -w /src {{rust}} cargo test {{args}}
 
 check: (cargo "clippy" "--workspace" "--all-targets" "--" "-D" "warnings") (cargo "fmt" "--all" "--check") (test "--workspace")
 
@@ -41,40 +41,41 @@ api-types:
     nice -n 19 podman run --rm -v {{justfile_directory()}}/docs:/docs:ro,Z -v {{justfile_directory()}}/frontend/web/src/lib:/out:Z {{node}} npx -y openapi-typescript@7.13.0 /docs/openapi.json -o /out/openapi.d.ts
 
 npm-ci:
-    nice -n 19 podman run --rm -v slop-evaluate-school-node-modules:/src/web/node_modules -v {{justfile_directory()}}/frontend/web:/src/web:Z -w /src/web {{node}} npm ci --ignore-scripts --no-audit --no-fund
+    nice -n 19 podman run --rm -v slop-evaluate-uschool-node-modules:/src/web/node_modules -v {{justfile_directory()}}/frontend/web:/src/web:Z -w /src/web {{node}} npm ci --ignore-scripts --no-audit --no-fund
 
 web-build:
     mkdir -p frontend/web/dist frontend/web/node_modules
-    nice -n 19 podman run --rm --network none -v slop-evaluate-school-node-modules:/src/web/node_modules -v {{justfile_directory()}}/frontend/web:/src/web:ro,Z -v {{justfile_directory()}}/frontend/web/dist:/src/web/dist:Z -w /src/web {{node}} npm run build
+    nice -n 19 podman run --rm --network none -v slop-evaluate-uschool-node-modules:/src/web/node_modules -v {{justfile_directory()}}/frontend/web:/src/web:ro,Z -v {{justfile_directory()}}/frontend/web/dist:/src/web/dist:Z -w /src/web {{node}} npm run build
 
 # The production image, at idle priority on at most 8 cores.
-container tag="localhost/school":
+container tag="localhost/uschool":
     nice -n 19 podman build --cpuset-cpus 0-7 -t {{tag}} .
 
-local_image := "localhost/slop-evaluate-school"
-backups := env("HOME") / "backups/school-local"
+local_image := "localhost/slop-evaluate-uschool"
+backups := env("HOME") / "backups/uschool-local"
 
-# Copies the local instance's data volume to ~/backups/school-local, stopped for a consistent SQLite; keeps the last
+# Copies the local instance's data volume to ~/backups/uschool-local, stopped for a consistent SQLite; keeps the last
 # five. It holds every school login, so the files are private.
 backup:
     mkdir -p -m 700 {{backups}}
-    podman stop school-local
+    podman stop uschool-local
     podman volume export school-local-data -o {{backups}}/$(date +%Y%m%d-%H%M%S).tar
-    podman start school-local
+    podman start uschool-local
     chmod 600 {{backups}}/*.tar
     ls -t {{backups}}/*.tar | tail -n +6 | xargs -r rm
 
 # Rebuilds the local instance at http://127.0.0.1:8788 on the same data, after a backup.
 # The embedder and the vector store of the local instance; they keep their data across rebuilds.
+# Their volumes and the data volume keep the school-local-* names from before the rename.
 local-rag:
-    podman network exists school-local-rag || podman network create --internal school-local-rag
-    podman start school-local-vectors 2>/dev/null || podman run -d --name school-local-vectors --network school-local-rag --memory 1g -e POSTGRES_HOST_AUTH_METHOD=trust -v school-local-vectors:/var/lib/postgresql {{pg}}
-    podman start school-local-embed 2>/dev/null || nice -n 19 podman run -d --name school-local-embed --network school-local,school-local-rag --cpus 8 --memory 8g -v school-local-models:/data ghcr.io/huggingface/text-embeddings-inference:cpu-1.9 --model-id perplexity-ai/pplx-embed-v1-0.6B --dtype float32 --max-batch-tokens 4096 --max-client-batch-size 32
+    podman network exists uschool-local-rag || podman network create --internal uschool-local-rag
+    podman start uschool-local-vectors 2>/dev/null || podman run -d --name uschool-local-vectors --network uschool-local-rag --memory 1g -e POSTGRES_HOST_AUTH_METHOD=trust -v school-local-vectors:/var/lib/postgresql {{pg}}
+    podman start uschool-local-embed 2>/dev/null || nice -n 19 podman run -d --name uschool-local-embed --network uschool-local,uschool-local-rag --cpus 8 --memory 8g -v school-local-models:/data ghcr.io/huggingface/text-embeddings-inference:cpu-1.9 --model-id perplexity-ai/pplx-embed-v1-0.6B --dtype float32 --max-batch-tokens 4096 --max-client-batch-size 32
 
 local: (container local_image) backup local-rag
-    podman rm -f school-local school-local-extract
+    podman rm -f uschool-local uschool-local-extract
     # The default podman network has no DNS; the internal one alone resolves no outside names.
-    podman network exists school-local || podman network create school-local
-    podman network exists school-local-extract || podman network create --internal school-local-extract
-    podman run -d --name school-local-extract --network school-local-extract --read-only --cap-drop ALL --security-opt no-new-privileges --memory 512m --entrypoint /school-extract {{local_image}}
-    podman run -d --name school-local --network school-local,school-local-extract,school-local-rag --read-only --cap-drop ALL --security-opt no-new-privileges --memory 512m -p 127.0.0.1:8788:8000 -v school-local-data:/data -e APP_AUTH=none -e SECURE_COOKIES=0 -e PUBLIC_URL=http://127.0.0.1:8788 -e EXTRACT_URL=http://school-local-extract:8001 -e EMBED_URL=http://school-local-embed -e VECTORS_URL=postgres://postgres@school-local-vectors/postgres {{local_image}}
+    podman network exists uschool-local || podman network create uschool-local
+    podman network exists uschool-local-extract || podman network create --internal uschool-local-extract
+    podman run -d --name uschool-local-extract --network uschool-local-extract --read-only --cap-drop ALL --security-opt no-new-privileges --memory 512m --entrypoint /uschool-extract {{local_image}}
+    podman run -d --name uschool-local --network uschool-local,uschool-local-extract,uschool-local-rag --read-only --cap-drop ALL --security-opt no-new-privileges --memory 512m -p 127.0.0.1:8788:8000 -v school-local-data:/data -e APP_AUTH=none -e SECURE_COOKIES=0 -e PUBLIC_URL=http://127.0.0.1:8788 -e EXTRACT_URL=http://uschool-local-extract:8001 -e EMBED_URL=http://uschool-local-embed -e VECTORS_URL=postgres://postgres@uschool-local-vectors/postgres {{local_image}}

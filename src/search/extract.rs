@@ -1,4 +1,4 @@
-//! The client of `school-extract` (AI-written), which reads PDF and Office files in its own container.
+//! The client of `uschool-extract` (AI-written), which reads PDF and Office files in its own container.
 
 use std::time::Duration;
 

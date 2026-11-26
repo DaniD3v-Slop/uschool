@@ -1,4 +1,4 @@
-# School
+# uschool
 
 Personal school hub (HTL Spengergasse): Microsoft Teams client, school mail, assignments, WebUntis absences, Moodle and
 digi4school books. Rust server at the root (`src/`), React frontend in `frontend/web/`. Read README.md, docs/API.md and PLAN.md.

@@ -11,13 +11,13 @@ use axum::{
 };
 use clap::Parser;
 use http_body_util::BodyExt;
-use school::{config::Config, db::UserId};
 use tempfile::TempDir;
 use tower::ServiceExt;
+use uschool::{config::Config, db::UserId};
 
 pub struct Server {
     pub router: Router,
-    pub app: school::App,
+    pub app: uschool::App,
     pub dir: TempDir,
 }
 
@@ -30,15 +30,15 @@ pub fn server_with(args: &[&str], tweak: impl FnOnce(&mut Config)) -> Server {
     let dir = tempfile::tempdir().unwrap();
     let data = dir.path().join("data").to_string_lossy().into_owned();
     let web = dir.path().join("web").to_string_lossy().into_owned();
-    let mut argv = vec!["school", "--data-dir", &data, "--web-dir", &web];
+    let mut argv = vec!["uschool", "--data-dir", &data, "--web-dir", &web];
     if !args.contains(&"--app-auth") {
         argv.extend(["--app-auth", "none"]);
     }
     argv.extend_from_slice(args);
     let mut config = Config::try_parse_from(argv).unwrap();
     tweak(&mut config);
-    let app = school::App::new(config).unwrap();
-    Server { router: school::router(app.clone()), app, dir }
+    let app = uschool::App::new(config).unwrap();
+    Server { router: uschool::router(app.clone()), app, dir }
 }
 
 impl Server {

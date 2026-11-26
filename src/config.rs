@@ -6,7 +6,7 @@ use clap::{ArgAction, Parser, ValueEnum, builder::BoolishValueParser};
 use url::Url;
 
 #[derive(Parser, Debug, Clone)]
-#[command(version, about = "School hub server")]
+#[command(version, about = "uschool server")]
 pub struct Config {
     #[arg(long, env = "LISTEN", default_value = "0.0.0.0:8000")]
     pub listen: SocketAddr,
@@ -55,7 +55,7 @@ pub struct Config {
     #[arg(long, env = "RAG_FILE_LIMIT", default_value_t = 50)]
     pub rag_file_limit: usize,
 
-    /// The `school-extract` service that reads PDF and Office files for the search; without it, only text files.
+    /// The `uschool-extract` service that reads PDF and Office files for the search; without it, only text files.
     #[arg(long, env = "EXTRACT_URL")]
     pub extract_url: Option<Url>,
 
