@@ -103,3 +103,41 @@ async fn the_search_answers_by_words_while_the_embedder_is_down() {
     tokio::spawn(school::search::embed(s.app.clone()));
     assert_eq!(ids(&s, "licht").await, ["drive:b!d:f1"]);
 }
+
+#[tokio::test]
+async fn book_pages_are_found_by_meaning_and_only_by_their_owner() {
+    let mock = embedder().await;
+    let s = server(&mock.uri()).await;
+    let (user, other) = (common::local_user(&s).0, common::local_user(&s).0 + 1);
+    s.app
+        .db
+        .write(|c| {
+            let book = "INSERT INTO books (user_id, id, code, title, publisher, state) VALUES (?1, 1, 'c', 'Bio', 'p', 'ready')";
+            let page = "INSERT INTO book_pages (user_id, book_id, n, label, runs, text) VALUES (?1, 1, ?2, ?3, '[]', ?4)";
+            c.execute("INSERT INTO users (id, issuer, subject, created_at) VALUES (?1, 'i', 'other', 0)", [other])?;
+            c.execute(book, [user])?;
+            c.execute(book, [other])?;
+            c.execute(page, (user, 1, "7", "Die Zelle teilt sich."))?;
+            c.execute(page, (user, 2, "8", "Das Chlorophyll fängt Licht."))?;
+            c.execute(page, (other, 1, "3", "Die Sonne scheint auf das Blatt."))
+        })
+        .unwrap();
+    tokio::spawn(school::search::embed(s.app.clone()));
+
+    let mut found = Value::Null;
+    for _ in 0..250 {
+        found = common::body_json(s.get("/api/v1/search?q=sonnenstrahlen").await).await;
+        if !found["hits"].as_array().unwrap().is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let pages: Vec<(&str, i64)> = found["hits"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|h| (h["kind"].as_str().unwrap(), h["page"].as_i64().unwrap()))
+        .collect();
+    assert_eq!(pages[0], ("book", 2));
+    assert_eq!(pages.len(), 2, "the other user's page stays out: {found}");
+}
