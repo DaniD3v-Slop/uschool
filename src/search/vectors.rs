@@ -3,7 +3,7 @@
 
 use std::{
     collections::{HashMap, HashSet},
-    sync::Mutex,
+    sync::atomic::{AtomicBool, Ordering},
     time::Duration,
 };
 
@@ -47,8 +47,8 @@ pub struct Vectors {
     http: reqwest::Client,
     embedder: Url,
     pool: Pool,
-    /// The embedder's model once a pass has asked it; until then a query has no vectors.
-    model: Mutex<Option<String>>,
+    /// Whether a pass has dropped the vectors of other models; until then a query has none.
+    ready: AtomicBool,
     wake: Notify,
 }
 
@@ -63,7 +63,7 @@ impl Vectors {
         let pool = Pool::builder(Manager::new(config, NoTls)).max_size(4).build()?;
         // A batch of long texts takes a minute on a small CPU.
         let http = reqwest::Client::builder().connect_timeout(Duration::from_secs(5)).timeout(Duration::from_secs(600));
-        Ok(Self { http: http.build()?, embedder, pool, model: Mutex::default(), wake: Notify::new() })
+        Ok(Self { http: http.build()?, embedder, pool, ready: AtomicBool::new(false), wake: Notify::new() })
     }
 
     /// New text came in.
@@ -99,7 +99,7 @@ impl Vectors {
             pg.query("SELECT hash FROM embeddings", &[]).await?.iter().map(|r| r.get(0)).collect();
         let gone: Vec<&Vec<u8>> = have.iter().filter(|h| !wanted.contains_key(*h)).collect();
         pg.execute("DELETE FROM embeddings WHERE hash = ANY($1)", &[&gone]).await?;
-        *self.model.lock().expect("lock") = Some(model.clone());
+        self.ready.store(true, Ordering::Relaxed);
 
         // Shortest first: most texts are searchable soonest, and a batch of similar lengths pads little.
         let mut missing: Vec<(&Vec<u8>, &i64)> = wanted.iter().filter(|(h, _)| !have.contains(*h)).collect();
@@ -140,17 +140,18 @@ impl Vectors {
 
     /// The hashes of the texts nearest to `q`, nearest first.
     pub async fn nearest(&self, q: &str) -> Result<Vec<Vec<u8>>> {
-        let Some(model) = self.model.lock().expect("lock").clone() else {
+        if !self.ready.load(Ordering::Relaxed) {
             return Ok(vec![]);
-        };
+        }
         // Behind a batch of a running pass it waits: then the words alone answer.
         let v = self.embed(&[q], Some(Duration::from_secs(2))).await?.remove(0);
         let mut pg = self.pool.get().await?;
         let tx = pg.transaction().await?;
-        // Enough candidates that a model filter still leaves the nearest.
-        tx.batch_execute("SET LOCAL hnsw.ef_search = 400; SET LOCAL hnsw.iterative_scan = strict_order").await?;
-        let sql = "SELECT hash FROM embeddings WHERE model = $1 ORDER BY v <=> $2 LIMIT $3";
-        Ok(tx.query(sql, &[&model, &v, &NEAREST]).await?.iter().map(|r| r.get(0)).collect())
+        // The index even while the table is small, and as many candidates as hashes asked for. A pass leaves only the
+        // vectors of `model`.
+        tx.batch_execute("SET LOCAL hnsw.ef_search = 400; SET LOCAL enable_seqscan = off").await?;
+        let sql = "SELECT hash FROM embeddings ORDER BY v <=> $1 LIMIT $2";
+        Ok(tx.query(sql, &[&v, &NEAREST]).await?.iter().map(|r| r.get(0)).collect())
     }
 }
 
