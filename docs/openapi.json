@@ -5184,7 +5184,8 @@
           "title",
           "place",
           "at",
-          "snippet"
+          "snippet",
+          "hidden"
         ],
         "properties": {
           "at": {
@@ -5197,6 +5198,10 @@
               "null"
             ],
             "description": "The course id of a file or task."
+          },
+          "hidden": {
+            "type": "boolean",
+            "description": "The user hid the task, its course or the book."
           },
           "id": {
             "type": "string",

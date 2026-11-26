@@ -1810,6 +1810,8 @@ export interface components {
             at: string;
             /** @description The course id of a file or task. */
             course?: string | null;
+            /** @description The user hid the task, its course or the book. */
+            hidden: boolean;
             /** @description A file id for `/api/v1/files/{id}`, a task id as in `/api/v1/tasks`, or a book id. */
             id: string;
             kind: components["schemas"]["search.Kind"];

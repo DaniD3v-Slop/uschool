@@ -10,7 +10,7 @@ import { fileUrl } from '@/lib/api'
 import { q } from '@/lib/query'
 import { moodleIds, teamsIds } from '@/lib/tasks'
 import type { Schemas } from '@/lib/types'
-import { useDebounced } from '@/lib/utils'
+import { cn, useDebounced } from '@/lib/utils'
 
 type Hit = Schemas['search.Hit']
 
@@ -99,7 +99,7 @@ function HitRow({ hit, term }: { hit: Hit; term: string }) {
       </span>
     </>
   )
-  const cls = 'flex gap-3 rounded-lg px-3 py-2.5 outline-none hover:bg-white/5 focus-visible:ring-2 focus-visible:ring-ring'
+  const cls = cn('flex gap-3 rounded-lg px-3 py-2.5 outline-none hover:bg-white/5 focus-visible:ring-2 focus-visible:ring-ring', hit.hidden && 'opacity-50')
   if (hit.kind === 'task') {
     if (hit.id.startsWith('moodle:')) {
       const { courseId, cmid } = moodleIds(hit)

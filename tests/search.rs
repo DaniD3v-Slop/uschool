@@ -160,7 +160,7 @@ async fn files_are_found_by_name_and_text_in_teams_and_moodle() {
         found["hits"],
         json!([{"kind": "file", "id": "drive:b!d:f1", "title": "notes.txt", "course": "teams:t1", "place": "Bio 3A",
             "at": "line 1", "page": null, "snippet": "Zellen Das \u{2}Chlorophyll\u{3} fängt Licht.",
-            "modified": "2026-11-02T10:00:00Z"}])
+            "modified": "2026-11-02T10:00:00Z", "hidden": false}])
     );
     // By name only, and across both services; the snippet is empty for a name.
     let found = search(&s, "q=zell").await;
@@ -175,12 +175,11 @@ async fn files_are_found_by_name_and_text_in_teams_and_moodle() {
     assert!(ids(&search(&s, "q=chlorophyll&course=moodle:7").await).is_empty());
     assert!(ids(&search(&s, "q=chlorophyll&kind=book").await).is_empty());
 
-    // A hidden class drops out unless asked for; the own name shows.
+    // A hidden class stays, marked; the own name shows.
     let hide = json("PUT", "/api/v1/prefs/course/teams:t1", json!({"name": "Biologie Teams", "hidden": true}));
     assert_eq!(s.send(hide).await.status(), 204);
-    assert!(ids(&search(&s, "q=chlorophyll").await).is_empty());
-    let found = search(&s, "q=chlorophyll&course=teams:t1").await;
-    assert_eq!(found["hits"][0]["place"], "Biologie Teams");
+    let found = search(&s, "q=chlorophyll").await;
+    assert_eq!((&found["hits"][0]["place"], &found["hits"][0]["hidden"]), (&json!("Biologie Teams"), &json!(true)));
 
     // The MCP tool searches the kinds its token may read.
     let token = mcp_tokens(&s, &["files"]).await;
@@ -428,15 +427,15 @@ fn doc(s: &common::Server, hash: &str, texts: &[&str]) -> i64 {
 }
 
 #[tokio::test]
-async fn hidden_courses_and_files_with_many_matches_crowd_out_no_hits() {
+async fn hidden_courses_rank_lower_and_files_with_many_matches_crowd_out_no_hits() {
     let s = common::server(&[]);
-    for n in 0..30 {
-        item(&s, &format!("drive:b!h:{n}"), "teams:hid", "Blatt", None);
-    }
-    item(&s, "drive:b!v:1", "teams:vis", "Blatt grün rot gelb blau", None);
+    item(&s, "drive:b!h:1", "teams:hid", "Blatt", None);
+    item(&s, "drive:b!v:1", "teams:vis", "Blatt", None);
     let hide = json("PUT", "/api/v1/prefs/course/teams:hid", json!({"hidden": true}));
     assert_eq!(s.send(hide).await.status(), 204);
-    assert_eq!(ids(&search(&s, "q=blatt").await), ["drive:b!v:1"]);
+    let found = search(&s, "q=blatt").await;
+    let hidden: Vec<_> = found["hits"].as_array().unwrap().iter().map(|h| &h["hidden"]).collect();
+    assert_eq!((ids(&found), hidden), (vec!["drive:b!v:1", "drive:b!h:1"], vec![&json!(false), &json!(true)]));
 
     let many = doc(&s, "h1", &["Photosynthese"; 100]);
     let long = format!("{} Photosynthese {}", "Wort ".repeat(200), "Satz ".repeat(200));
@@ -499,21 +498,21 @@ async fn assignments_are_found_by_title_and_instructions() {
     assert_eq!(
         found["hits"],
         json!([{"kind": "task", "id": "teams:t1:a1", "title": "Protokoll", "course": "teams:t1", "place": "Bio 3A",
-            "at": "", "page": null, "snippet": "Beschreibe die \u{2}Osmose\u{3} im Versuch.", "modified": "2026-11-03T08:00:00Z"}])
+            "at": "", "page": null, "snippet": "Beschreibe die \u{2}Osmose\u{3} im Versuch.", "modified": "2026-11-03T08:00:00Z",
+            "hidden": false}])
     );
     assert_eq!(ids(&search(&s, "q=zwiebelzelle&kind=task").await), ["moodle:7:30"]);
     assert!(ids(&search(&s, "q=zwiebelzelle&kind=file").await).is_empty());
     // A class without files keeps its assignments.
     assert_eq!(ids(&search(&s, "q=referat").await), ["teams:old:a2"]);
 
-    // The own name shows; a hidden task drops out unless its course is asked for.
+    // The own name shows; a hidden task stays, marked.
     let rename = json("PUT", "/api/v1/prefs/task/teams:t1:a1", json!({"name": "Mein Protokoll"}));
     assert_eq!(s.send(rename).await.status(), 204);
     assert_eq!(search(&s, "q=osmose").await["hits"][0]["title"], "Mein Protokoll");
     let hide = json("PUT", "/api/v1/prefs/task/moodle:7:30", json!({"hidden": true}));
     assert_eq!(s.send(hide).await.status(), 204);
-    assert!(ids(&search(&s, "q=zwiebelzelle").await).is_empty());
-    assert_eq!(ids(&search(&s, "q=zwiebelzelle&course=moodle:7").await), ["moodle:7:30"]);
+    assert_eq!(search(&s, "q=zwiebelzelle").await["hits"][0]["hidden"], true);
 
     // The MCP tool searches the kinds its token may read.
     let token = mcp_tokens(&s, &["tasks"]).await;

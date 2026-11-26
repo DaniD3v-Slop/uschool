@@ -94,6 +94,9 @@ impl Mcp {
                     Kind::Task => format!("- {} ({}) ref=task:{}", h.title, h.place, h.id),
                     Kind::Book => format!("- {} p. {} ref=book:{} page={}", h.title, h.at, h.id, h.page.unwrap_or(1)),
                 };
+                if h.hidden {
+                    line += " (hidden)";
+                }
                 if !h.snippet.is_empty() {
                     let at =
                         if h.kind != Kind::Book && !h.at.is_empty() { format!("{}: ", h.at) } else { String::new() };

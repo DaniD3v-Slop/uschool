@@ -35,6 +35,9 @@ const DEPTH: usize = 200;
 /// Book pages rank as if this many files came before them: course files are what a search is mostly for.
 const BOOKS_AFTER: usize = 10;
 
+/// Hidden courses, tasks and books rank as if this many more hits came before them.
+const HIDDEN_AFTER: usize = 10;
+
 pub struct Search {
     db: Arc<Db>,
     /// Syncs at once, over all users.
@@ -94,6 +97,8 @@ pub struct Hit {
     /// Text around the match, marked with U+0002 and U+0003; empty when only the title matched.
     pub snippet: String,
     pub modified: Option<String>,
+    /// The user hid the task, its course or the book.
+    pub hidden: bool,
 }
 
 /// How far the index of the user's files is.
@@ -138,7 +143,7 @@ impl Search {
     }
 
     /// Hits by reciprocal rank fusion of file and task text, their titles and book pages, each ranked by BM25, books a
-    /// bit lower. Hidden courses and tasks are left out unless their course is asked for.
+    /// bit lower, hidden courses, tasks and books lower still.
     pub async fn find(&self, books: &Books, user: UserId, q: Query<'_>) -> Result<Found> {
         let query = fts_query(q.q);
         let kinds = (q.kinds.contains(&Kind::File), q.kinds.contains(&Kind::Task));
@@ -178,6 +183,8 @@ impl Search {
                         "task" => (Kind::Task, prefs.name(PrefKind::Task, &id, &title)),
                         _ => (Kind::File, title),
                     };
+                    let hidden = prefs.hidden(PrefKind::Course, &course)
+                        || kind == Kind::Task && prefs.hidden(PrefKind::Task, &id);
                     let hit = Hit {
                         kind,
                         id,
@@ -188,10 +195,11 @@ impl Search {
                         page: None,
                         snippet: String::new(),
                         modified,
+                        hidden,
                     };
                     (0.0, hit)
                 });
-                e.0 += rank(r);
+                e.0 += rank(if e.1.hidden { r + HIDDEN_AFTER } else { r });
                 if with_text == Some(true) || with_text == Some(false) && e.1.snippet.is_empty() {
                     e.1.at = at;
                     e.1.page = page;
@@ -200,6 +208,7 @@ impl Search {
             }
         }
         for (r, p) in pages.into_iter().enumerate().chain(close_pages.into_iter().enumerate()) {
+            let hidden = prefs.hidden(PrefKind::Book, &p.book.to_string());
             let hit = Hit {
                 kind: Kind::Book,
                 id: p.book.to_string(),
@@ -210,9 +219,11 @@ impl Search {
                 page: Some(p.page),
                 snippet: p.snippet,
                 modified: None,
+                hidden,
             };
+            let after = if hidden { BOOKS_AFTER + HIDDEN_AFTER } else { BOOKS_AFTER };
             // Its words' snippet came first.
-            fused.entry(format!("book:{}:{}", p.book, p.page)).or_insert((0.0, hit)).0 += rank(r + BOOKS_AFTER);
+            fused.entry(format!("book:{}:{}", p.book, p.page)).or_insert((0.0, hit)).0 += rank(r + after);
         }
 
         let mut hits: Vec<(f64, Hit)> = fused.into_values().collect();
@@ -226,8 +237,7 @@ impl Search {
         Ok(Found { hits, next: more.then_some(end), syncing })
     }
 
-    /// The files and tasks (`kinds`) whose text matches, best chunk each, and those whose title matches; hidden
-    /// courses and tasks only when their course is asked for.
+    /// The files and tasks (`kinds`) whose text matches, best chunk each, and those whose title matches.
     async fn items(
         &self,
         user: UserId,
@@ -237,9 +247,7 @@ impl Search {
         kinds: (bool, bool),
     ) -> Result<(Vec<Row>, Vec<Row>, Vec<Row>)> {
         let within =
-            "i.user_id = ?2 AND (?3 IS NULL OR i.parent = ?3) AND (i.kind = 'file' AND ?5 OR i.kind = 'task' AND ?6)
-             AND (?3 IS NOT NULL OR NOT EXISTS (SELECT 1 FROM item_prefs p WHERE p.user_id = ?2 AND p.hidden
-                  AND (p.kind = 'course' AND p.item = i.parent OR p.kind = i.kind AND p.item = i.ref)))";
+            "i.user_id = ?2 AND (?3 IS NULL OR i.parent = ?3) AND (i.kind = 'file' AND ?5 OR i.kind = 'task' AND ?6)";
         // Ranked whole, then each file's best chunk, so one file's many chunks don't push the others out; the snippet
         // only for the hits.
         let text_sql = format!(
