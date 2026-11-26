@@ -5,7 +5,8 @@
 use std::{collections::HashSet, time::Duration};
 
 use axum::http::StatusCode;
-use rusqlite::{Connection, OptionalExtension};
+use deadpool_postgres::{GenericClient, Transaction};
+use postgres_types::ToSql;
 use sha2::{Digest, Sha256};
 
 use super::{
@@ -46,9 +47,9 @@ struct Entry<'a> {
 }
 
 /// Starts a sync in the background unless one runs, or one began within [`AGAIN`] (`first`: ever).
-pub fn start(app: &App, user: UserId, first: bool) -> Result<bool> {
-    let sql = "SELECT synced_at FROM cursors WHERE user_id = ?1 AND source = 'sync'";
-    let last: Option<i64> = app.db.read(|c| c.query_row(sql, [user], |r| r.get(0)).optional())?;
+pub async fn start(app: &App, user: UserId, first: bool) -> Result<bool> {
+    let sql = "SELECT synced_at FROM cursors WHERE user_id = $1 AND source = 'sync'";
+    let last: Option<i64> = app.db.conn().await?.query_opt(sql, &[&user]).await?.map(|r| r.get(0));
     if last.is_some_and(|at| first || now() - at < AGAIN) {
         return Ok(false);
     }
@@ -83,9 +84,10 @@ pub async fn retry(app: App) {
     loop {
         tick.tick().await;
         let sql = "SELECT DISTINCT user_id FROM items WHERE kind = 'file' AND doc_id IS NULL AND NOT refused
-                   AND (retry_at IS NULL OR retry_at <= ?1)";
-        let users = app.db.read(|c| c.prepare(sql)?.query_map([now()], |r| r.get(0))?.collect());
-        let users: Vec<UserId> = users.unwrap_or_else(|e| {
+                   AND (retry_at IS NULL OR retry_at <= $1)";
+        let users: Result<Vec<UserId>> =
+            async { Ok(app.db.conn().await?.query(sql, &[&now()]).await?.iter().map(|r| r.get(0)).collect()) }.await;
+        let users = users.unwrap_or_else(|e| {
             tracing::warn!("search retry: {e}");
             vec![]
         });
@@ -101,14 +103,17 @@ pub async fn nightly(app: App) {
         let wait = (3 * 3600 - now()).rem_euclid(86_400).max(1);
         tokio::time::sleep(Duration::from_secs(wait as u64)).await;
         let sql =
-            "SELECT user_id FROM sessions WHERE used_at > ?1 UNION SELECT user_id FROM oauth_grants WHERE used_at > ?1";
-        let users = app.db.read(|c| c.prepare(sql)?.query_map([now() - ACTIVE], |r| r.get(0))?.collect());
-        let users: Vec<UserId> = users.unwrap_or_else(|e| {
+            "SELECT user_id FROM sessions WHERE used_at > $1 UNION SELECT user_id FROM oauth_grants WHERE used_at > $1";
+        let users: Result<Vec<UserId>> = async {
+            Ok(app.db.conn().await?.query(sql, &[&(now() - ACTIVE)]).await?.iter().map(|r| r.get(0)).collect())
+        }
+        .await;
+        let users = users.unwrap_or_else(|e| {
             tracing::warn!("search nightly: {e}");
             vec![]
         });
         for user in users {
-            if let Err(e) = start(&app, user, false) {
+            if let Err(e) = start(&app, user, false).await {
                 tracing::warn!("search nightly: {e}");
             }
         }
@@ -117,20 +122,20 @@ pub async fn nightly(app: App) {
 
 async fn sync(app: &App, user: UserId) -> Result<()> {
     let _turn = app.search.syncs.acquire().await.expect("never closed");
-    app.db.write(|c| stamp(c, user, "sync", None))?;
+    stamp(&app.db.conn().await?, user, "sync", None).await?;
 
-    let teams = match app.ms.get(user) {
+    let teams = match app.ms.get(user).await {
         Ok(ms) => {
             let files = teams(&app.db, user, &ms).await;
             let tasks = async {
                 let tasks = ms.task_texts().await?;
                 // One that fails is read again next time; the others are read now.
                 let mut failed = Ok(());
-                for t in assignments(&app.db, user, "teams:", &tasks)? {
+                for t in assignments(&app.db, user, "teams:", &tasks).await? {
                     match ms.instructions(&t.id).await {
                         Ok(text) => {
                             let doc = instructions(&text);
-                            app.db.write(|c| store(c, user, &t.id, t.modified.as_deref().unwrap_or_default(), &doc))?;
+                            store(&app.db, user, &t.id, t.modified.as_deref().unwrap_or_default(), &doc).await?;
                         }
                         Err(e) => failed = failed.and(Err(e)),
                     }
@@ -139,16 +144,19 @@ async fn sync(app: &App, user: UserId) -> Result<()> {
             };
             files.and(tasks.await)
         }
-        Err(e) if e.is(Code::NotConnected) => forget(&app.db, user, "teams:"),
+        Err(e) if e.is(Code::NotConnected) => forget(&app.db, user, "teams:").await,
         Err(e) => Err(e),
     };
     let moodle = match app.moodle.course_files(user).await {
         Ok(courses) => {
-            let files = moodle(&app.db, user, courses);
-            let tasks = app.moodle.task_texts(user).await;
-            files.and(tasks.and_then(|t| assignments(&app.db, user, "moodle:", &t).map(drop)))
+            let files = moodle(&app.db, user, courses).await;
+            let tasks = match app.moodle.task_texts(user).await {
+                Ok(t) => assignments(&app.db, user, "moodle:", &t).await.map(drop),
+                Err(e) => Err(e),
+            };
+            files.and(tasks)
         }
-        Err(e) if e.is(Code::NotConnected) => forget(&app.db, user, "moodle:"),
+        Err(e) if e.is(Code::NotConnected) => forget(&app.db, user, "moodle:").await,
         Err(e) => Err(e),
     };
     let index = index(app, user).await;
@@ -169,15 +177,15 @@ async fn teams(db: &Db, user: UserId, ms: &Microsoft) -> Result<()> {
         }
         kept.push(course);
     }
-    drop_others(db, user, "teams:", &kept)
+    drop_others(db, user, "teams:", &kept).await
 }
 
 /// Follows the library's delta from the stored link; a full run (the first, or after Graph drops the link) ends by
 /// removing the files it didn't see.
 async fn team(db: &Db, user: UserId, ms: &Microsoft, team: &str, course: &str, name: &str) -> Result<()> {
     let drive = ms.team_drive(team).await?;
-    let sql = "SELECT cursor FROM cursors WHERE user_id = ?1 AND source = ?2";
-    let mut link: Option<String> = db.read(|c| c.query_row(sql, (user, course), |r| r.get(0)).optional())?.flatten();
+    let sql = "SELECT cursor FROM cursors WHERE user_id = $1 AND source = $2";
+    let mut link: Option<String> = db.conn().await?.query_opt(sql, &[&user, &course]).await?.and_then(|r| r.get(0));
     let mut full = link.is_none();
     let mut seen = HashSet::new();
     loop {
@@ -188,44 +196,44 @@ async fn team(db: &Db, user: UserId, ms: &Microsoft, team: &str, course: &str, n
             }
             r => r?,
         };
-        db.write(|c| {
-            let tx = c.unchecked_transaction()?;
-            for f in &page.items {
-                if f.gone {
-                    tx.execute("DELETE FROM items WHERE user_id = ?1 AND ref = ?2", (user, &f.id))?;
-                    continue;
-                }
-                let modified = f.modified.as_deref();
-                put(
-                    &tx,
-                    user,
-                    &Entry {
-                        kind: "file",
-                        id: &f.id,
-                        title: &f.name,
-                        mime: &f.mime,
-                        course,
-                        place: name,
-                        modified,
-                        version: &f.version,
-                        size: f.size,
-                    },
-                )?;
-                seen.insert(f.id.clone());
+        let mut conn = db.conn().await?;
+        let tx = conn.transaction().await?;
+        for f in &page.items {
+            if f.gone {
+                tx.execute("DELETE FROM items WHERE user_id = $1 AND ref = $2", &[&user, &f.id]).await?;
+                continue;
             }
-            // A full run starts over when cut off: it must see every file to know which are gone.
-            match (&page.done, &page.next) {
-                (Some(done), _) => {
-                    if full {
-                        keep_only(&tx, user, course, &seen)?;
-                    }
-                    stamp(&tx, user, course, Some(done))?;
+            let modified = f.modified.as_deref();
+            put(
+                &tx,
+                user,
+                &Entry {
+                    kind: "file",
+                    id: &f.id,
+                    title: &f.name,
+                    mime: &f.mime,
+                    course,
+                    place: name,
+                    modified,
+                    version: &f.version,
+                    size: f.size,
+                },
+            )
+            .await?;
+            seen.insert(f.id.clone());
+        }
+        // A full run starts over when cut off: it must see every file to know which are gone.
+        match (&page.done, &page.next) {
+            (Some(done), _) => {
+                if full {
+                    keep_only(&tx, user, course, &seen).await?;
                 }
-                (None, Some(next)) if !full => stamp(&tx, user, course, Some(next))?,
-                _ => {}
+                stamp(&tx, user, course, Some(done)).await?;
             }
-            tx.commit()
-        })?;
+            (None, Some(next)) if !full => stamp(&tx, user, course, Some(next)).await?,
+            _ => {}
+        }
+        tx.commit().await?;
         match (page.done, page.next) {
             (None, Some(next)) => link = Some(next),
             _ => return Ok(()),
@@ -233,7 +241,7 @@ async fn team(db: &Db, user: UserId, ms: &Microsoft, team: &str, course: &str, n
     }
 }
 
-fn moodle(db: &Db, user: UserId, courses: Vec<(i64, String, Result<Vec<FileLink>>)>) -> Result<()> {
+async fn moodle(db: &Db, user: UserId, courses: Vec<(i64, String, Result<Vec<FileLink>>)>) -> Result<()> {
     let mut kept = vec![];
     for (id, name, files) in courses {
         let course = format!("moodle:{id}");
@@ -245,31 +253,30 @@ fn moodle(db: &Db, user: UserId, courses: Vec<(i64, String, Result<Vec<FileLink>
                 continue;
             }
         };
-        db.write(|c| {
-            let tx = c.unchecked_transaction()?;
-            let mut seen = HashSet::new();
-            for f in &files {
-                let version = format!("{}:{}", f.modified.as_deref().unwrap_or(""), f.size);
-                let entry = Entry {
-                    kind: "file",
-                    id: &f.id,
-                    title: &f.name,
-                    mime: &f.mime,
-                    course: &course,
-                    place: &name,
-                    modified: f.modified.as_deref(),
-                    version: &version,
-                    size: Some(f.size),
-                };
-                put(&tx, user, &entry)?;
-                seen.insert(f.id.clone());
-            }
-            keep_only(&tx, user, &course, &seen)?;
-            stamp(&tx, user, &course, None)?;
-            tx.commit()
-        })?;
+        let mut conn = db.conn().await?;
+        let tx = conn.transaction().await?;
+        let mut seen = HashSet::new();
+        for f in &files {
+            let version = format!("{}:{}", f.modified.as_deref().unwrap_or(""), f.size);
+            let entry = Entry {
+                kind: "file",
+                id: &f.id,
+                title: &f.name,
+                mime: &f.mime,
+                course: &course,
+                place: &name,
+                modified: f.modified.as_deref(),
+                version: &version,
+                size: Some(f.size),
+            };
+            put(&tx, user, &entry).await?;
+            seen.insert(f.id.clone());
+        }
+        keep_only(&tx, user, &course, &seen).await?;
+        stamp(&tx, user, &course, None).await?;
+        tx.commit().await?;
     }
-    drop_others(db, user, "moodle:", &kept)
+    drop_others(db, user, "moodle:", &kept).await
 }
 
 /// An assignment's text.
@@ -282,7 +289,7 @@ fn instructions(text: &str) -> Doc {
 
 /// Replaces the user's assignments with ids of `prefix`; their text is the instructions. Answers the ones without
 /// instructions whose text is to be read, by their `modified` version.
-fn assignments<'a>(db: &Db, user: UserId, prefix: &str, tasks: &'a [TaskText]) -> Result<Vec<&'a TaskText>> {
+async fn assignments<'a>(db: &Db, user: UserId, prefix: &str, tasks: &'a [TaskText]) -> Result<Vec<&'a TaskText>> {
     let docs: Vec<(&TaskText, String, Option<Doc>)> = tasks
         .iter()
         .map(|t| match &t.text {
@@ -293,111 +300,89 @@ fn assignments<'a>(db: &Db, user: UserId, prefix: &str, tasks: &'a [TaskText]) -
             None => (t, t.modified.clone().unwrap_or_default(), None),
         })
         .collect();
-    db.write(|c| {
-        let tx = c.unchecked_transaction()?;
-        for (t, version, _) in &docs {
-            let entry = Entry {
-                kind: "task",
-                id: &t.id,
-                title: &t.title,
-                mime: "text/plain",
-                course: &t.course,
-                place: &t.course_name,
-                modified: t.modified.as_deref(),
-                version,
-                size: t.text.as_ref().map(|x| x.len() as u64),
-            };
-            put(&tx, user, &entry)?;
-        }
-        let sql = "SELECT ref FROM items WHERE user_id = ?1 AND kind = 'task' AND substr(ref, 1, length(?2)) = ?2";
-        let all: Vec<String> =
-            tx.prepare(sql)?.query_map((user, prefix), |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
-        for id in all.iter().filter(|id| !docs.iter().any(|(t, ..)| &t.id == *id)) {
-            tx.execute("DELETE FROM items WHERE user_id = ?1 AND ref = ?2", (user, id))?;
-        }
-        tx.commit()
-    })?;
-    let sql = "SELECT 1 FROM items WHERE user_id = ?1 AND ref = ?2 AND doc_id IS NULL";
+    let mut conn = db.conn().await?;
+    let tx = conn.transaction().await?;
+    for (t, version, _) in &docs {
+        let entry = Entry {
+            kind: "task",
+            id: &t.id,
+            title: &t.title,
+            mime: "text/plain",
+            course: &t.course,
+            place: &t.course_name,
+            modified: t.modified.as_deref(),
+            version,
+            size: t.text.as_ref().map(|x| x.len() as u64),
+        };
+        put(&tx, user, &entry).await?;
+    }
+    let ids: Vec<&str> = docs.iter().map(|(t, ..)| t.id.as_str()).collect();
+    let sql = "DELETE FROM items WHERE user_id = $1 AND kind = 'task' AND starts_with(ref, $2) AND ref <> ALL($3)";
+    tx.execute(sql, &[&user, &prefix, &ids]).await?;
+    tx.commit().await?;
+    drop(conn);
+    let sql = "SELECT 1 FROM items WHERE user_id = $1 AND ref = $2 AND doc_id IS NULL";
     let mut unread = vec![];
     for (t, version, doc) in &docs {
-        let unlinked = db.write(|c| match (c.query_row(sql, (user, &t.id), |_| Ok(())).optional()?, doc) {
-            (Some(()), Some(doc)) => store(c, user, &t.id, version, doc).map(|()| false),
-            (unlinked, _) => Ok(unlinked.is_some()),
-        })?;
-        if unlinked {
-            unread.push(*t);
+        let unlinked = db.conn().await?.query_opt(sql, &[&user, &t.id]).await?.is_some();
+        match doc {
+            Some(doc) if unlinked => store(db, user, &t.id, version, doc).await?,
+            _ if unlinked => unread.push(*t),
+            _ => {}
         }
     }
     Ok(unread)
 }
 
 /// Adds or updates a file or an assignment; a new version drops the old text.
-fn put(c: &Connection, user: UserId, e: &Entry) -> rusqlite::Result<()> {
-    c.prepare_cached(
-        "INSERT INTO items (user_id, ref, kind, parent, place, title, mime, modified, version, size)
-         VALUES (?1, ?2, ?10, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
-         ON CONFLICT (user_id, ref) DO UPDATE SET parent = excluded.parent, place = excluded.place,
-             title = excluded.title, mime = excluded.mime, modified = excluded.modified, size = excluded.size,
-             doc_id = CASE WHEN version = excluded.version THEN doc_id END,
-             tries = CASE WHEN version = excluded.version THEN tries ELSE 0 END,
-             retry_at = CASE WHEN version = excluded.version THEN retry_at END,
-             refused = version = excluded.version AND refused, version = excluded.version",
-    )?
-    .execute((
-        user,
-        e.id,
-        e.course,
-        e.place,
-        e.title,
-        e.mime,
-        e.modified,
-        e.version,
-        e.size.map(|s| s as i64),
-        e.kind,
-    ))?;
+async fn put(tx: &Transaction<'_>, user: UserId, e: &Entry<'_>) -> Result<()> {
+    let sql = "INSERT INTO items AS i (user_id, ref, kind, parent, place, title, mime, modified, version, size)
+               VALUES ($1, $2, $10, $3, $4, $5, $6, $7, $8, $9)
+               ON CONFLICT (user_id, ref) DO UPDATE SET parent = excluded.parent, place = excluded.place,
+                   title = excluded.title, mime = excluded.mime, modified = excluded.modified, size = excluded.size,
+                   doc_id = CASE WHEN i.version = excluded.version THEN i.doc_id END,
+                   tries = CASE WHEN i.version = excluded.version THEN i.tries ELSE 0 END,
+                   retry_at = CASE WHEN i.version = excluded.version THEN i.retry_at END,
+                   refused = i.version = excluded.version AND i.refused, version = excluded.version";
+    let size = e.size.map(|s| s as i64);
+    let params: [&(dyn ToSql + Sync); 10] =
+        [&user, &e.id, &e.course, &e.place, &e.title, &e.mime, &e.modified, &e.version, &size, &e.kind];
+    tx.execute(&tx.prepare_cached(sql).await?, &params).await?;
     Ok(())
 }
 
-fn stamp(c: &Connection, user: UserId, source: &str, cursor: Option<&str>) -> rusqlite::Result<()> {
-    c.execute(
-        "INSERT INTO cursors (user_id, source, cursor, synced_at) VALUES (?1, ?2, ?3, ?4)
-         ON CONFLICT (user_id, source) DO UPDATE SET cursor = excluded.cursor, synced_at = excluded.synced_at",
-        (user, source, cursor, now()),
-    )?;
+async fn stamp(c: &impl GenericClient, user: UserId, source: &str, cursor: Option<&str>) -> Result<()> {
+    let sql = "INSERT INTO cursors (user_id, source, cursor, synced_at) VALUES ($1, $2, $3, $4)
+               ON CONFLICT (user_id, source) DO UPDATE SET cursor = excluded.cursor, synced_at = excluded.synced_at";
+    c.execute(sql, &[&user, &source, &cursor, &now()]).await?;
     Ok(())
 }
 
 /// Removes the course's files that aren't in `seen`.
-fn keep_only(c: &Connection, user: UserId, course: &str, seen: &HashSet<String>) -> rusqlite::Result<()> {
-    let sql = "SELECT ref FROM items WHERE user_id = ?1 AND parent = ?2 AND kind = 'file'";
-    let all: Vec<String> = c.prepare(sql)?.query_map((user, course), |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
-    for id in all.iter().filter(|id| !seen.contains(*id)) {
-        c.execute("DELETE FROM items WHERE user_id = ?1 AND ref = ?2", (user, id))?;
-    }
+async fn keep_only(tx: &Transaction<'_>, user: UserId, course: &str, seen: &HashSet<String>) -> Result<()> {
+    let seen: Vec<&str> = seen.iter().map(String::as_str).collect();
+    let sql = "DELETE FROM items WHERE user_id = $1 AND parent = $2 AND kind = 'file' AND ref <> ALL($3)";
+    tx.execute(sql, &[&user, &course, &seen]).await?;
     Ok(())
 }
 
 /// Removes the files of the courses of a service the user left: of `prefix` and not in `kept`. Assignments stay: one
 /// can be of a class that has no files any more.
-fn drop_others(db: &Db, user: UserId, prefix: &str, kept: &[String]) -> Result<()> {
-    db.write(|c| {
-        let tx = c.unchecked_transaction()?;
-        let sql = "SELECT source FROM cursors WHERE user_id = ?1 AND substr(source, 1, length(?2)) = ?2
-                   UNION SELECT parent FROM items WHERE user_id = ?1 AND substr(parent, 1, length(?2)) = ?2";
-        let all: Vec<String> =
-            tx.prepare(sql)?.query_map((user, prefix), |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
-        for course in all.iter().filter(|c| !kept.contains(c)) {
-            tx.execute("DELETE FROM items WHERE user_id = ?1 AND parent = ?2 AND kind = 'file'", (user, course))?;
-            tx.execute("DELETE FROM cursors WHERE user_id = ?1 AND source = ?2", (user, course))?;
-        }
-        tx.commit()
-    })
+async fn drop_others(db: &Db, user: UserId, prefix: &str, kept: &[String]) -> Result<()> {
+    let mut conn = db.conn().await?;
+    let tx = conn.transaction().await?;
+    let sql =
+        "DELETE FROM items WHERE user_id = $1 AND kind = 'file' AND starts_with(parent, $2) AND parent <> ALL($3)";
+    tx.execute(sql, &[&user, &prefix, &kept]).await?;
+    let sql = "DELETE FROM cursors WHERE user_id = $1 AND starts_with(source, $2) AND source <> ALL($3)";
+    tx.execute(sql, &[&user, &prefix, &kept]).await?;
+    Ok(tx.commit().await?)
 }
 
 /// Removes everything of a service the user isn't connected to.
-fn forget(db: &Db, user: UserId, prefix: &str) -> Result<()> {
-    drop_others(db, user, prefix, &[])?;
-    assignments(db, user, prefix, &[]).map(drop)
+async fn forget(db: &Db, user: UserId, prefix: &str) -> Result<()> {
+    drop_others(db, user, prefix, &[]).await?;
+    assignments(db, user, prefix, &[]).await.map(drop)
 }
 
 /// How a file's text is read.
@@ -416,26 +401,25 @@ fn how(app: &App, mime: &str, title: &str) -> Option<How> {
 }
 
 /// How far the index of the user's files is.
-pub fn status(app: &App, user: UserId) -> Result<Status> {
+pub async fn status(app: &App, user: UserId) -> Result<Status> {
     let sql = "SELECT i.title, i.mime, i.size, i.doc_id IS NOT NULL, i.refused,
                       EXISTS (SELECT 1 FROM chunks c WHERE c.doc_id = i.doc_id)
-               FROM items i WHERE i.user_id = ?1 AND i.kind = 'file'";
-    let files: Vec<(String, String, Option<i64>, bool, bool, bool)> = app.db.read(|c| {
-        c.prepare(sql)?
-            .query_map([user], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)))?
-            .collect()
-    })?;
+               FROM items i WHERE i.user_id = $1 AND i.kind = 'file'";
+    let conn = app.db.conn().await?;
+    let files = conn.query(sql, &[&user]).await?;
     let limit = (app.config.rag_file_limit << 20) as i64;
-    let sql = "SELECT synced_at FROM cursors WHERE user_id = ?1 AND source = 'sync'";
+    let sql = "SELECT synced_at FROM cursors WHERE user_id = $1 AND source = 'sync'";
     let mut status = Status {
         read: 0,
         empty: 0,
         waiting: 0,
         names: 0,
         syncing: app.search.syncing(user),
-        synced_at: app.db.read(|c| c.query_row(sql, [user], |r| r.get(0)).optional())?,
+        synced_at: conn.query_opt(sql, &[&user]).await?.map(|r| r.get(0)),
     };
-    for (title, mime, size, stored, refused, text) in files {
+    for r in files {
+        let (title, mime, size, stored, refused, text): (String, String, Option<i64>, bool, bool, bool) =
+            (r.get(0), r.get(1), r.get(2), r.get(3), r.get(4), r.get(5));
         let n = match (stored, text) {
             (true, true) => &mut status.read,
             (true, false) => &mut status.empty,
@@ -452,26 +436,23 @@ pub fn status(app: &App, user: UserId) -> Result<Status> {
 /// Reads the text of new file versions: text files here, PDF and Office files through the extractor. Another user's
 /// copy of the same file version is reused; the same content under another name is stored once.
 async fn index(app: &App, user: UserId) -> Result<()> {
-    let sql = "SELECT ref, version, title, mime FROM items WHERE user_id = ?1 AND doc_id IS NULL AND kind = 'file'
-               AND (size IS NULL OR size <= ?2) AND NOT refused AND (retry_at IS NULL OR retry_at <= ?3)";
+    let sql = "SELECT ref, version, title, mime FROM items WHERE user_id = $1 AND doc_id IS NULL AND kind = 'file'
+               AND (size IS NULL OR size <= $2) AND NOT refused AND (retry_at IS NULL OR retry_at <= $3)";
     let limit = app.config.rag_file_limit << 20;
-    let todo: Vec<(String, String, String, String)> = app.db.read(|c| {
-        c.prepare(sql)?
-            .query_map((user, limit as i64, now()), |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
-            .collect()
-    })?;
-    for (id, version, title, mime) in todo {
+    let todo = app.db.conn().await?.query(sql, &[&user, &(limit as i64), &now()]).await?;
+    for r in todo {
+        let (id, version, title, mime): (String, String, String, String) = (r.get(0), r.get(1), r.get(2), r.get(3));
         let Some(listed) = how(app, &mime, &title) else { continue };
-        let link = "UPDATE items SET doc_id = (SELECT doc_id FROM items WHERE ref = ?2 AND version = ?3 AND doc_id IS NOT NULL LIMIT 1)
-                    WHERE user_id = ?1 AND ref = ?2 AND version = ?3
-                    AND EXISTS (SELECT 1 FROM items WHERE ref = ?2 AND version = ?3 AND doc_id IS NOT NULL)";
-        if app.db.write(|c| c.execute(link, (user, &id, &version)))? > 0 {
+        let link = "UPDATE items SET doc_id = (SELECT doc_id FROM items WHERE ref = $2 AND version = $3 AND doc_id IS NOT NULL LIMIT 1)
+                    WHERE user_id = $1 AND ref = $2 AND version = $3
+                    AND EXISTS (SELECT 1 FROM items WHERE ref = $2 AND version = $3 AND doc_id IS NOT NULL)";
+        if execute(&app.db, link, &[&user, &id, &version]).await? > 0 {
             continue;
         }
         // At most about a week apart.
-        let failed = "UPDATE items SET retry_at = ?4 + (?5 << min(tries, 10)), tries = tries + 1
-                      WHERE user_id = ?1 AND ref = ?2 AND version = ?3";
-        let refused = "UPDATE items SET refused = 1 WHERE user_id = ?1 AND ref = ?2 AND version = ?3";
+        let failed = "UPDATE items SET retry_at = $4 + ($5::bigint << least(tries, 10)::int), tries = tries + 1
+                      WHERE user_id = $1 AND ref = $2 AND version = $3";
+        let refused = "UPDATE items SET refused = true WHERE user_id = $1 AND ref = $2 AND version = $3";
         let extractor = app.search.extractor.as_ref();
         let early = match listed {
             How::Extract(_) => Some(extractor.expect("checked by how()").turn().await),
@@ -483,13 +464,13 @@ async fn index(app: &App, user: UserId) -> Result<()> {
             Err(e @ Error::Upstream { status: 429, .. }) => return Err(e),
             Err(e) if temporary(&e) => {
                 tracing::debug!("search index of user {}: {e}", user.0);
-                app.db.write(|c| c.execute(failed, (user, &id, &version, now(), RETRY)))?;
+                execute(&app.db, failed, &[&user, &id, &version, &now(), &RETRY]).await?;
                 continue;
             }
             // Until the file changes, it's found by name only.
             Err(e) => {
                 tracing::debug!("search index of user {}: {e}", user.0);
-                app.db.write(|c| c.execute(refused, (user, &id, &version)))?;
+                execute(&app.db, refused, &[&user, &id, &version]).await?;
                 continue;
             }
         };
@@ -498,7 +479,7 @@ async fn index(app: &App, user: UserId) -> Result<()> {
             Some(h) => h,
             // Without the extractor, a PDF can't be read as text either.
             None if extract::format(&got.0, &got.1).is_some() => {
-                app.db.write(|c| c.execute(refused, (user, &id, &version)))?;
+                execute(&app.db, refused, &[&user, &id, &version]).await?;
                 continue;
             }
             None => listed,
@@ -515,9 +496,9 @@ async fn index(app: &App, user: UserId) -> Result<()> {
                 };
                 let hash = key(f.mime, &data);
                 // The same content under another name. A doc gone since stays gone: the file waits for the next sync.
-                let known = "UPDATE items SET doc_id = (SELECT id FROM docs WHERE hash = ?4)
-                             WHERE user_id = ?1 AND ref = ?2 AND version = ?3 AND EXISTS (SELECT 1 FROM docs WHERE hash = ?4)";
-                if app.db.write(|c| c.execute(known, (user, &id, &version, &hash)))? > 0 {
+                let known = "UPDATE items SET doc_id = (SELECT id FROM docs WHERE hash = $4)
+                             WHERE user_id = $1 AND ref = $2 AND version = $3 AND EXISTS (SELECT 1 FROM docs WHERE hash = $4)";
+                if execute(&app.db, known, &[&user, &id, &version, &hash]).await? > 0 {
                     continue;
                 }
                 // An unreadable file is stored without text, so it isn't sent again until it changes.
@@ -525,15 +506,19 @@ async fn index(app: &App, user: UserId) -> Result<()> {
                     Read::Parts(parts) => Doc::parts(hash, parts, f),
                     Read::Unreadable => Doc::parts(hash, vec![], f),
                     Read::Failed => {
-                        app.db.write(|c| c.execute(failed, (user, &id, &version, now(), RETRY)))?;
+                        execute(&app.db, failed, &[&user, &id, &version, &now(), &RETRY]).await?;
                         continue;
                     }
                 }
             }
         };
-        app.db.write(|c| store(c, user, &id, &version, &doc))?;
+        store(&app.db, user, &id, &version, &doc).await?;
     }
     Ok(())
+}
+
+async fn execute(db: &Db, sql: &str, params: &[&(dyn ToSql + Sync)]) -> Result<u64> {
+    Ok(db.conn().await?.execute(sql, params).await?)
 }
 
 /// Whether a failed download may work later; a source that refuses the file, or its size, doesn't change.
@@ -606,27 +591,27 @@ fn key(reader: &str, data: &[u8]) -> Vec<u8> {
 }
 
 /// Links the item to the doc of this content, storing it first when new.
-fn store(c: &Connection, user: UserId, id: &str, version: &str, new: &Doc) -> rusqlite::Result<()> {
-    let tx = c.unchecked_transaction()?;
-    let sql = "SELECT id FROM docs WHERE hash = ?1";
-    let known: Option<i64> = tx.query_row(sql, [&new.hash], |r| r.get(0)).optional()?;
-    let doc = match known {
-        Some(doc) => doc,
-        None => {
-            tx.execute("INSERT INTO docs (hash) VALUES (?1)", [&new.hash])?;
-            let doc = tx.last_insert_rowid();
-            let sql = "INSERT INTO chunks (doc_id, n, at, page, text) VALUES (?1, ?2, ?3, ?4, ?5)";
-            let mut insert = tx.prepare_cached(sql)?;
+async fn store(db: &Db, user: UserId, id: &str, version: &str, new: &Doc) -> Result<()> {
+    let mut conn = db.conn().await?;
+    let tx = conn.transaction().await?;
+    // Another sync that stores the same content first makes this one wait, then find its doc.
+    let sql = "INSERT INTO docs (hash) VALUES ($1) ON CONFLICT (hash) DO NOTHING RETURNING id";
+    let doc: i64 = match tx.query_opt(sql, &[&new.hash]).await? {
+        Some(r) => {
+            let doc = r.get(0);
+            let sql = "INSERT INTO chunks (doc_id, n, at, page, text) VALUES ($1, $2, $3, $4, $5)";
+            let insert = tx.prepare(sql).await?;
             for (n, c) in new.chunks.iter().enumerate() {
-                insert.execute((doc, n as i64, &c.at, c.page, &c.text))?;
+                tx.execute(&insert, &[&doc, &(n as i64), &c.at, &c.page.map(i64::from), &c.text]).await?;
             }
             doc
         }
+        None => tx.query_one("SELECT id FROM docs WHERE hash = $1", &[&new.hash]).await?.get(0),
     };
     // The version check skips a file that changed while it downloaded.
-    let sql = "UPDATE items SET doc_id = ?1 WHERE user_id = ?2 AND ref = ?3 AND version = ?4";
-    tx.execute(sql, (doc, user, id, version))?;
-    tx.commit()
+    let sql = "UPDATE items SET doc_id = $1 WHERE user_id = $2 AND ref = $3 AND version = $4";
+    tx.execute(sql, &[&doc, &user, &id, &version]).await?;
+    Ok(tx.commit().await?)
 }
 
 /// Pieces of about [`CHUNK`] characters with their first line, cut at a blank line when one comes soon enough.

@@ -1,4 +1,4 @@
-//! Settings from the environment (AI-written). Everything the server stores lives in DATA_DIR/school.db.
+//! Settings from the environment (AI-written). Files (books, uploads) live in DATA_DIR, everything else in Postgres.
 
 use std::{net::SocketAddr, path::PathBuf};
 
@@ -59,14 +59,13 @@ pub struct Config {
     #[arg(long, env = "EXTRACT_URL")]
     pub extract_url: Option<Url>,
 
-    /// The text-embeddings-inference service for the search's vectors, with `VECTORS_URL`; without both, the search is
-    /// full text only.
-    #[arg(long, env = "EMBED_URL", requires = "vectors_url")]
+    /// The text-embeddings-inference service for the search's vectors; without it, the search is full text only.
+    #[arg(long, env = "EMBED_URL")]
     pub embed_url: Option<Url>,
 
-    /// The Postgres with pgvector that keeps the vectors, as `postgres://user:password@host/db`.
-    #[arg(long, env = "VECTORS_URL", requires = "embed_url")]
-    pub vectors_url: Option<String>,
+    /// The Postgres with pgvector that keeps everything but files, as `postgres://user:password@host/db`.
+    #[arg(long, env = "DATABASE_URL", hide_env_values = true)]
+    pub database_url: String,
 
     #[arg(skip)]
     pub upstreams: Upstreams,

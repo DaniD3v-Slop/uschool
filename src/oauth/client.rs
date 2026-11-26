@@ -10,14 +10,13 @@ use std::{
 
 use axum::http::StatusCode;
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
-use rusqlite::OptionalExtension;
 use serde::Deserialize;
 use url::{Host, Url};
 
 use super::Refusal;
 use crate::{
     db::{Db, now},
-    error::{Result, truncate},
+    error::{Error, Result, truncate},
 };
 
 const DOCUMENT_TTL: Duration = Duration::from_secs(600);
@@ -87,13 +86,9 @@ impl Clients {
             return self.documents.try_get_with(id.to_owned(), self.fetch(id)).await.map_err(|e| (*e).clone());
         }
 
-        let row = self.db.read(|c| {
-            c.query_row("SELECT name, redirect_uris FROM oauth_clients WHERE id = ?1", [id], |r| {
-                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
-            })
-            .optional()
-        });
-        match row {
+        let sql = "SELECT name, redirect_uris FROM oauth_clients WHERE id = $1";
+        let row = async { Ok::<_, Error>(self.db.conn().await?.query_opt(sql, &[&id]).await?) }.await;
+        match row.map(|r| r.map(|r| (r.get::<_, String>(0), r.get::<_, String>(1)))) {
             Ok(Some((name, uris))) => Ok(Arc::new(Client {
                 id: id.to_owned(),
                 name,
@@ -144,34 +139,45 @@ impl Clients {
     }
 
     /// Dynamic registration (RFC 7591) for clients without a metadata document.
-    pub fn register(&self, name: Option<String>, redirect_uris: Vec<String>) -> Result<Client, Refusal> {
+    pub async fn register(&self, name: Option<String>, redirect_uris: Vec<String>) -> Result<Client, Refusal> {
         check_redirects(&redirect_uris).map_err(|e| Refusal::bad("invalid_redirect_uri", e))?;
         let client = Client { id: crate::store::token(18), name: self::name(name), redirect_uris };
         let uris = serde_json::to_string(&client.redirect_uris).expect("strings serialize");
-        let stored = self.db.write(|c| {
-            c.execute(
-                "DELETE FROM oauth_clients WHERE used_at < ?1
+        let stored = async {
+            let mut c = self.db.conn().await?;
+            let tx = c.transaction().await?;
+            // One registration at a time, so the count below holds until the insert.
+            tx.execute("LOCK TABLE oauth_clients IN SHARE ROW EXCLUSIVE MODE", &[]).await?;
+            tx.execute(
+                "DELETE FROM oauth_clients WHERE used_at < $1
                  AND NOT EXISTS (SELECT 1 FROM oauth_grants WHERE client_id = oauth_clients.id)",
-                [now() - UNUSED],
-            )?;
+                &[&(now() - UNUSED)],
+            )
+            .await?;
             // Full: the oldest client without a grant makes room, so registering in bulk can't lock new clients out.
-            let count: i64 = c.query_row("SELECT count(*) FROM oauth_clients", [], |r| r.get(0))?;
+            let count: i64 = tx.query_one("SELECT count(*) FROM oauth_clients", &[]).await?.get(0);
             if count >= MAX_REGISTERED
-                && c.execute(
-                    "DELETE FROM oauth_clients WHERE id = (SELECT id FROM oauth_clients
-                     WHERE NOT EXISTS (SELECT 1 FROM oauth_grants WHERE client_id = oauth_clients.id)
-                     ORDER BY used_at LIMIT 1)",
-                    [],
-                )? == 0
+                && tx
+                    .execute(
+                        "DELETE FROM oauth_clients WHERE id = (SELECT id FROM oauth_clients
+                         WHERE NOT EXISTS (SELECT 1 FROM oauth_grants WHERE client_id = oauth_clients.id)
+                         ORDER BY used_at LIMIT 1)",
+                        &[],
+                    )
+                    .await?
+                    == 0
             {
-                return Ok(false);
+                return Ok::<_, Error>(false);
             }
-            c.execute(
-                "INSERT INTO oauth_clients (id, name, redirect_uris, used_at) VALUES (?1, ?2, ?3, ?4)",
-                (&client.id, &client.name, uris, now()),
-            )?;
+            tx.execute(
+                "INSERT INTO oauth_clients (id, name, redirect_uris, used_at) VALUES ($1, $2, $3, $4)",
+                &[&client.id, &client.name, &uris, &now()],
+            )
+            .await?;
+            tx.commit().await?;
             Ok(true)
-        })?;
+        }
+        .await?;
         if !stored {
             return Err(Refusal {
                 status: StatusCode::SERVICE_UNAVAILABLE,
@@ -183,8 +189,9 @@ impl Clients {
     }
 
     /// Keeps a registered client while it is used.
-    pub fn used(&self, id: &str) -> Result<()> {
-        self.db.write(|c| c.execute("UPDATE oauth_clients SET used_at = ?2 WHERE id = ?1", (id, now())))?;
+    pub async fn used(&self, id: &str) -> Result<()> {
+        let sql = "UPDATE oauth_clients SET used_at = $2 WHERE id = $1";
+        self.db.conn().await?.execute(sql, &[&id, &now()]).await?;
         Ok(())
     }
 }

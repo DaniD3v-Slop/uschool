@@ -25,7 +25,7 @@ The Absences tab shows the school absences from WebUntis, keeps an own reason pe
 
 ## The WebUntis login
 
-Stored per user in `school.db` (`logins`, service `untis`): `{server, school, user, password, place}`. The server must be a `*.webuntis.com` host; the server never follows a redirect from it. `place` is the town on the letter (`Wien, am ...`); empty gives `Am ...`.
+Stored per user in the database (`logins`, service `untis`): `{server, school, user, password, place}`. The server must be a `*.webuntis.com` host; the server never follows a redirect from it. `place` is the town on the letter (`Wien, am ...`); empty gives `Am ...`.
 
 Saving the card does **one** login and logout at WebUntis, and only when server, school, user or password changed. The login is stored only if that worked. An empty password field keeps the stored one, only for the same server and user.
 
@@ -91,7 +91,7 @@ Every day needs a reason, otherwise the request fails with the list of days that
 
 ## Storage
 
-Per user in `school.db` (migration `0002_untis.sql`):
+Per user in the database:
 
 | Table | Content |
 |---|---|
@@ -118,9 +118,9 @@ Not ported yet: the MCP tool set is designed in planslop (PLAN.md). The Python s
 
 | | excuses | hub |
 |---|---|---|
-| stack | Next.js 16, better-sqlite3, @react-pdf | Rust, SQLite, pdf-writer, React page in the hub |
+| stack | Next.js 16, better-sqlite3, @react-pdf | Rust, Postgres, pdf-writer, React page in the hub |
 | app login | own login with the WebUntis user, setup code from the pod log | the hub's Pocket ID login, like the rest of the hub |
-| WebUntis login | AES-256-GCM in the database, key file next to it | per user in `school.db`, next to the other logins |
+| WebUntis login | AES-256-GCM in the database, key file next to it | per user in the database, next to the other logins |
 | website | German | English like the hub; the letter stays German |
 | where | k3s on ovh-3 (`p-excuses`), excuses.galsever.com | ghs, school.galsever.com/absences |
 | MCP | own endpoint and token | part of the hub's `/api/mcp` |

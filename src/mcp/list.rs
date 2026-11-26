@@ -177,7 +177,8 @@ impl Mcp {
                 // The last message is a message: without that scope only the chats show.
                 let previews = self.need(&parts, Scope::Messages).is_ok();
                 let lines = self
-                    .ms(&parts)?
+                    .ms(&parts)
+                    .await?
                     .chats()
                     .await
                     .map_err(fail)?
@@ -197,7 +198,7 @@ impl Mcp {
             }
             Kind::Messages => {
                 let chat = p.within_ref()?.and_then(Ref::conversation).ok_or("in: give a chat or channel ref")?;
-                let ms = self.ms(&parts)?;
+                let ms = self.ms(&parts).await?;
                 let limit = p.limit();
                 let mut msgs = vec![];
                 let mut cursor = p.cursor.clone();
@@ -221,7 +222,7 @@ impl Mcp {
                 Ok(out)
             }
             Kind::Files => {
-                let ms = self.ms(&parts)?;
+                let ms = self.ms(&parts).await?;
                 let (items, head) = match p.within_ref()? {
                     Some(Ref::Channel { team, channel }) => {
                         let d = ms.channel_folder(&team, &channel).await.map_err(fail)?;
@@ -247,7 +248,8 @@ impl Mcp {
                 let folder = p.within.as_deref().unwrap_or("inbox");
                 let unread = p.state == Some(State::Unread);
                 let page = self
-                    .ms(&parts)?
+                    .ms(&parts)
+                    .await?
                     .mails(
                         folder,
                         p.cursor.as_deref(),
@@ -276,7 +278,8 @@ impl Mcp {
             Kind::People => {
                 let q = p.query.as_deref().filter(|q| q.chars().count() >= 2).ok_or("query: at least 2 characters")?;
                 let lines = self
-                    .ms(&parts)?
+                    .ms(&parts)
+                    .await?
                     .people(q)
                     .await
                     .map_err(fail)?
@@ -298,6 +301,7 @@ impl Mcp {
                     .app
                     .untis
                     .day_views(user, &snap)
+                    .await
                     .map_err(fail)?
                     .into_iter()
                     .filter(|d| p.within_days(Some(&d.date.to_string())))
@@ -317,7 +321,7 @@ impl Mcp {
                     Some(Ref::Course(Course::Moodle(id))) => vec![id],
                     Some(_) => return Err("in: give a Moodle course ref".into()),
                     None => {
-                        let prefs = Prefs::load(&self.app.db, user).map_err(fail)?;
+                        let prefs = Prefs::load(&self.app.db, user).await.map_err(fail)?;
                         let courses = self.app.moodle.courses(user, &prefs).await.map_err(fail)?;
                         courses.iter().filter_map(|c| c.id.strip_prefix("moodle:")?.parse().ok()).collect()
                     }

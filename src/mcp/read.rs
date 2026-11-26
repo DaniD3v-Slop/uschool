@@ -85,7 +85,7 @@ impl Mcp {
             Ref::Task(Task::Teams { class, id }) => self.teams_task(&parts, &class, &id).await,
             Ref::Task(Task::Moodle { course, cmid }) => self.moodle_task(user, course, cmid).await,
             Ref::Course(Course::Teams(id)) => {
-                let teams = self.ms(&parts)?.teams().await.map_err(fail)?;
+                let teams = self.ms(&parts).await?.teams().await.map_err(fail)?;
                 let team = teams.iter().find(|t| t.id == id).ok_or("No such team")?;
                 let mut lines = vec![format!("# {}", team.name)];
                 lines.extend(team.channels().iter().map(|c| format!("- # {} ref=channel:{id}:{}", c.name, c.id)));
@@ -118,7 +118,7 @@ impl Mcp {
                 Ok(lines.join("\n"))
             }
             Ref::Chat(conv) | Ref::Channel { channel: conv, .. } => {
-                let page = self.ms(&parts)?.messages(&conv, None).await.map_err(fail)?;
+                let page = self.ms(&parts).await?.messages(&conv, None).await.map_err(fail)?;
                 let text = message_lines(&conv, &page.messages);
                 let older = page.cursor.map(|c| format!("(older: list kind=messages in={} cursor={c})\n", p.target));
                 Ok(older.unwrap_or_default() + if text.is_empty() { "No messages." } else { &text })
@@ -126,7 +126,7 @@ impl Mcp {
             Ref::Message { chat, .. } => Err(format!("Messages are read with their chat: ref=chat:{chat}")),
             Ref::File(id) => self.file(user, id, p.page.unwrap_or(1)).await,
             Ref::Mail(id) => {
-                let m = self.ms(&parts)?.mail(&id).await.map_err(fail)?;
+                let m = self.ms(&parts).await?.mail(&id).await.map_err(fail)?;
                 let s = &m.summary;
                 let names = |a: &[crate::microsoft::mail::Address]| {
                     a.iter().map(|a| format!("{} <{}>", a.name, a.address)).collect::<Vec<_>>().join(", ")
@@ -149,13 +149,13 @@ impl Mcp {
             }
             Ref::Person(_) => Err("People have nothing to read: send(to=person:…) writes to them".into()),
             Ref::Book(id) => {
-                let book = self.app.books.book(user, id).map_err(fail)?;
+                let book = self.app.books.book(user, id).await.map_err(fail)?;
                 let Some(n) = p.page else {
                     let mut lines = vec![format!("# {} ({} pages, page= reads one)", book.title, book.pages.len())];
                     lines.extend(book.toc.iter().map(|t| format!("- {} page={}", t.title, t.page)));
                     return Ok(lines.join("\n"));
                 };
-                let text = self.app.books.page_text(user, id, n).map_err(fail)?;
+                let text = self.app.books.page_text(user, id, n).await.map_err(fail)?;
                 let label = book.pages.get(n.wrapping_sub(1)).map_or("", |p| p.label.as_str());
                 Ok(format!("# {} page {n} ({label})\n{}", book.title, if text.is_empty() { "No text." } else { &text }))
             }
@@ -209,7 +209,7 @@ impl Mcp {
 
 impl Mcp {
     async fn teams_task(&self, parts: &Parts, class: &str, id: &str) -> ToolResult {
-        let a = self.ms(parts)?.assignment(class, id).await.map_err(fail)?;
+        let a = self.ms(parts).await?.assignment(class, id).await.map_err(fail)?;
         let show = |v: &Option<String>| v.as_deref().map_or("none".to_owned(), |v| chars(v, 16).to_owned());
         let points = |p: Option<f64>| p.map_or("none".to_owned(), |p| p.to_string());
         let x = &a.assignment;

@@ -64,11 +64,11 @@ struct Absences<'a> {
 /// The absences from the last sync, by day.
 #[utoipa::path(get, path = "/api/v1/untis/absences", responses((status = 200, body = Absences)))]
 async fn days(State(app): State<App>, user: UserId) -> Result<Response> {
-    let sync = app.untis.status(user)?;
+    let sync = app.untis.status(user).await?;
     let Some(snap) = app.untis.snapshot(user).await? else {
         return Ok(Json(Absences { sync, name: "", klasse: "", days: vec![] }).into_response());
     };
-    let days = app.untis.day_views(user, &snap)?;
+    let days = app.untis.day_views(user, &snap).await?;
     Ok(Json(Absences { sync, name: &snap.name, klasse: &snap.klasse, days }).into_response())
 }
 
@@ -108,7 +108,7 @@ async fn set_reason(
     Payload(body): Payload<Reason>,
 ) -> Result<StatusCode> {
     let day = iso_date(&day).ok_or_else(|| Error::bad("Bad date"))?;
-    app.untis.save_reason(user, day, body.reason)?;
+    app.untis.save_reason(user, day, body.reason).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -184,11 +184,11 @@ async fn attendance(State(app): State<App>, user: UserId, Query(q): Query<RangeQ
         return Ok(Json(none).into_response());
     };
     let range = pick_range(&snap, &q.range, iso_date(&q.from), iso_date(&q.to), today());
-    let (total, subjects) = app.untis.attendance(user, &snap, &range)?;
+    let (total, subjects) = app.untis.attendance(user, &snap, &range).await?;
     let mut all: Vec<&str> = snap.lessons.iter().map(|l| l.subject.as_str()).collect();
     all.sort_unstable();
     all.dedup();
-    let groups = app.untis.groups(user)?;
+    let groups = app.untis.groups(user).await?;
     Ok(Json(Attendance {
         range: Some(range),
         semesters: &snap.semesters,
@@ -218,7 +218,7 @@ async fn save_group(State(app): State<App>, user: UserId, Payload(group): Payloa
     if name.is_empty() || subjects.len() < 2 {
         return Err(Error::bad("A group needs a name and two subjects"));
     }
-    app.untis.save_group(user, Group { name, subjects })?;
+    app.untis.save_group(user, Group { name, subjects }).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -229,6 +229,6 @@ async fn save_group(State(app): State<App>, user: UserId, Payload(group): Payloa
     responses((status = 204, description = "Deleted"))
 )]
 async fn delete_group(State(app): State<App>, user: UserId, Path(name): Path<String>) -> Result<StatusCode> {
-    app.untis.delete_group(user, &name)?;
+    app.untis.delete_group(user, &name).await?;
     Ok(StatusCode::NO_CONTENT)
 }

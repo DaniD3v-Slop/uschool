@@ -4,11 +4,8 @@
 use std::{collections::HashMap, sync::LazyLock};
 
 use axum::{extract::State, http::StatusCode};
+use deadpool_postgres::Transaction;
 use regex::Regex;
-use rusqlite::{
-    Connection, ToSql,
-    types::{FromSql, FromSqlError, FromSqlResult, ToSqlOutput, ValueRef},
-};
 use serde::Deserialize;
 use utoipa::ToSchema;
 use utoipa_axum::{router::OpenApiRouter, routes};
@@ -49,16 +46,10 @@ const KINDS: [(Kind, &str); 6] = [
     (Kind::Task, "task"),
 ];
 
-impl ToSql for Kind {
-    fn to_sql(&self) -> rusqlite::Result<ToSqlOutput<'_>> {
-        Ok(KINDS.iter().find(|(k, _)| k == self).map(|(_, s)| *s).expect("every kind is listed").into())
-    }
-}
-
-impl FromSql for Kind {
-    fn column_result(value: ValueRef<'_>) -> FromSqlResult<Self> {
-        let s = value.as_str()?;
-        KINDS.iter().find(|(_, n)| *n == s).map(|(k, _)| *k).ok_or(FromSqlError::InvalidType)
+impl Kind {
+    /// The `item_prefs.kind` value.
+    fn name(self) -> &'static str {
+        KINDS.iter().find(|(k, _)| *k == self).map(|(_, s)| *s).expect("every kind is listed")
     }
 }
 
@@ -91,19 +82,15 @@ pub struct Order {
 }
 
 impl Prefs {
-    pub fn load(db: &Db, user: UserId) -> Result<Self> {
-        db.read(|c| {
-            let mut prefs = Self::default();
-            let mut rows =
-                c.prepare_cached("SELECT kind, item, name, hidden, position FROM item_prefs WHERE user_id = ?1")?;
-            for row in rows.query_map([user], |r| {
-                Ok((r.get(0)?, r.get(1)?, Pref { name: r.get(2)?, hidden: r.get(3)?, position: r.get(4)? }))
-            })? {
-                let (kind, item, pref): (Kind, String, Pref) = row?;
-                prefs.0.entry(kind).or_default().insert(item, pref);
-            }
-            Ok(prefs)
-        })
+    pub async fn load(db: &Db, user: UserId) -> Result<Self> {
+        let sql = "SELECT kind, item, name, hidden, position FROM item_prefs WHERE user_id = $1";
+        let mut prefs = Self::default();
+        for r in db.conn().await?.query(sql, &[&user]).await? {
+            let Some(&(kind, _)) = KINDS.iter().find(|(_, n)| *n == r.get::<_, &str>(0)) else { continue };
+            let pref = Pref { name: r.get(2), hidden: r.get(3), position: r.get(4) };
+            prefs.0.entry(kind).or_default().insert(r.get(1), pref);
+        }
+        Ok(prefs)
     }
 
     pub fn has(&self, kind: Kind) -> bool {
@@ -152,16 +139,17 @@ async fn set_pref(
     }
     let rename = change.name.is_some();
     let name = change.name.flatten().map(|n| truncate(n.trim().to_owned(), 80)).filter(|n| !n.is_empty());
-    let fits = app.db.write(|c| {
-        let tx = c.unchecked_transaction()?;
-        tx.execute(
-            "INSERT INTO item_prefs (user_id, kind, item, name, hidden) VALUES (?1, ?2, ?3, ?4, coalesce(?5, 0))
-             ON CONFLICT DO UPDATE SET name = iif(?6, excluded.name, name), hidden = coalesce(?5, hidden)",
-            (user, kind, &item, name, change.hidden, rename),
-        )?;
-        forget_empty(&tx, user)?;
-        commit_if_fits(tx, user, kind)
-    })?;
+    let mut c = app.db.conn().await?;
+    let tx = c.transaction().await?;
+    tx.execute(
+        "INSERT INTO item_prefs AS p (user_id, kind, item, name, hidden) VALUES ($1, $2, $3, $4, coalesce($5, false))
+         ON CONFLICT (user_id, kind, item) DO UPDATE
+         SET name = CASE WHEN $6 THEN excluded.name ELSE p.name END, hidden = coalesce($5, p.hidden)",
+        &[&user, &kind.name(), &item, &name, &change.hidden, &rename],
+    )
+    .await?;
+    forget_empty(&tx, user).await?;
+    let fits = commit_if_fits(tx, user, kind).await?;
     if fits { Ok(StatusCode::NO_CONTENT) } else { Err(too_many()) }
 }
 
@@ -182,28 +170,28 @@ async fn set_order(
     if order.len() > 1000 || !order.iter().all(|i| ID.is_match(i)) {
         return Err(Error::bad_id());
     }
-    let fits = app.db.write(|c| {
-        let tx = c.unchecked_transaction()?;
-        let mut set = tx.prepare(
-            "INSERT INTO item_prefs (user_id, kind, item, position) VALUES (?1, ?2, ?3, ?4)
-             ON CONFLICT DO UPDATE SET position = excluded.position",
-        )?;
-        for (i, item) in order.iter().enumerate() {
-            set.execute((user, kind, item, i as i64))?;
-        }
-        drop(set);
-        commit_if_fits(tx, user, kind)
-    })?;
+    let mut c = app.db.conn().await?;
+    let tx = c.transaction().await?;
+    let set = tx
+        .prepare(
+            "INSERT INTO item_prefs (user_id, kind, item, position) VALUES ($1, $2, $3, $4)
+             ON CONFLICT (user_id, kind, item) DO UPDATE SET position = excluded.position",
+        )
+        .await?;
+    for (i, item) in order.iter().enumerate() {
+        tx.execute(&set, &[&user, &kind.name(), item, &(i as i64)]).await?;
+    }
+    let fits = commit_if_fits(tx, user, kind).await?;
     if fits { Ok(StatusCode::NO_CONTENT) } else { Err(too_many()) }
 }
 
 /// Commits unless the list now has more than MAX_ROWS rows; then nothing of the change stays.
-fn commit_if_fits(tx: rusqlite::Transaction, user: UserId, kind: Kind) -> rusqlite::Result<bool> {
-    let rows: i64 =
-        tx.query_row("SELECT count(*) FROM item_prefs WHERE user_id = ?1 AND kind = ?2", (user, kind), |r| r.get(0))?;
+async fn commit_if_fits(tx: Transaction<'_>, user: UserId, kind: Kind) -> Result<bool> {
+    let sql = "SELECT count(*) FROM item_prefs WHERE user_id = $1 AND kind = $2";
+    let rows: i64 = tx.query_one(sql, &[&user, &kind.name()]).await?.get(0);
     let fits = rows <= MAX_ROWS;
     if fits {
-        tx.commit()?;
+        tx.commit().await?;
     }
     Ok(fits)
 }
@@ -212,6 +200,7 @@ fn too_many() -> Error {
     Error::bad(format!("More than {MAX_ROWS} saved names, hidden items or positions in this list"))
 }
 
-fn forget_empty(c: &Connection, user: UserId) -> rusqlite::Result<usize> {
-    c.execute("DELETE FROM item_prefs WHERE user_id = ?1 AND name IS NULL AND hidden = 0 AND position IS NULL", [user])
+async fn forget_empty(tx: &Transaction<'_>, user: UserId) -> Result<u64> {
+    let sql = "DELETE FROM item_prefs WHERE user_id = $1 AND name IS NULL AND NOT hidden AND position IS NULL";
+    Ok(tx.execute(sql, &[&user]).await?)
 }

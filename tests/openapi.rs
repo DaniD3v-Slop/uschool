@@ -9,7 +9,7 @@ const COMMITTED: &str = "docs/openapi.json";
 
 #[tokio::test]
 async fn the_committed_description_is_current() {
-    let s = common::server(&[]);
+    let s = common::server(&[]).await;
     let res = s.get("/api/v1/openapi.json").await;
     assert_eq!(res.status(), 200);
     let served = String::from_utf8(body(res).await).unwrap();
@@ -37,7 +37,7 @@ async fn every_reference_resolves() {
         }
     }
 
-    let s = common::server(&[]);
+    let s = common::server(&[]).await;
     let api = common::body_json(s.get("/api/v1/openapi.json").await).await;
     let mut found = vec![];
     refs(&api, &mut found);

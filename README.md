@@ -2,7 +2,7 @@
 
 Personal school hub for HTL Spengergasse at **https://school.galsever.com** (tailnet only, Pocket ID login, one account per user): a fast Microsoft Teams client (chats, channels, meeting chats, teams, assignments), the school mail, the WebUntis absences with own reasons per day, the Entschuldigung PDF and attendance per subject (the former excuses app), the school Moodle (courses, files, assignments with hand-in, grades) and the digi4school books (reader, full text search). One MCP endpoint at `/api/mcp` for all of it, plus WebUntis timetable, exams and homework (docs/API.md).
 
-- Server: Rust, axum, reqwest, SQLite. Talks to Microsoft, WebUntis, Moodle and digi4school directly, no browser, no app registration. The clients for WebUntis, Moodle and digi4school are their own crates in `crates/`.
+- Server: Rust, axum, reqwest, Postgres. Talks to Microsoft, WebUntis, Moodle and digi4school directly, no browser, no app registration. The clients for WebUntis, Moodle and digi4school are their own crates in `crates/`.
 - Website: React 19, TypeScript, Tailwind, shadcn/ui, TanStack Router / Query (same stack as earworm). Contract: [docs/API.md](docs/API.md).
 - Android app: planned, native Kotlin like earworm, same API.
 
@@ -26,17 +26,16 @@ Personal school hub for HTL Spengergasse at **https://school.galsever.com** (tai
 
 ## Data
 
-Everything the app keeps is in the `data` volume (`/data`). It holds every user's school logins: back it up like a password.
+The Postgres database (`DATABASE_URL`, with pgvector) holds users, logins of every service, MCP token hashes, own names and hidden flags, the WebUntis pull with own reasons, Moodle and book metadata, book text and the search index. It holds every user's school logins: back it up like a password. Files are in the `data` volume (`/data`):
 
 | Path | What |
 |---|---|
-| `school.db` | SQLite (0600): users, logins of every service, MCP token hashes, own names and hidden flags, the WebUntis pull with own reasons, Moodle and book metadata, book text with its full text index |
 | `books/<user>/<book>/` | downloaded book pages and cover |
 | `moodle-uploads/<user>/` | files on their way into a submission or publication, removed after an hour |
 
 ## Microsoft sign-in
 
-Once, in the app under `/connect`: a device code you enter on microsoft.com/devicelogin with the school account. The server signs in as the official Teams public client (`1fec8e78-bce4-4aaf-ab1b-5451cc387264`), so the school tenant needs no consent. Each user's refresh token (in `school.db`) is exchanged per resource:
+Once, in the app under `/connect`: a device code you enter on microsoft.com/devicelogin with the school account. The server signs in as the official Teams public client (`1fec8e78-bce4-4aaf-ab1b-5451cc387264`), so the school tenant needs no consent. Each user's refresh token (in the database) is exchanged per resource:
 
 | Resource | Used for |
 |---|---|
@@ -62,7 +61,7 @@ Next to a checkout: copy `.env.example` to `.env`, fill it in, then `docker comp
 
 - Users sign in through an OIDC provider such as Pocket ID or ZITADEL. Register a client with the callback `PUBLIC_URL/auth/callback` and `PUBLIC_URL` as its logout callback; a public client (PKCE, no secret) is enough. Each account gets its own school logins and data.
 - The port listens on loopback; put a TLS reverse proxy in front, since the login cookies need https.
-- Back up the `data` volume: it holds every user's school logins.
+- Back up the database and the `data` volume: the database holds every user's school logins.
 
 ## How it runs (galsever.com)
 

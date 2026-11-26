@@ -157,7 +157,7 @@ to `failed` while the others still list.
 
 ## Absences (WebUntis)
 
-Each user's own WebUntis login (in `school.db`), checked once at WebUntis before it is stored. Only `*.webuntis.com`
+Each user's own WebUntis login (in the database), checked once at WebUntis before it is stored. Only `*.webuntis.com`
 hosts are accepted. A rejected login blocks that user's syncing until the login is changed: schools lock accounts, so
 nothing retries. Times are minutes since midnight.
 Background and rules: [ABSENCES.md](ABSENCES.md).
@@ -180,7 +180,7 @@ names the days), `400 login_refused` (detail says why: rejected, school not foun
 ## Moodle
 
 The school Moodle (`MOODLE_URL`, default moodle.spengergasse.at) through its mobile app web service. Each user's own
-login (in `school.db`), checked once at Moodle before it is stored; a rejected login blocks that user's Moodle calls until
+login (in the database), checked once at Moodle before it is stored; a rejected login blocks that user's Moodle calls until
 the login is changed. Reads are cached for 60 s on the server; any Moodle request with `Cache-Control: no-cache` drops the user's cache (the
 reload button). Times are ISO UTC.
 A file in a listing is `{id, name, mime, size, modified}` with its file id; images and links to the site's files in
@@ -225,7 +225,7 @@ Errors: 409 `not_connected`; `bad_request`, `not_found` and `upstream` with digi
 ## Search
 
 One search over the files and assignments of the user's Teams classes and Moodle courses and their downloaded books. Assignments are found by title and instructions, also old ones. Files are found by name, and text files (text types, and code and data files by name) by their text, and with `EXTRACT_URL` set PDF, Word, PowerPoint, Excel and OpenDocument files too (no OCR: scans have no text). A sync fetches what changed in each class's file library (Graph delta) and every current Moodle course's files, then downloads new versions of those files up to `RAG_FILE_LIMIT` MB (default 50). A file the extractor can't read is kept by name only until it changes; while the extractor is down, files wait for the next sync. It runs every night at 03:00 UTC for users who used the app in the last 14 days, and on the user's first search. A service the user isn't connected to drops out of the index. Opening a hit fetches the file fresh.
-Words match as in the book search. With `EMBED_URL` and `VECTORS_URL` set, texts and book pages are also found by meaning, without a shared word: each text is embedded once after it comes in, and until then, or while the embedder is down, the search is by words only.
+Words match as in the book search. With `EMBED_URL` set, texts and book pages are also found by meaning, without a shared word: each text is embedded once after it comes in, and until then, or while the embedder is down, the search is by words only.
 
 | Route | What |
 |---|---|

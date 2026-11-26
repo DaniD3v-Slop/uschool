@@ -2,19 +2,14 @@
 //! Postgres with pgvector by the SHA-256 of the text, so equal text is embedded once for everyone.
 
 use std::{
-    collections::{HashMap, HashSet},
+    collections::HashMap,
     sync::atomic::{AtomicBool, Ordering},
     time::Duration,
 };
 
-use deadpool_postgres::{
-    Manager, Pool,
-    tokio_postgres::{Config, NoTls},
-};
 use pgvector::Vector;
 use serde::Deserialize;
 use serde_json::json;
-use sha2::{Digest, Sha256};
 use tokio::sync::Notify;
 use url::Url;
 
@@ -33,20 +28,13 @@ const BATCH: usize = 32;
 /// The nearest texts of all users a query reads; the user's own come out of them.
 const NEAREST: i64 = 400;
 
-const SCHEMA: &str = "
-    CREATE EXTENSION IF NOT EXISTS vector;
-    CREATE TABLE IF NOT EXISTS embeddings (
-        model text NOT NULL,
-        hash bytea NOT NULL,
-        v vector(1024) NOT NULL,
-        PRIMARY KEY (model, hash)
-    );
-    CREATE INDEX IF NOT EXISTS embeddings_v ON embeddings USING hnsw (v vector_cosine_ops);";
+/// The hash and length of every text with words, from both tables.
+const TEXTS: &str = "SELECT hash, text FROM chunks WHERE hash IS NOT NULL AND text <> ''
+                     UNION ALL SELECT hash, text FROM book_pages WHERE hash IS NOT NULL AND text <> ''";
 
 pub struct Vectors {
     http: reqwest::Client,
     embedder: Url,
-    pool: Pool,
     /// Whether a pass has dropped the vectors of other models; until then a query has none.
     ready: AtomicBool,
     wake: Notify,
@@ -58,12 +46,10 @@ struct Info {
 }
 
 impl Vectors {
-    pub fn new(embedder: Url, store: &str) -> std::result::Result<Self, Box<dyn std::error::Error>> {
-        let config: Config = store.parse()?;
-        let pool = Pool::builder(Manager::new(config, NoTls)).max_size(4).build()?;
+    pub fn new(embedder: Url) -> reqwest::Result<Self> {
         // A batch of long texts takes a minute on a small CPU.
         let http = reqwest::Client::builder().connect_timeout(Duration::from_secs(5)).timeout(Duration::from_secs(600));
-        Ok(Self { http: http.build()?, embedder, pool, ready: AtomicBool::new(false), wake: Notify::new() })
+        Ok(Self { http: http.build()?, embedder, ready: AtomicBool::new(false), wake: Notify::new() })
     }
 
     /// New text came in.
@@ -84,41 +70,39 @@ impl Vectors {
     async fn fill(&self, db: &Db) -> Result<()> {
         let info = self.http.get(join(&self.embedder, &["info"], None)).send().await?.error_for_status()?;
         let model = info.json::<Info>().await?.model_id;
-        hash_texts(db)?;
-        let pg = self.pool.get().await?;
-        pg.batch_execute(SCHEMA).await?;
+        let c = db.conn().await?;
+        // Postgres's sha256 is the same SHA-256 of the UTF-8 text.
+        for table in ["chunks", "book_pages"] {
+            let sql = format!("UPDATE {table} SET hash = sha256(convert_to(text, 'UTF8')) WHERE hash IS NULL");
+            c.execute(&sql, &[]).await?;
+        }
 
         // Vectors of another model or of texts gone are dropped.
-        let sql = "SELECT hash, length(text) FROM chunks WHERE hash IS NOT NULL AND text <> ''
-                   UNION ALL SELECT hash, length(text) FROM book_pages WHERE hash IS NOT NULL AND text <> ''";
-        let wanted: HashMap<Vec<u8>, i64> = db.read(|c| {
-            c.prepare(sql)?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()
-        })?;
-        pg.execute("DELETE FROM embeddings WHERE model <> $1", &[&model]).await?;
-        let have: HashSet<Vec<u8>> =
-            pg.query("SELECT hash FROM embeddings", &[]).await?.iter().map(|r| r.get(0)).collect();
-        let gone: Vec<&Vec<u8>> = have.iter().filter(|h| !wanted.contains_key(*h)).collect();
-        pg.execute("DELETE FROM embeddings WHERE hash = ANY($1)", &[&gone]).await?;
+        c.execute("DELETE FROM embeddings WHERE model <> $1", &[&model]).await?;
+        let sql = format!("DELETE FROM embeddings WHERE hash NOT IN (SELECT hash FROM ({TEXTS}) t)");
+        c.execute(&sql, &[]).await?;
         self.ready.store(true, Ordering::Relaxed);
 
         // Shortest first: most texts are searchable soonest, and a batch of similar lengths pads little.
-        let mut missing: Vec<(&Vec<u8>, &i64)> = wanted.iter().filter(|(h, _)| !have.contains(*h)).collect();
-        missing.sort_by_key(|(_, len)| **len);
-        let missing: Vec<&Vec<u8>> = missing.into_iter().map(|(h, _)| h).collect();
+        let sql = format!(
+            "SELECT hash FROM ({TEXTS}) t WHERE hash NOT IN (SELECT hash FROM embeddings)
+             GROUP BY hash ORDER BY min(length(text))"
+        );
+        let missing: Vec<Vec<u8>> = c.query(&sql, &[]).await?.iter().map(|r| r.get(0)).collect();
         if !missing.is_empty() {
             tracing::info!("embedding {} texts", missing.len());
         }
         let insert =
-            pg.prepare("INSERT INTO embeddings (model, hash, v) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING").await?;
-        let sql =
-            "SELECT text FROM chunks WHERE hash = ?1 UNION ALL SELECT text FROM book_pages WHERE hash = ?1 LIMIT 1";
+            c.prepare("INSERT INTO embeddings (model, hash, v) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING").await?;
+        let sql = format!("SELECT DISTINCT ON (hash) hash, text FROM ({TEXTS}) t WHERE hash = ANY($1)");
         for batch in missing.chunks(BATCH) {
-            let texts: Vec<String> = db.read(|c| {
-                let mut q = c.prepare_cached(sql)?;
-                batch.iter().map(|h| q.query_row([h], |r| r.get(0))).collect()
-            })?;
-            for (hash, v) in batch.iter().zip(self.embed(&texts, None).await?) {
-                pg.execute(&insert, &[&model, hash, &v]).await?;
+            let rows = c.query(&sql, &[&batch]).await?;
+            let mut texts: HashMap<Vec<u8>, String> = rows.iter().map(|r| (r.get(0), r.get(1))).collect();
+            // A text that went since the list was read has nothing to embed.
+            let batch: Vec<(&Vec<u8>, String)> = batch.iter().filter_map(|h| Some((h, texts.remove(h)?))).collect();
+            let vectors = self.embed(&batch.iter().map(|(_, t)| t).collect::<Vec<_>>(), None).await?;
+            for ((hash, _), v) in batch.iter().zip(vectors) {
+                c.execute(&insert, &[&model, hash, &v]).await?;
             }
         }
         Ok(())
@@ -139,41 +123,18 @@ impl Vectors {
     }
 
     /// The hashes of the texts nearest to `q`, nearest first.
-    pub async fn nearest(&self, q: &str) -> Result<Vec<Vec<u8>>> {
+    pub async fn nearest(&self, db: &Db, q: &str) -> Result<Vec<Vec<u8>>> {
         if !self.ready.load(Ordering::Relaxed) {
             return Ok(vec![]);
         }
         // Behind a batch of a running pass it waits: then the words alone answer.
         let v = self.embed(&[q], Some(Duration::from_secs(2))).await?.remove(0);
-        let mut pg = self.pool.get().await?;
-        let tx = pg.transaction().await?;
+        let mut c = db.conn().await?;
+        let tx = c.transaction().await?;
         // The index even while the table is small, and as many candidates as hashes asked for. A pass leaves only the
         // vectors of `model`.
         tx.batch_execute("SET LOCAL hnsw.ef_search = 400; SET LOCAL enable_seqscan = off").await?;
         let sql = "SELECT hash FROM embeddings ORDER BY v <=> $1 LIMIT $2";
         Ok(tx.query(sql, &[&v, &NEAREST]).await?.iter().map(|r| r.get(0)).collect())
     }
-}
-
-/// Gives texts stored since the last pass their hash.
-fn hash_texts(db: &Db) -> Result<()> {
-    for table in ["chunks", "book_pages"] {
-        loop {
-            let select = format!("SELECT rowid, text FROM {table} WHERE hash IS NULL LIMIT 500");
-            let rows: Vec<(i64, String)> =
-                db.read(|c| c.prepare_cached(&select)?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect())?;
-            if rows.is_empty() {
-                break;
-            }
-            let update = format!("UPDATE {table} SET hash = ?2 WHERE rowid = ?1");
-            db.write(|c| {
-                let tx = c.unchecked_transaction()?;
-                for (rowid, text) in &rows {
-                    tx.prepare_cached(&update)?.execute((rowid, Sha256::digest(text).to_vec()))?;
-                }
-                tx.commit()
-            })?;
-        }
-    }
-    Ok(())
 }

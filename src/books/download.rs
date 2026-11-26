@@ -101,7 +101,7 @@ struct Slot {
 
 impl Books {
     /// Stores the book as loading and starts its download, unless one runs already.
-    pub(super) fn start(
+    pub(super) async fn start(
         &self,
         user: UserId,
         client: digi4school::Client,
@@ -109,18 +109,20 @@ impl Books {
         old: Option<Stored>,
     ) -> Result<()> {
         let key = (user, book.id);
+        if self.jobs.0.lock().expect("lock").contains_key(&key) {
+            return Ok(());
+        }
+        let sql =
+            "INSERT INTO books (user_id, id, code, title, publisher, state) VALUES ($1, $2, $3, $4, $5, 'loading')
+                   ON CONFLICT (user_id, id) DO UPDATE SET code = $3, title = $4, publisher = $5, state = 'loading',
+                   error = NULL";
+        let c = self.db.conn().await?;
+        c.execute(sql, &[&user, &book.id, &book.code, &book.title, &book.publisher]).await?;
+        drop(c);
         let mut jobs = self.jobs.0.lock().expect("lock");
         if jobs.contains_key(&key) {
             return Ok(());
         }
-        self.db.write(|c| {
-            c.execute(
-                "INSERT INTO books (user_id, id, code, title, publisher, state) VALUES (?1, ?2, ?3, ?4, ?5, 'loading')
-                 ON CONFLICT (user_id, id) DO UPDATE SET code = ?3, title = ?4, publisher = ?5, state = 'loading',
-                 error = NULL",
-                (user, book.id, &book.code, &book.title, &book.publisher),
-            )
-        })?;
         let old_pages = old.map(|s| s.pages).unwrap_or_default();
         let progress = Arc::new(Progress { done: 0.into(), total: old_pages.len().into() });
         let (this, p) = (self.clone(), progress.clone());
@@ -136,8 +138,10 @@ impl Books {
                 };
                 tracing::warn!("book {} of user {}: {e}", book.id, user.0);
                 let error = truncate(e, 300);
-                let set = "UPDATE books SET state = 'error', error = ?3 WHERE user_id = ?1 AND id = ?2";
-                if let Err(e) = this.db.write(|c| c.execute(set, (user, book.id, error))) {
+                let set = "UPDATE books SET state = 'error', error = $3 WHERE user_id = $1 AND id = $2";
+                let set =
+                    async { Ok::<_, Error>(this.db.conn().await?.execute(set, &[&user, &book.id, &error]).await?) };
+                if let Err(e) = set.await {
                     tracing::error!("book {}: {e}", book.id);
                 }
             }
@@ -257,8 +261,10 @@ impl Books {
                 .map(|s| Page { label: s.label.clone(), w: s.size.unwrap_or(d).0, h: s.size.unwrap_or(d).1 })
                 .collect()
         };
-        let set = "UPDATE books SET state = 'text', pages = ?3, toc = ?4, has_text = ?5 WHERE user_id = ?1 AND id = ?2";
-        self.db.write(|c| c.execute(set, (user, id, json(&pages(&slots)), json(&toc), has_text)))?;
+        let set = "UPDATE books SET state = 'text', pages = $3, toc = $4, has_text = $5 WHERE user_id = $1 AND id = $2";
+        let c = self.db.conn().await?;
+        c.execute(set, &[&user, &id, &json(&pages(&slots)), &json(&toc), &has_text]).await?;
+        drop(c);
 
         // 2. Every other page.
         let first: HashSet<usize> = first.into_iter().collect();
@@ -297,8 +303,9 @@ impl Books {
         }
         let (state, error) =
             if missing == 0 { ("ready", None) } else { ("error", Some(format!("{missing} pages missing"))) };
-        let set = "UPDATE books SET pages = ?3, state = ?4, error = ?5, place = ?6 WHERE user_id = ?1 AND id = ?2";
-        self.db.write(|c| c.execute(set, (user, id, json(&pages(&slots)), state, error, PLACE)))?;
+        let set = "UPDATE books SET pages = $3, state = $4, error = $5, place = $6 WHERE user_id = $1 AND id = $2";
+        let c = self.db.conn().await?;
+        c.execute(set, &[&user, &id, &json(&pages(&slots)), &state, &error, &PLACE]).await?;
         Ok(())
     }
 
@@ -309,23 +316,16 @@ impl Books {
             .zip(placed)
             .map(|(s, runs)| (s.n as i64, s.label.clone(), json(runs), place::page_text(runs)))
             .collect();
-        let db = self.db.clone();
-        spawn_blocking(move || {
-            db.write(|c| {
-                let tx = c.unchecked_transaction()?;
-                tx.execute("DELETE FROM book_pages WHERE user_id = ?1 AND book_id = ?2", (user, id))?;
-                let mut insert = tx.prepare(
-                    "INSERT INTO book_pages (user_id, book_id, n, label, runs, text) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                )?;
-                for (n, label, runs, text) in &rows {
-                    insert.execute((user, id, n, label, runs, text))?;
-                }
-                drop(insert);
-                tx.commit()
-            })
-        })
-        .await
-        .expect("storing text panicked")
+        let mut c = self.db.conn().await?;
+        let tx = c.transaction().await?;
+        tx.execute("DELETE FROM book_pages WHERE user_id = $1 AND book_id = $2", &[&user, &id]).await?;
+        let insert = tx
+            .prepare("INSERT INTO book_pages (user_id, book_id, n, label, runs, text) VALUES ($1, $2, $3, $4, $5, $6)")
+            .await?;
+        for (n, label, runs, text) in &rows {
+            tx.execute(&insert, &[&user, &id, n, label, runs, text]).await?;
+        }
+        Ok(tx.commit().await?)
     }
 }
 

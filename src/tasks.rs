@@ -74,8 +74,8 @@ async fn tasks(State(app): State<App>, user: UserId) -> Result<Json<Page<Task>>>
 
 /// Teams and Moodle assignments by due date, undated last; a failing service is named in `failed`.
 pub async fn list(app: &App, user: UserId) -> Result<Page<Task>> {
-    let prefs = Prefs::load(&app.db, user)?;
-    let teams = async { app.ms.get(user)?.tasks().await };
+    let prefs = Prefs::load(&app.db, user).await?;
+    let teams = async { app.ms.get(user).await?.tasks().await };
     let (teams, moodle) = tokio::join!(teams, app.moodle.tasks(user, &prefs));
 
     let mut page = Page::merge([teams, moodle]);

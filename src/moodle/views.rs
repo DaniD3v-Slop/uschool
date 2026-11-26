@@ -338,7 +338,7 @@ impl Moodle {
     /// What's due in the next half year or overdue by up to a month.
     pub async fn home(&self, user: UserId) -> Result<Home> {
         let mut due = self.deadlines(user, 180, 30).await?;
-        let prefs = Prefs::load(&self.db, user)?;
+        let prefs = Prefs::load(&self.db, user).await?;
         for d in &mut due {
             if let Some(id) = d.course_id {
                 d.course = prefs.name(Kind::Course, &format!("moodle:{id}"), &d.course);

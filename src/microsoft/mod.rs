@@ -47,16 +47,15 @@ impl Accounts {
         Self { http, chat_http, up, db, signed: mail::signed_cache(), map: Mutex::default() }
     }
 
-    pub fn get(&self, user: UserId) -> Result<Arc<Microsoft>> {
-        let mut map = self.map.lock().expect("lock");
-        if let Some(account) = map.get(&user) {
+    pub async fn get(&self, user: UserId) -> Result<Arc<Microsoft>> {
+        if let Some(account) = self.map.lock().expect("lock").get(&user) {
             return Ok(account.clone());
         }
 
-        let refresh = self.db.login::<session::Stored>(user, session::SERVICE)?.map(|s| s.refresh_token);
-        let account = Arc::new(Microsoft::new(self, user, refresh));
-        map.insert(user, account.clone());
-        Ok(account)
+        let refresh = self.db.login::<session::Stored>(user, session::SERVICE).await?.map(|s| s.refresh_token);
+        // A request that loaded the account meanwhile wins.
+        let mut map = self.map.lock().expect("lock");
+        Ok(map.entry(user).or_insert_with(|| Arc::new(Microsoft::new(self, user, refresh))).clone())
     }
 }
 
@@ -70,7 +69,8 @@ pub struct Microsoft {
     refresh: Mutex<Option<String>>,
     /// Access tokens per scope with their expiry.
     access: Mutex<HashMap<&'static str, (String, Instant)>>,
-    /// Serializes refresh-token exchanges, so a rotated refresh token is never used twice.
+    /// Serializes refresh-token exchanges and changes of the stored login, so a rotated refresh token is never used
+    /// twice and a logout can't come between a device login's check and its save.
     refreshing: tokio::sync::Mutex<()>,
     skype: Mutex<Option<session::Skype>>,
     device: Mutex<Option<Device>>,

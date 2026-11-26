@@ -30,7 +30,6 @@ use openidconnect::{
     core::{CoreAuthenticationFlow, CoreClient, CoreIdToken},
 };
 use percent_encoding::{NON_ALPHANUMERIC, percent_decode_str, utf8_percent_encode};
-use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
 use subtle::ConstantTimeEq;
 
@@ -90,9 +89,9 @@ pub struct Session {
 }
 
 impl Auth {
-    pub fn new(config: &Config, db: &Db) -> Result<Self, Box<dyn std::error::Error>> {
+    pub async fn new(config: &Config, db: &Db) -> Result<Self, Box<dyn std::error::Error>> {
         let mode = match config.app_auth {
-            AppAuth::None => Mode::None(user(db, "local", "local", "", "")?),
+            AppAuth::None => Mode::None(user(db, "local", "local", "", "").await?),
             AppAuth::Oidc => {
                 let (Some(issuer), Some(client_id), Some(public)) =
                     (&config.oidc_issuer, &config.oidc_client_id, &config.public_url)
@@ -118,21 +117,20 @@ impl Auth {
     }
 
     /// The signed-in user of a request, if any.
-    pub fn session(&self, db: &Db, jar: &CookieJar) -> Result<Option<Session>> {
+    pub async fn session(&self, db: &Db, jar: &CookieJar) -> Result<Option<Session>> {
         let Mode::Oidc(_) = &self.mode else { return Ok(self.local().map(|user| Session { user, id: None })) };
         let Some(cookie) = jar.get(self.session) else { return Ok(None) };
         let at = now();
-        let found = db.read(|c| {
-            c.query_row(
-                "SELECT id, user_id, used_at FROM sessions WHERE token_hash = ?1 AND expires_at > ?2 AND used_at > ?3",
-                (store::hash(cookie.value()), at, at - IDLE.as_secs() as i64),
-                |r| Ok((r.get(0)?, r.get(1)?, r.get::<_, i64>(2)?)),
+        let c = db.conn().await?;
+        let found = c
+            .query_opt(
+                "SELECT id, user_id, used_at FROM sessions WHERE token_hash = $1 AND expires_at > $2 AND used_at > $3",
+                &[&store::hash(cookie.value()), &at, &(at - IDLE.as_secs() as i64)],
             )
-            .optional()
-        })?;
-        let Some((id, user, used)) = found else { return Ok(None) };
+            .await?;
+        let Some((id, user, used)) = found.map(|r| (r.get(0), r.get(1), r.get::<_, i64>(2))) else { return Ok(None) };
         if at - used > TOUCH.as_secs() as i64 {
-            db.write(|c| c.execute("UPDATE sessions SET used_at = ?2 WHERE id = ?1", (id, at)))?;
+            c.execute("UPDATE sessions SET used_at = $2 WHERE id = $1", &[&id, &at]).await?;
         }
         Ok(Some(Session { user, id: Some(id) }))
     }
@@ -213,15 +211,10 @@ fn failed(e: impl std::error::Error) -> Error {
 }
 
 /// The user row for an identity, created on first login; the name and email follow the IdP's.
-fn user(db: &Db, issuer: &str, subject: &str, name: &str, email: &str) -> Result<UserId> {
-    db.write(|c| {
-        c.query_row(
-            "INSERT INTO users (issuer, subject, created_at, name, email) VALUES (?1, ?2, ?3, ?4, ?5)
-             ON CONFLICT DO UPDATE SET name = excluded.name, email = excluded.email RETURNING id",
-            (issuer, subject, now(), name, email),
-            |r| r.get(0),
-        )
-    })
+async fn user(db: &Db, issuer: &str, subject: &str, name: &str, email: &str) -> Result<UserId> {
+    let sql = "INSERT INTO users (issuer, subject, created_at, name, email) VALUES ($1, $2, $3, $4, $5)
+               ON CONFLICT (issuer, subject) DO UPDATE SET name = excluded.name, email = excluded.email RETURNING id";
+    Ok(db.conn().await?.query_one(sql, &[&issuer, &subject, &now(), &name, &email]).await?.get(0))
 }
 
 /// A short label such as "Firefox on Linux"; the User-Agent itself isn't kept.
@@ -291,7 +284,7 @@ pub fn routes() -> Router<App> {
 
 /// Guards every route that needs the app login and hands the user on as a request extension.
 pub async fn require(State(app): State<App>, jar: CookieJar, mut req: Request, next: Next) -> Response {
-    match app.auth.session(&app.db, &jar) {
+    match app.auth.session(&app.db, &jar).await {
         Ok(Some(session)) => {
             req.extensions_mut().insert(session);
             req.extensions_mut().insert(session.user);
@@ -379,19 +372,20 @@ async fn callback(
     let name = name.or(claims.preferred_username().map(|u| u.as_str())).unwrap_or_default();
     let email = claims.email().map_or("", |e| e.as_str());
     let (name, email) = (truncate(name.to_owned(), 200), truncate(email.to_owned(), 200));
-    let user = user(&app.db, claims.issuer().as_str(), claims.subject().as_str(), &name, &email)?;
+    let user = user(&app.db, claims.issuer().as_str(), claims.subject().as_str(), &name, &email).await?;
 
     let agent = headers.get(header::USER_AGENT).and_then(|v| v.to_str().ok()).unwrap_or_default();
     let token = store::token(32);
     let at = now();
-    app.db.write(|c| {
-        c.execute("DELETE FROM sessions WHERE expires_at <= ?1 OR used_at <= ?2", (at, at - IDLE.as_secs() as i64))?;
-        c.execute(
-            "INSERT INTO sessions (token_hash, user_id, created_at, used_at, expires_at, device, id_token)
-             VALUES (?1, ?2, ?3, ?3, ?4, ?5, ?6)",
-            (store::hash(&token), user, at, at + MAX_AGE.as_secs() as i64, device(agent), id_token.to_string()),
-        )
-    })?;
+    let c = app.db.conn().await?;
+    let sql = "DELETE FROM sessions WHERE expires_at <= $1 OR used_at <= $2";
+    c.execute(sql, &[&at, &(at - IDLE.as_secs() as i64)]).await?;
+    c.execute(
+        "INSERT INTO sessions (token_hash, user_id, created_at, used_at, expires_at, device, id_token)
+         VALUES ($1, $2, $3, $3, $4, $5, $6)",
+        &[&store::hash(&token), &user, &at, &(at + MAX_AGE.as_secs() as i64), &device(agent), &id_token.to_string()],
+    )
+    .await?;
 
     let session = app.auth.cookie(app.auth.session, token, SameSite::Strict, MAX_AGE);
     let jar = jar.remove(Cookie::build(app.auth.state).path("/")).add(session);
@@ -407,14 +401,9 @@ struct SignedOut {
 async fn logout(State(app): State<App>, jar: CookieJar) -> Result<impl IntoResponse> {
     let mut to = None;
     if let Some(cookie) = jar.get(app.auth.session) {
-        let id_token: Option<Option<String>> = app.db.write(|c| {
-            c.query_row(
-                "DELETE FROM sessions WHERE token_hash = ?1 RETURNING id_token",
-                [store::hash(cookie.value())],
-                |r| r.get(0),
-            )
-            .optional()
-        })?;
+        let sql = "DELETE FROM sessions WHERE token_hash = $1 RETURNING id_token";
+        let found = app.db.conn().await?.query_opt(sql, &[&store::hash(cookie.value())]).await?;
+        let id_token: Option<Option<String>> = found.map(|r| r.get(0));
         if let (Mode::Oidc(oidc), Some(Some(token))) = (&app.auth.mode, id_token) {
             to = oidc.end_session(&token).await;
         }

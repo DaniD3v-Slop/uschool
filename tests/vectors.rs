@@ -1,10 +1,9 @@
-//! The search by meaning against a mock embedder and the real Postgres at `TEST_VECTORS_URL` (AI-written).
+//! The search by meaning against a mock embedder and the real Postgres at `TEST_DATABASE_URL` (AI-written).
 
 mod common;
 
 use std::time::Duration;
 
-use deadpool_postgres::tokio_postgres::{self, NoTls};
 use serde_json::{Value, json};
 use url::Url;
 use wiremock::{Mock, MockServer, Request, ResponseTemplate, matchers::path};
@@ -34,40 +33,22 @@ async fn embedder() -> MockServer {
     mock
 }
 
-/// A database of its own, so tests don't drop each other's vectors.
-async fn store() -> String {
-    let base = std::env::var("TEST_VECTORS_URL").expect("TEST_VECTORS_URL names a Postgres with pgvector");
-    let (pg, conn) = tokio_postgres::connect(&base, NoTls).await.unwrap();
-    tokio::spawn(conn);
-    let name = format!("t{}", rand::random::<u64>());
-    pg.batch_execute(&format!("CREATE DATABASE {name}")).await.unwrap();
-    format!("{base} dbname={name}")
-}
-
 async fn server(embed: &str) -> common::Server {
-    let store = store().await;
-    common::server_with(&[], |c| {
-        c.embed_url = Some(Url::parse(embed).unwrap());
-        c.vectors_url = Some(store);
-    })
+    common::server_with(&[], |c| c.embed_url = Some(Url::parse(embed).unwrap())).await
 }
 
-fn file(s: &common::Server, id: &str, title: &str, text: &str) {
-    let user = common::local_user(s);
-    s.app
-        .db
-        .write(|c| {
-            let sync = "INSERT OR IGNORE INTO cursors (user_id, source, cursor, synced_at)
-                        VALUES (?1, 'sync', NULL, unixepoch())";
-            c.execute(sync, [user])?;
-            c.execute("INSERT INTO docs (hash) VALUES (?1)", [id.as_bytes()])?;
-            let doc = c.last_insert_rowid();
-            c.execute("INSERT INTO chunks (doc_id, n, at, text) VALUES (?1, 0, '', ?2)", (doc, text))?;
-            let sql = "INSERT INTO items (user_id, ref, kind, parent, place, title, mime, version, size, doc_id)
-                       VALUES (?1, ?2, 'file', 'teams:c', 'P', ?3, 'text/plain', 'v', 9, ?4)";
-            c.execute(sql, (user, id, title, doc))
-        })
-        .unwrap();
+async fn file(s: &common::Server, id: &str, title: &str, text: &str) {
+    let user = common::local_user(s).await;
+    let c = s.app.db.conn().await.unwrap();
+    let sync = "INSERT INTO cursors (user_id, source, cursor, synced_at)
+                VALUES ($1, 'sync', NULL, extract(epoch FROM now())::bigint) ON CONFLICT DO NOTHING";
+    c.execute(sync, &[&user]).await.unwrap();
+    let doc: i64 =
+        c.query_one("INSERT INTO docs (hash) VALUES ($1) RETURNING id", &[&id.as_bytes()]).await.unwrap().get(0);
+    c.execute("INSERT INTO chunks (doc_id, n, at, text) VALUES ($1, 0, '', $2)", &[&doc, &text]).await.unwrap();
+    let sql = "INSERT INTO items (user_id, ref, kind, parent, place, title, mime, version, size, doc_id)
+               VALUES ($1, $2, 'file', 'teams:c', 'P', $3, 'text/plain', 'v', 9, $4)";
+    c.execute(sql, &[&user, &id, &title, &doc]).await.unwrap();
 }
 
 async fn ids(s: &common::Server, q: &str) -> Vec<String> {
@@ -79,8 +60,8 @@ async fn ids(s: &common::Server, q: &str) -> Vec<String> {
 async fn files_are_found_by_meaning_without_a_shared_word() {
     let mock = embedder().await;
     let s = server(&mock.uri()).await;
-    file(&s, "drive:b!d:f1", "eins.txt", "Das Chlorophyll fängt Licht.");
-    file(&s, "drive:b!d:f2", "zwei.txt", "Die Zelle teilt sich.");
+    file(&s, "drive:b!d:f1", "eins.txt", "Das Chlorophyll fängt Licht.").await;
+    file(&s, "drive:b!d:f2", "zwei.txt", "Die Zelle teilt sich.").await;
     tokio::spawn(uschool::search::embed(s.app.clone()));
 
     let mut found = vec![];
@@ -99,7 +80,7 @@ async fn files_are_found_by_meaning_without_a_shared_word() {
 #[tokio::test]
 async fn the_search_answers_by_words_while_the_embedder_is_down() {
     let s = server("http://127.0.0.1:9").await;
-    file(&s, "drive:b!d:f1", "eins.txt", "Das Chlorophyll fängt Licht.");
+    file(&s, "drive:b!d:f1", "eins.txt", "Das Chlorophyll fängt Licht.").await;
     tokio::spawn(uschool::search::embed(s.app.clone()));
     assert_eq!(ids(&s, "licht").await, ["drive:b!d:f1"]);
 }
@@ -108,20 +89,20 @@ async fn the_search_answers_by_words_while_the_embedder_is_down() {
 async fn book_pages_are_found_by_meaning_and_only_by_their_owner() {
     let mock = embedder().await;
     let s = server(&mock.uri()).await;
-    let (user, other) = (common::local_user(&s).0, common::local_user(&s).0 + 1);
-    s.app
-        .db
-        .write(|c| {
-            let book = "INSERT INTO books (user_id, id, code, title, publisher, state) VALUES (?1, 1, 'c', 'Bio', 'p', 'ready')";
-            let page = "INSERT INTO book_pages (user_id, book_id, n, label, runs, text) VALUES (?1, 1, ?2, ?3, '[]', ?4)";
-            c.execute("INSERT INTO users (id, issuer, subject, created_at) VALUES (?1, 'i', 'other', 0)", [other])?;
-            c.execute(book, [user])?;
-            c.execute(book, [other])?;
-            c.execute(page, (user, 1, "7", "Die Zelle teilt sich."))?;
-            c.execute(page, (user, 2, "8", "Das Chlorophyll fängt Licht."))?;
-            c.execute(page, (other, 1, "3", "Die Sonne scheint auf das Blatt."))
-        })
+    let (user, other) = (common::local_user(&s).await.0, common::local_user(&s).await.0 + 1);
+    let c = s.app.db.conn().await.unwrap();
+    let book =
+        "INSERT INTO books (user_id, id, code, title, publisher, state) VALUES ($1, 1, 'c', 'Bio', 'p', 'ready')";
+    let page = "INSERT INTO book_pages (user_id, book_id, n, label, runs, text) VALUES ($1, 1, $2, $3, '[]', $4)";
+    c.execute("INSERT INTO users (id, issuer, subject, created_at) VALUES ($1, 'i', 'other', 0)", &[&other])
+        .await
         .unwrap();
+    c.execute(book, &[&user]).await.unwrap();
+    c.execute(book, &[&other]).await.unwrap();
+    c.execute(page, &[&user, &1i64, &"7", &"Die Zelle teilt sich."]).await.unwrap();
+    c.execute(page, &[&user, &2i64, &"8", &"Das Chlorophyll fängt Licht."]).await.unwrap();
+    c.execute(page, &[&other, &1i64, &"3", &"Die Sonne scheint auf das Blatt."]).await.unwrap();
+    drop(c);
     tokio::spawn(uschool::search::embed(s.app.clone()));
 
     let mut found = Value::Null;

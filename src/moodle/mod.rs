@@ -21,7 +21,6 @@ use std::{
 use axum::http::StatusCode;
 use bytes::Bytes;
 use moodle::{Client, Function, web::WebSession};
-use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use utoipa::ToSchema;
@@ -144,8 +143,8 @@ impl Moodle {
         self.client.base().as_str().trim_end_matches('/')
     }
 
-    fn login(&self, user: UserId) -> Result<Option<Login>> {
-        self.db.login(user, SERVICE)
+    async fn login(&self, user: UserId) -> Result<Option<Login>> {
+        self.db.login(user, SERVICE).await
     }
 
     /// Identifies a login without storing the password twice.
@@ -155,33 +154,25 @@ impl Moodle {
     }
 
     /// Returns the key of the login the token belongs to, the token, and the key of a rejected login.
-    fn token_row(&self, user: UserId) -> Result<(Option<String>, Option<String>, Option<String>)> {
-        let row = self.db.read(|c| {
-            c.query_row("SELECT token_key, token, blocked_login FROM moodle_state WHERE user_id = ?1", [user], |r| {
-                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
-            })
-            .optional()
-        })?;
-        Ok(row.unwrap_or_default())
+    async fn token_row(&self, user: UserId) -> Result<(Option<String>, Option<String>, Option<String>)> {
+        let sql = "SELECT token_key, token, blocked_login FROM moodle_state WHERE user_id = $1";
+        let row = self.db.conn().await?.query_opt(sql, &[&user]).await?;
+        Ok(row.map(|r| (r.get(0), r.get(1), r.get(2))).unwrap_or_default())
     }
 
-    fn set_token_row(&self, user: UserId, key: &str, token: Option<&str>, blocked: Option<&str>) -> Result<()> {
-        self.db.write(|c| {
-            c.execute(
-                "INSERT INTO moodle_state (user_id, token_key, token, blocked_login) VALUES (?1, ?2, ?3, ?4)
-                 ON CONFLICT DO UPDATE SET token_key = excluded.token_key, token = excluded.token,
-                 blocked_login = excluded.blocked_login",
-                (user, key, token, blocked),
-            )
-        })?;
+    async fn set_token_row(&self, user: UserId, key: &str, token: Option<&str>, blocked: Option<&str>) -> Result<()> {
+        let sql = "INSERT INTO moodle_state (user_id, token_key, token, blocked_login) VALUES ($1, $2, $3, $4)
+                   ON CONFLICT (user_id) DO UPDATE SET token_key = excluded.token_key, token = excluded.token,
+                   blocked_login = excluded.blocked_login";
+        self.db.conn().await?.execute(sql, &[&user, &key, &token, &blocked]).await?;
         Ok(())
     }
 
     /// Shows whether a login is stored and whether Moodle rejected it, without the password.
-    pub fn status(&self, user: UserId) -> Result<Status> {
-        let login = self.login(user)?;
+    pub async fn status(&self, user: UserId) -> Result<Status> {
+        let login = self.login(user).await?;
         let blocked = match &login {
-            Some(l) => self.token_row(user)?.2 == Some(self.key(l)),
+            Some(l) => self.token_row(user).await?.2 == Some(self.key(l)),
             None => false,
         };
         Ok(Status {
@@ -203,14 +194,14 @@ impl Moodle {
         let _busy = state.busy.lock().await;
 
         let name = input.user.trim().to_owned();
-        let kept = self.login(user)?.filter(|o| o.user == name).map(|o| o.password);
+        let kept = self.login(user).await?.filter(|o| o.user == name).map(|o| o.password);
         let new =
             Login { password: Some(input.password).filter(|p| !p.is_empty()).or(kept).unwrap_or_default(), user: name };
         if new.user.is_empty() || new.password.is_empty() {
             return Err(fail("User and password are needed"));
         }
         let key = self.key(&new);
-        if self.token_row(user)?.2.as_deref() == Some(key.as_str()) {
+        if self.token_row(user).await?.2.as_deref() == Some(key.as_str()) {
             return Err(fail("Moodle already rejected this login"));
         }
         if state.cooldown.lock().expect("lock").is_some_and(|until| Instant::now() < until) {
@@ -225,10 +216,10 @@ impl Moodle {
             Err(e @ moodle::Error::Moodle { .. }) => return Err(fail(&truncate(e.to_string(), 300))),
             Err(e) => return Err(fail(&truncate(format!("Couldn't check the login at Moodle ({e})"), 300))),
         };
-        self.db.set_login(user, SERVICE, &new)?;
-        self.set_token_row(user, &key, Some(&token), None)?;
+        self.db.set_login(user, SERVICE, &new).await?;
+        self.set_token_row(user, &key, Some(&token), None).await?;
         *state.web.lock().await = None;
-        self.set_web_refused(user, None)?;
+        self.set_web_refused(user, None).await?;
         state.generation.fetch_add(1, Ordering::Relaxed);
         Ok(())
     }
@@ -237,10 +228,9 @@ impl Moodle {
     pub async fn forget(&self, user: UserId) -> Result<()> {
         let state = self.state(user);
         let _busy = state.busy.lock().await;
-        self.db.delete_login(user, SERVICE)?;
-        self.db.write(|c| {
-            c.execute("UPDATE moodle_state SET token_key = NULL, token = NULL WHERE user_id = ?1", [user])
-        })?;
+        self.db.delete_login(user, SERVICE).await?;
+        let sql = "UPDATE moodle_state SET token_key = NULL, token = NULL WHERE user_id = $1";
+        self.db.conn().await?.execute(sql, &[&user]).await?;
         *state.web.lock().await = None;
         state.generation.fetch_add(1, Ordering::Relaxed);
         Ok(())
@@ -253,11 +243,11 @@ impl Moodle {
 
     /// Returns the stored token, or logs in once for a new one. `rejected` is a token Moodle just refused.
     async fn token(&self, user: UserId, rejected: Option<&str>) -> Result<String> {
-        let login = self.login(user)?.ok_or_else(|| not_connected("Moodle is not connected"))?;
+        let login = self.login(user).await?.ok_or_else(|| not_connected("Moodle is not connected"))?;
         let key = self.key(&login);
         let state = self.state(user);
         let _busy = state.busy.lock().await;
-        let (token_key, token, blocked) = self.token_row(user)?;
+        let (token_key, token, blocked) = self.token_row(user).await?;
         if blocked.as_deref() == Some(key.as_str()) {
             return Err(not_connected("Moodle rejects the stored login"));
         }
@@ -268,11 +258,11 @@ impl Moodle {
         }
         match self.client.login(&login.user, &login.password).await {
             Ok(token) => {
-                self.set_token_row(user, &key, Some(&token), None)?;
+                self.set_token_row(user, &key, Some(&token), None).await?;
                 Ok(token)
             }
             Err(e @ moodle::Error::InvalidLogin(_)) => {
-                self.set_token_row(user, &key, None, Some(&key))?;
+                self.set_token_row(user, &key, None, Some(&key)).await?;
                 Err(e.into())
             }
             Err(e) => Err(e.into()),
@@ -344,17 +334,15 @@ impl Moodle {
         if let Some(session) = &*web {
             return Ok(session.clone());
         }
-        let login = self.login(user)?.ok_or_else(|| not_connected("Moodle is not connected"))?;
+        let login = self.login(user).await?.ok_or_else(|| not_connected("Moodle is not connected"))?;
         let key = self.key(&login);
         // A login the web service rejected is wrong, so the website doesn't get to try it either.
-        if self.token_row(user)?.2.as_deref() == Some(key.as_str()) {
+        if self.token_row(user).await?.2.as_deref() == Some(key.as_str()) {
             return Err(not_connected("Moodle rejects the stored login"));
         }
-        let refused: Option<String> = self.db.read(|c| {
-            c.query_row("SELECT web_refused FROM moodle_state WHERE user_id = ?1", [user], |r| r.get(0))
-                .optional()
-                .map(Option::flatten)
-        })?;
+        let sql = "SELECT web_refused FROM moodle_state WHERE user_id = $1";
+        let row = self.db.conn().await?.query_opt(sql, &[&user]).await?;
+        let refused: Option<String> = row.and_then(|r| r.get(0));
         if refused.as_deref() == Some(key.as_str()) {
             return Err(moodle::Error::WebLogin.into());
         }
@@ -362,21 +350,17 @@ impl Moodle {
             Ok(session) => Ok(web.insert(Arc::new(session)).clone()),
             Err(e) => {
                 if matches!(e, moodle::Error::WebLogin) {
-                    self.set_web_refused(user, Some(&key))?;
+                    self.set_web_refused(user, Some(&key)).await?;
                 }
                 Err(e.into())
             }
         }
     }
 
-    fn set_web_refused(&self, user: UserId, key: Option<&str>) -> Result<()> {
-        self.db.write(|c| {
-            c.execute(
-                "INSERT INTO moodle_state (user_id, web_refused) VALUES (?1, ?2)
-                 ON CONFLICT (user_id) DO UPDATE SET web_refused = excluded.web_refused",
-                (user, key),
-            )
-        })?;
+    async fn set_web_refused(&self, user: UserId, key: Option<&str>) -> Result<()> {
+        let sql = "INSERT INTO moodle_state (user_id, web_refused) VALUES ($1, $2)
+                   ON CONFLICT (user_id) DO UPDATE SET web_refused = excluded.web_refused";
+        self.db.conn().await?.execute(sql, &[&user, &key]).await?;
         Ok(())
     }
 }

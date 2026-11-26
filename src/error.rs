@@ -63,7 +63,7 @@ pub enum Error {
     Internal(#[from] std::io::Error),
 
     #[error("internal error")]
-    Db(#[from] rusqlite::Error),
+    Db(#[from] deadpool_postgres::tokio_postgres::Error),
 }
 
 impl Error {
@@ -128,15 +128,9 @@ impl From<reqwest::Error> for Error {
     }
 }
 
-/// The vector store is a service of its own: an error there makes it unavailable.
+/// No connection to the database: the app is unavailable until it's back.
 impl From<deadpool_postgres::PoolError> for Error {
     fn from(e: deadpool_postgres::PoolError) -> Self {
-        Self::new(StatusCode::SERVICE_UNAVAILABLE, Code::Unavailable, e.to_string())
-    }
-}
-
-impl From<deadpool_postgres::tokio_postgres::Error> for Error {
-    fn from(e: deadpool_postgres::tokio_postgres::Error) -> Self {
         Self::new(StatusCode::SERVICE_UNAVAILABLE, Code::Unavailable, e.to_string())
     }
 }

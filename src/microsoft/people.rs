@@ -48,7 +48,7 @@ impl Microsoft {
         let q = utf8_percent_encode(&format!("\"{phrase}\""), NON_ALPHANUMERIC).to_string();
         let query = format!("$search={q}&$top=10&$select=id,displayName,scoredEmailAddresses,personType");
         let d: Value = self.graph(self.graph_url(&["me", "people"], Some(&query))).await?;
-        let prefs = Prefs::load(&self.db, self.user)?;
+        let prefs = Prefs::load(&self.db, self.user).await?;
         Ok(d["value"]
             .as_array()
             .into_iter()

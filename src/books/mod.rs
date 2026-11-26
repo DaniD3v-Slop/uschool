@@ -18,7 +18,7 @@ use std::{
 };
 
 use axum::http::StatusCode;
-use rusqlite::{OptionalExtension, Row};
+use deadpool_postgres::tokio_postgres::Row;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use utoipa::ToSchema;
@@ -36,6 +36,8 @@ const COOLDOWN: Duration = Duration::from_secs(60);
 /// Search snippets mark hits with these, since brackets occur in book text.
 pub(crate) const MARK_ON: char = '\u{2}';
 pub(crate) const MARK_OFF: char = '\u{3}';
+/// `ts_headline` options: about 14 words around the matches, marked with [`MARK_ON`] and [`MARK_OFF`].
+pub(crate) const HEADLINE: &str = "StartSel=\"\u{2}\", StopSel=\"\u{3}\", MaxWords=14, MinWords=5, MaxFragments=1";
 
 #[derive(Serialize, Deserialize)]
 struct Login {
@@ -148,17 +150,17 @@ struct Summary {
 impl Summary {
     const COLUMNS: &str = "code, title, publisher, state, error, place, page_count, has_text";
 
-    fn from_row(r: &Row, at: usize) -> rusqlite::Result<Self> {
-        Ok(Self {
-            code: r.get(at)?,
-            title: r.get(at + 1)?,
-            publisher: r.get(at + 2)?,
-            state: r.get(at + 3)?,
-            error: r.get(at + 4)?,
-            place: r.get(at + 5)?,
-            pages: r.get(at + 6)?,
-            has_text: r.get(at + 7)?,
-        })
+    fn from_row(r: &Row, at: usize) -> Self {
+        Self {
+            code: r.get(at),
+            title: r.get(at + 1),
+            publisher: r.get(at + 2),
+            state: r.get(at + 3),
+            error: r.get(at + 4),
+            place: r.get(at + 5),
+            pages: r.get::<_, i64>(at + 6) as u32,
+            has_text: r.get(at + 7),
+        }
     }
 }
 
@@ -170,13 +172,12 @@ struct Stored {
 }
 
 impl Stored {
-    fn from_row(r: &Row) -> rusqlite::Result<Self> {
-        let json = |i: usize| -> rusqlite::Result<String> { r.get(i) };
-        Ok(Self {
-            summary: Summary::from_row(r, 0)?,
-            pages: serde_json::from_str(&json(8)?).unwrap_or_default(),
-            toc: serde_json::from_str(&json(9)?).unwrap_or_default(),
-        })
+    fn from_row(r: &Row) -> Self {
+        Self {
+            summary: Summary::from_row(r, 0),
+            pages: serde_json::from_str(r.get(8)).unwrap_or_default(),
+            toc: serde_json::from_str(r.get(9)).unwrap_or_default(),
+        }
     }
 }
 
@@ -287,12 +288,12 @@ impl Books {
         Ok(digi4school::Client::new(http, self.sites.clone(), session)?)
     }
 
-    fn login(&self, user: UserId) -> Result<Option<Login>> {
-        self.db.login(user, SERVICE)
+    async fn login(&self, user: UserId) -> Result<Option<Login>> {
+        self.db.login(user, SERVICE).await
     }
 
-    pub fn status(&self, user: UserId) -> Result<Status> {
-        let login = self.login(user)?;
+    pub async fn status(&self, user: UserId) -> Result<Status> {
+        let login = self.login(user).await?;
         Ok(Status {
             connected: login.is_some(),
             blocked: login.as_ref().is_some_and(|l| l.session.is_none()),
@@ -327,7 +328,7 @@ impl Books {
             }
             Err(e) => return Err(fail(&truncate(format!("Couldn't check the login at digi4school ({e})"), 300))),
         }
-        self.db.set_login(user, SERVICE, &Login { user: email.to_owned(), session: client.session() })?;
+        self.db.set_login(user, SERVICE, &Login { user: email.to_owned(), session: client.session() }).await?;
         *state.client.lock().expect("lock") = Some(client);
         *state.shelf.lock().expect("lock") = None;
         Ok(())
@@ -337,17 +338,17 @@ impl Books {
     pub async fn forget(&self, user: UserId) -> Result<()> {
         let state = self.state(user);
         let _busy = state.busy.lock().await;
-        self.db.delete_login(user, SERVICE)?;
+        self.db.delete_login(user, SERVICE).await?;
         *state.client.lock().expect("lock") = None;
         *state.shelf.lock().expect("lock") = None;
         Ok(())
     }
 
-    fn client(&self, user: UserId, state: &UserState) -> Result<digi4school::Client> {
+    async fn client(&self, user: UserId, state: &UserState) -> Result<digi4school::Client> {
         if let Some(c) = &*state.client.lock().expect("lock") {
             return Ok(c.clone());
         }
-        let session = self.login(user)?.and_then(|l| l.session);
+        let session = self.login(user).await?.and_then(|l| l.session);
         let session = session.ok_or_else(|| not_connected("digi4school is not connected"))?;
         let client = self.new_client(Some(&session))?;
         *state.client.lock().expect("lock") = Some(client.clone());
@@ -355,14 +356,14 @@ impl Books {
     }
 
     /// Keeps the session digi4school renewed, or forgets it when digi4school ended it.
-    fn settle<T>(
+    async fn settle<T>(
         &self,
         user: UserId,
         state: &UserState,
         client: &digi4school::Client,
         out: &digi4school::Result<T>,
     ) -> Result<()> {
-        let Some(mut login) = self.login(user)? else { return Ok(()) };
+        let Some(mut login) = self.login(user).await? else { return Ok(()) };
         let session = match out {
             Err(digi4school::Error::SessionExpired) => {
                 *state.client.lock().expect("lock") = None;
@@ -372,7 +373,7 @@ impl Books {
         };
         if session != login.session {
             login.session = session;
-            self.db.set_login(user, SERVICE, &login)?;
+            self.db.set_login(user, SERVICE, &login).await?;
         }
         Ok(())
     }
@@ -392,17 +393,17 @@ impl Books {
         if let Some(books) = cached() {
             return Ok(books);
         }
-        let client = self.client(user, &state)?;
+        let client = self.client(user, &state).await?;
         let out = client.shelf().await;
-        self.settle(user, &state, &client, &out)?;
+        self.settle(user, &state, &client, &out).await?;
         let books = Arc::new(out?);
         *state.shelf.lock().expect("lock") = Some((Instant::now(), books.clone()));
         Ok(books)
     }
 
-    fn stored(&self, user: UserId, id: i64) -> Result<Option<Stored>> {
-        let sql = format!("SELECT {}, pages, toc FROM books WHERE user_id = ?1 AND id = ?2", Summary::COLUMNS);
-        self.db.read(|c| c.query_row(&sql, (user, id), Stored::from_row).optional())
+    async fn stored(&self, user: UserId, id: i64) -> Result<Option<Stored>> {
+        let sql = format!("SELECT {}, pages, toc FROM books WHERE user_id = $1 AND id = $2", Summary::COLUMNS);
+        Ok(self.db.conn().await?.query_opt(&sql, &[&user, &id]).await?.as_ref().map(Stored::from_row))
     }
 
     fn book_dir(&self, user: UserId, id: i64) -> PathBuf {
@@ -455,10 +456,9 @@ impl Books {
             Err(e) if e.is(Code::NotConnected) => vec![],
             Err(e) => return Err(e),
         };
-        let sql = format!("SELECT id, {} FROM books WHERE user_id = ?1 ORDER BY id", Summary::COLUMNS);
-        let mut local: Vec<(i64, Summary)> = self
-            .db
-            .read(|c| c.prepare(&sql)?.query_map([user], |r| Ok((r.get(0)?, Summary::from_row(r, 1)?)))?.collect())?;
+        let sql = format!("SELECT id, {} FROM books WHERE user_id = $1 ORDER BY id", Summary::COLUMNS);
+        let rows = self.db.conn().await?.query(&sql, &[&user]).await?;
+        let mut local: Vec<(i64, Summary)> = rows.iter().map(|r| (r.get(0), Summary::from_row(r, 1))).collect();
 
         let mut books: Vec<ShelfBook> = vec![];
         for b in remote {
@@ -469,14 +469,14 @@ impl Books {
             let (code, title, publisher) = (s.code.clone(), s.title.clone(), s.publisher.clone());
             books.push(self.shelf_book(user, id, code, title, publisher, Some(&s)));
         }
-        let prefs = Prefs::load(&self.db, user)?;
+        let prefs = Prefs::load(&self.db, user).await?;
         for b in &mut books {
             let id = b.id.to_string();
             b.hidden = prefs.hidden(Kind::Book, &id);
             b.name = prefs.name(Kind::Book, &id, &b.original);
         }
         prefs.sort(Kind::Book, &mut books, |b| b.id.to_string());
-        Ok(Shelf { status: self.status(user)?, books })
+        Ok(Shelf { status: self.status(user).await?, books })
     }
 
     fn shelf_book(
@@ -507,29 +507,30 @@ impl Books {
     }
 
     /// The downloaded book; 404 when it never was.
-    pub fn book(&self, user: UserId, id: i64) -> Result<Book> {
-        let s = self.stored(user, id)?.ok_or_else(|| not_found("Book not downloaded"))?;
+    pub async fn book(&self, user: UserId, id: i64) -> Result<Book> {
+        let s = self.stored(user, id).await?.ok_or_else(|| not_found("Book not downloaded"))?;
         Ok(self.shape(user, id, s))
     }
 
     /// Starts the download unless the book is there or loading, and answers the book as far as it is known. A
     /// download needs the account's shelf, so without a session it is 409.
     pub async fn open(&self, user: UserId, id: i64) -> Result<Book> {
-        let stored = self.stored(user, id)?;
+        let stored = self.stored(user, id).await?;
         let current = stored.as_ref().is_some_and(|s| s.summary.state == "ready" && s.summary.place == download::PLACE);
         if !current {
             let shelf = self.remote_shelf(user, false).await?;
             let book = shelf.iter().find(|b| b.id == id).ok_or_else(|| not_found("No such book on the shelf"))?;
-            let client = self.client(user, &self.state(user))?;
-            self.start(user, client, book.clone(), stored)?;
+            let client = self.client(user, &self.state(user)).await?;
+            self.start(user, client, book.clone(), stored).await?;
         }
-        self.book(user, id)
+        self.book(user, id).await
     }
 
     /// Drops a downloaded book: its rows, its text and its files.
     pub async fn remove(&self, user: UserId, id: i64) -> Result<()> {
         self.jobs.stop(user, id);
-        self.db.write(|c| c.execute("DELETE FROM books WHERE user_id = ?1 AND id = ?2", (user, id)))?;
+        let sql = "DELETE FROM books WHERE user_id = $1 AND id = $2";
+        self.db.conn().await?.execute(sql, &[&user, &id]).await?;
         match tokio::fs::remove_dir_all(self.book_dir(user, id)).await {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
             _ => Ok(()),
@@ -537,38 +538,26 @@ impl Books {
     }
 
     /// The page's text runs, `[x, top, width, height, text]` in SVG coordinates.
-    pub fn runs(&self, user: UserId, id: i64, n: usize) -> Result<String> {
-        self.known(user, id, n)?;
-        let runs: Option<String> = self.db.read(|c| {
-            c.query_row(
-                "SELECT runs FROM book_pages WHERE user_id = ?1 AND book_id = ?2 AND n = ?3",
-                (user, id, n as i64),
-                |r| r.get(0),
-            )
-            .optional()
-        })?;
-        Ok(runs.unwrap_or_else(|| "[]".into()))
+    pub async fn runs(&self, user: UserId, id: i64, n: usize) -> Result<String> {
+        self.known(user, id, n).await?;
+        let sql = "SELECT runs FROM book_pages WHERE user_id = $1 AND book_id = $2 AND n = $3";
+        let row = self.db.conn().await?.query_opt(sql, &[&user, &id, &(n as i64)]).await?;
+        Ok(row.map_or_else(|| "[]".into(), |r| r.get(0)))
     }
 
     /// The page's text in reading order; empty for a page without text.
-    pub fn page_text(&self, user: UserId, id: i64, n: usize) -> Result<String> {
-        self.known(user, id, n)?;
-        let text: Option<String> = self.db.read(|c| {
-            c.query_row(
-                "SELECT text FROM book_pages WHERE user_id = ?1 AND book_id = ?2 AND n = ?3",
-                (user, id, n as i64),
-                |r| r.get(0),
-            )
-            .optional()
-        })?;
-        Ok(text.unwrap_or_default())
+    pub async fn page_text(&self, user: UserId, id: i64, n: usize) -> Result<String> {
+        self.known(user, id, n).await?;
+        let sql = "SELECT text FROM book_pages WHERE user_id = $1 AND book_id = $2 AND n = $3";
+        let row = self.db.conn().await?.query_opt(sql, &[&user, &id, &(n as i64)]).await?;
+        Ok(row.map(|r| r.get(0)).unwrap_or_default())
     }
 
     /// The page's SVG file, once it is downloaded.
     /// The page's SVG. Pages are a few hundred KB and never change, so the first request writes the brotli copy
     /// that the later ones send.
     pub async fn page(&self, user: UserId, id: i64, n: usize) -> Result<PathBuf> {
-        self.known(user, id, n)?;
+        self.known(user, id, n).await?;
         let file = self.page_file(user, id, n);
         if !file.is_file() {
             return Err(not_found("Page not downloaded yet"));
@@ -590,9 +579,9 @@ impl Books {
         Ok(file)
     }
 
-    fn known(&self, user: UserId, id: i64, n: usize) -> Result<()> {
-        let sql = "SELECT page_count FROM books WHERE user_id = ?1 AND id = ?2";
-        let pages: Option<i64> = self.db.read(|c| c.query_row(sql, (user, id), |r| r.get(0)).optional())?;
+    async fn known(&self, user: UserId, id: i64, n: usize) -> Result<()> {
+        let sql = "SELECT page_count FROM books WHERE user_id = $1 AND id = $2";
+        let pages: Option<i64> = self.db.conn().await?.query_opt(sql, &[&user, &id]).await?.map(|r| r.get(0));
         let pages = pages.ok_or_else(|| not_found("Book not downloaded"))?;
         if !(1..=pages).contains(&(n as i64)) {
             return Err(not_found("No such page"));
@@ -600,27 +589,21 @@ impl Books {
         Ok(())
     }
 
-    /// Pages whose text is in `near`, a JSON array of text hashes in hex, nearest first; the snippet is the page's start.
-    pub async fn near(&self, user: UserId, near: &str, book: Option<i64>, limit: usize) -> Result<Vec<Hit>> {
+    /// Pages whose text has a hash in `near`, nearest first; the snippet is the page's start.
+    pub async fn near(&self, user: UserId, near: &[Vec<u8>], book: Option<i64>, limit: usize) -> Result<Vec<Hit>> {
         let sql = "SELECT p.book_id, p.n, p.label, substr(p.text, 1, 200), b.title
-                   FROM json_each(?1) x JOIN book_pages p ON p.hash = unhex(x.value)
+                   FROM unnest($1::bytea[]) WITH ORDINALITY x(hash, i) JOIN book_pages p ON p.hash = x.hash
                    JOIN books b ON b.user_id = p.user_id AND b.id = p.book_id
-                   WHERE p.user_id = ?2 AND (?3 IS NULL OR p.book_id = ?3) ORDER BY x.key LIMIT ?4";
-        let rows: Vec<(i64, i64, String, String, String)> = self.db.read(|c| {
-            c.prepare_cached(sql)?
-                .query_map((near, user, book, limit as i64), |r| {
-                    Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
-                })?
-                .collect()
-        })?;
+                   WHERE p.user_id = $2 AND ($3::bigint IS NULL OR p.book_id = $3) ORDER BY x.i LIMIT $4";
+        let rows = self.db.conn().await?.query(sql, &[&near, &user, &book, &(limit as i64)]).await?;
         Ok(rows
-            .into_iter()
-            .map(|(book, page, label, start, title)| Hit {
-                book,
-                page,
-                label,
-                snippet: start.split_whitespace().collect::<Vec<_>>().join(" ") + "…",
-                title,
+            .iter()
+            .map(|r| Hit {
+                book: r.get(0),
+                page: r.get(1),
+                label: r.get(2),
+                snippet: r.get::<_, &str>(3).split_whitespace().collect::<Vec<_>>().join(" ") + "…",
+                title: r.get(4),
             })
             .collect())
     }
@@ -632,44 +615,36 @@ impl Books {
         if query.is_empty() {
             return Ok(vec![]);
         }
+        let order = if book.is_some() { "n" } else { "score DESC" };
+        // Ranked first, so only the hits get a headline.
         let sql = format!(
-            "SELECT p.book_id, p.n, p.label, snippet(book_pages_fts, 0, '{MARK_ON}', '{MARK_OFF}', '…', 14), b.title
-             FROM book_pages_fts JOIN book_pages p ON p.rowid = book_pages_fts.rowid
-             JOIN books b ON b.user_id = p.user_id AND b.id = p.book_id
-             WHERE book_pages_fts MATCH ?1 AND p.user_id = ?2 AND (?3 IS NULL OR p.book_id = ?3)
-             ORDER BY {} LIMIT ?4",
-            if book.is_some() { "p.n" } else { "bm25(book_pages_fts)" }
+            "WITH q AS (SELECT to_tsquery('words', $1) AS q),
+             hits AS (
+                 SELECT p.id, p.n, ts_rank_cd(p.words, q.q) AS score FROM q, book_pages p
+                 WHERE p.words @@ q.q AND p.user_id = $2 AND ($3::bigint IS NULL OR p.book_id = $3)
+                 ORDER BY {order} LIMIT $4)
+             SELECT p.book_id, p.n, p.label, ts_headline('words', p.text, q.q, '{HEADLINE}'), b.title
+             FROM q, hits h JOIN book_pages p ON p.id = h.id JOIN books b ON b.user_id = p.user_id AND b.id = p.book_id
+             ORDER BY h.{order}"
         );
-        // A common word matches most pages and takes tens of milliseconds: too long for an async worker.
-        let db = self.db.clone();
         let _turn = self.searches.acquire().await.expect("never closed");
-        let rows: Vec<(i64, i64, String, String, String)> = tokio::task::spawn_blocking(move || {
-            db.read(|c| {
-                c.prepare_cached(&sql)?
-                    .query_map((query, user, book, limit as i64), |r| {
-                        Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
-                    })?
-                    .collect()
-            })
-        })
-        .await
-        .expect("search panicked")?;
+        let rows = self.db.conn().await?.query(&sql, &[&query, &user, &book, &(limit as i64)]).await?;
         Ok(rows
-            .into_iter()
-            .map(|(b, n, label, snippet, title)| Hit {
-                book: b,
-                page: n,
-                label,
-                snippet: snippet.split_whitespace().collect::<Vec<_>>().join(" "),
-                title,
+            .iter()
+            .map(|r| Hit {
+                book: r.get(0),
+                page: r.get(1),
+                label: r.get(2),
+                snippet: r.get::<_, &str>(3).split_whitespace().collect::<Vec<_>>().join(" "),
+                title: r.get(4),
             })
             .collect())
     }
 }
 
-/// The first 12 different words, each a prefix except single characters (a prefix of one letter matches nearly
-/// everything, slowly). ß and ss find each other (Strasse, Straße), and ae, oe and ue find ä, ö and ü (gruen, grün).
-/// AND, OR and NOT are words here, not operators: every word is quoted.
+/// A `tsquery` of the first 12 different words, each a prefix except single characters (a prefix of one letter matches
+/// nearly everything, slowly). The `words` configuration drops accents and makes ß ss on both sides; ae, oe and ue
+/// find ä, ö and ü here (gruen, grün). Every word is quoted, so nothing in it is an operator.
 pub(crate) fn fts_query(q: &str) -> String {
     static WORD: std::sync::LazyLock<regex::Regex> =
         std::sync::LazyLock::new(|| regex::Regex::new(r"\w+").expect("static regex"));
@@ -686,19 +661,14 @@ pub(crate) fn fts_query(q: &str) -> String {
     words
         .into_iter()
         .map(|w| {
-            let star = if w.chars().nth(1).is_some() { "*" } else { "" };
-            let mut variants = vec![w.clone(), w.replace('ß', "ss"), w.replace("ss", "ß")];
-            // The index drops accents: ä is a there.
-            let folded: Vec<String> =
-                variants.iter().map(|v| v.replace("ae", "a").replace("oe", "o").replace("ue", "u")).collect();
-            variants.extend(folded);
-            variants.sort();
+            let star = if w.chars().nth(1).is_some() { ":*" } else { "" };
+            let mut variants = vec![w.clone(), w.replace("ae", "a").replace("oe", "o").replace("ue", "u")];
             variants.dedup();
-            let alt = variants.iter().map(|v| format!("\"{v}\"{star}")).collect::<Vec<_>>().join(" OR ");
+            let alt = variants.iter().map(|v| format!("'{v}'{star}")).collect::<Vec<_>>().join(" | ");
             if variants.len() > 1 { format!("({alt})") } else { alt }
         })
         .collect::<Vec<_>>()
-        .join(" AND ")
+        .join(" & ")
 }
 
 #[cfg(test)]
@@ -707,8 +677,8 @@ mod tests {
 
     #[test]
     fn queries_are_prefixes_with_both_spellings() {
-        assert_eq!(fts_query("Straße and"), r#"("strasse"* OR "straße"*) AND "and"*"#);
-        assert_eq!(fts_query("  \"*) "), "");
-        assert_eq!(fts_query("Gruen gruen C"), r#"("gruen"* OR "grun"*) AND "c""#);
+        assert_eq!(fts_query("Straße and"), "'straße':* & 'and':*");
+        assert_eq!(fts_query("  \"*)' "), "");
+        assert_eq!(fts_query("Gruen gruen C"), "('gruen':* | 'grun':*) & 'c'");
     }
 }

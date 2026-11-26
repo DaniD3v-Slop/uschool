@@ -10,7 +10,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let config = uschool::config::Config::parse();
     let listener = tokio::net::TcpListener::bind(config.listen).await?;
-    let app = uschool::App::new(config)?;
+    let app = uschool::App::new(config).await?;
     tokio::spawn(uschool::search::nightly(app.clone()));
     tokio::spawn(uschool::search::retry(app.clone()));
     tokio::spawn(uschool::search::embed(app.clone()));

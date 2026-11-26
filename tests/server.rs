@@ -9,22 +9,13 @@ use uschool::prefs::{Kind, Prefs};
 
 #[tokio::test]
 async fn healthz() {
-    let s = server(&[]);
+    let s = server(&[]).await;
     assert_eq!(body_json(s.get("/healthz").await).await, json!({"ok": true}));
 }
 
 #[tokio::test]
-async fn the_database_is_private() {
-    use std::os::unix::fs::PermissionsExt;
-
-    let s = server(&[]);
-    let meta = std::fs::metadata(s.app.config.data_dir.join("school.db")).unwrap();
-    assert_eq!(meta.permissions().mode() & 0o777, 0o600);
-}
-
-#[tokio::test]
 async fn cross_site_writes_are_refused() {
-    let s = server(&[]);
+    let s = server(&[]).await;
     fn put(headers: &[(&'static str, &str)]) -> Request<Body> {
         let mut req = json("PUT", "/api/v1/prefs/chat/19:abc@thread.v2", json!({"hidden": true}));
         for (k, v) in headers {
@@ -45,26 +36,25 @@ async fn cross_site_writes_are_refused() {
 
 #[tokio::test]
 async fn prefs_rename_hide_and_reset() {
-    let s = server(&[]);
+    let s = server(&[]).await;
     let id = "19:abc@thread.tacv2";
     let put = |body| json("PUT", &format!("/api/v1/prefs/channel/{id}"), body);
-    let prefs = || Prefs::load(&s.app.db, local_user(&s)).unwrap();
-    let rows =
-        || -> i64 { s.app.db.write(|c| c.query_row("SELECT count(*) FROM item_prefs", [], |r| r.get(0))).unwrap() };
+    let prefs = async || Prefs::load(&s.app.db, local_user(&s).await).await.unwrap();
+    let rows = async || -> i64 { common::one(&s, "SELECT count(*) FROM item_prefs", &[]).await };
 
     assert_eq!(s.send(put(json!({"name": "  Mathe  ", "hidden": true}))).await.status(), 204);
-    assert_eq!(prefs().name(Kind::Channel, id, "orig"), "Mathe");
-    assert!(prefs().hidden(Kind::Channel, id));
+    assert_eq!(prefs().await.name(Kind::Channel, id, "orig"), "Mathe");
+    assert!(prefs().await.hidden(Kind::Channel, id));
     // The same id as another kind is another item.
-    assert_eq!(prefs().name(Kind::Chat, id, "orig"), "orig");
+    assert_eq!(prefs().await.name(Kind::Chat, id, "orig"), "orig");
 
     assert_eq!(s.send(put(json!({"hidden": false}))).await.status(), 204);
-    assert_eq!(prefs().name(Kind::Channel, id, "orig"), "Mathe");
-    assert!(!prefs().hidden(Kind::Channel, id));
+    assert_eq!(prefs().await.name(Kind::Channel, id, "orig"), "Mathe");
+    assert!(!prefs().await.hidden(Kind::Channel, id));
 
     assert_eq!(s.send(put(json!({"name": null}))).await.status(), 204);
-    assert_eq!(prefs().name(Kind::Channel, id, "orig"), "orig");
-    assert_eq!(rows(), 0);
+    assert_eq!(prefs().await.name(Kind::Channel, id, "orig"), "orig");
+    assert_eq!(rows().await, 0);
 
     let res = s.send(json("PUT", "/api/v1/prefs/channel/a%20b", json!({}))).await;
     assert_eq!(body_json(res).await["error"], "bad_request");
@@ -74,22 +64,22 @@ async fn prefs_rename_hide_and_reset() {
 
 #[tokio::test]
 async fn an_own_order_comes_first_and_the_rest_keeps_its_order() {
-    let s = server(&[]);
+    let s = server(&[]).await;
     let order = |kind: &str, ids: Value| json("PUT", &format!("/api/v1/prefs/{kind}"), json!({"order": ids}));
-    let sorted = |kind| {
+    let sorted = async |kind| {
         let mut ids = vec!["1", "2", "3", "4"];
-        Prefs::load(&s.app.db, local_user(&s)).unwrap().sort(kind, &mut ids, |i| *i);
+        Prefs::load(&s.app.db, local_user(&s).await).await.unwrap().sort(kind, &mut ids, |i| *i);
         ids
     };
 
     assert_eq!(s.send(order("book", json!(["3", "1"]))).await.status(), 204);
-    assert_eq!(sorted(Kind::Book), ["3", "1", "2", "4"]);
-    assert_eq!(sorted(Kind::Course), ["1", "2", "3", "4"]);
+    assert_eq!(sorted(Kind::Book).await, ["3", "1", "2", "4"]);
+    assert_eq!(sorted(Kind::Course).await, ["1", "2", "3", "4"]);
 
     // Channels are ordered per team: another team's order leaves these in place.
     assert_eq!(s.send(order("channel", json!(["4", "2"]))).await.status(), 204);
     assert_eq!(s.send(order("channel", json!(["9", "8"]))).await.status(), 204);
-    assert_eq!(sorted(Kind::Channel), ["4", "2", "1", "3"]);
+    assert_eq!(sorted(Kind::Channel).await, ["4", "2", "1", "3"]);
 
     let res = s.send(order("book", json!(["ok", "not ok"]))).await;
     assert_eq!(body_json(res).await["error"], "bad_request");
@@ -98,7 +88,7 @@ async fn an_own_order_comes_first_and_the_rest_keeps_its_order() {
 /// Prefs grow with every new id a request names: each user and list keeps a bounded number.
 #[tokio::test]
 async fn prefs_have_a_row_limit() {
-    let s = server(&[]);
+    let s = server(&[]).await;
     let ids = |from: usize| (from..from + 1000).map(|i| i.to_string()).collect::<Vec<_>>();
     let order = |ids: &[String]| json("PUT", "/api/v1/prefs/chat", json!({"order": ids}));
     let hide = |id: &str| json("PUT", &format!("/api/v1/prefs/chat/{id}"), json!({"hidden": true}));
@@ -115,7 +105,7 @@ async fn prefs_have_a_row_limit() {
 
 #[tokio::test]
 async fn bad_json_is_a_bad_request() {
-    let s = server(&[]);
+    let s = server(&[]).await;
     let req = Request::put("/api/v1/prefs/chat/19:abc@thread.v2")
         .header("content-type", "application/json")
         .body(Body::from("{"))
@@ -127,7 +117,7 @@ async fn bad_json_is_a_bad_request() {
 
 #[tokio::test]
 async fn old_host_names_move_to_the_canonical_host() {
-    let s = server(&["--canonical-host", "school.galsever.com"]);
+    let s = server(&["--canonical-host", "school.galsever.com"]).await;
     let get = |host: &str, path: &str| Request::get(path).header("host", host).body(Body::empty()).unwrap();
 
     let res = s.send(get("teams.galsever.com", "/chats?x=1")).await;
@@ -147,7 +137,7 @@ async fn old_host_names_move_to_the_canonical_host() {
 
 #[tokio::test]
 async fn website_serves_the_spa() {
-    let s = server(&[]);
+    let s = server(&[]).await;
     let web = &s.app.config.web_dir;
 
     let res = s.get("/chats").await;
@@ -192,7 +182,7 @@ async fn website_serves_the_spa() {
 
 #[tokio::test]
 async fn responses_carry_the_security_headers() {
-    let s = server(&["--public-url", "https://school.example"]);
+    let s = server(&["--public-url", "https://school.example"]).await;
     let web = &s.app.config.web_dir;
     std::fs::create_dir_all(web).unwrap();
     std::fs::write(web.join("index.html"), "<html>app</html>").unwrap();
@@ -209,6 +199,6 @@ async fn responses_carry_the_security_headers() {
     }
 
     // HTTP only: browsers ignore the header there anyway, and a later HTTPS origin starts clean.
-    let plain = server(&["--public-url", "http://localhost:8788"]);
+    let plain = server(&["--public-url", "http://localhost:8788"]).await;
     assert_eq!(header(&plain.get("/healthz").await, "strict-transport-security"), "");
 }

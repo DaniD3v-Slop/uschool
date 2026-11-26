@@ -20,7 +20,8 @@ async fn untis() -> (MockServer, common::Server) {
     let s = common::server_with(&[], |c| {
         c.upstreams.untis = Some(base);
         c.upstreams.untis_schools = schools;
-    });
+    })
+    .await;
     // Every other JSON-RPC call (logout) succeeds empty.
     Mock::given(method("POST"))
         .and(path(RPC))

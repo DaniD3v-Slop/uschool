@@ -32,7 +32,7 @@ struct SearchQuery {
 /// starts the first sync.
 #[utoipa::path(get, path = "/api/v1/search", params(SearchQuery), responses((status = 200, body = Found)))]
 async fn search(State(app): State<App>, user: UserId, Query(q): Query<SearchQuery>) -> Result<Json<Found>> {
-    sync::start(&app, user, true)?;
+    sync::start(&app, user, true).await?;
     let kinds = q.kind.map_or(Kind::ALL.to_vec(), |k| vec![k]);
     let find = Find {
         q: &q.q,
@@ -48,12 +48,12 @@ async fn search(State(app): State<App>, user: UserId, Query(q): Query<SearchQuer
 /// Syncs the user's files now, unless a sync ran in the last 10 minutes.
 #[utoipa::path(post, path = "/api/v1/search/sync", responses((status = 202, description = "Syncing")))]
 async fn resync(State(app): State<App>, user: UserId) -> Result<StatusCode> {
-    sync::start(&app, user, false)?;
+    sync::start(&app, user, false).await?;
     Ok(StatusCode::ACCEPTED)
 }
 
 /// How far the index of the user's files is.
 #[utoipa::path(get, path = "/api/v1/search/status", responses((status = 200, body = Status)))]
 async fn status(State(app): State<App>, user: UserId) -> Result<Json<Status>> {
-    Ok(Json(sync::status(&app, user)?))
+    Ok(Json(sync::status(&app, user).await?))
 }

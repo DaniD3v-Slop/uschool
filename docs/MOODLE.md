@@ -45,16 +45,16 @@ The Moodle courses in the Courses tab are the school Moodle (moodle.spengergasse
 
 ## Login
 
-Each user's login is stored in `school.db`. Saving the card does **one** login at Moodle and stores the login only if it worked; an empty password keeps the stored one. After Moodle rejects a newly entered login, the next attempt has to wait a minute. The server connects to one site only (`MOODLE_URL`).
+Each user's login is stored in the database. Saving the card does **one** login at Moodle and stores the login only if it worked; an empty password keeps the stored one. After Moodle rejects a newly entered login, the next attempt has to wait a minute. The server connects to one site only (`MOODLE_URL`).
 
 Two ways in, both with that login:
 
 | | What | Used for |
 |---|---|---|
-| web service | `login/token.php`, service `moodle_mobile_app` (the Moodle app's API); the key it returns is kept in `school.db` | everything with an API: courses, contents, timeline, grades, assignments, choices, files, uploads |
+| web service | `login/token.php`, service `moodle_mobile_app` (the Moodle app's API); the key it returns is kept in the database | everything with an API: courses, contents, timeline, grades, assignments, choices, files, uploads |
 | website session | the normal login form, cookies in memory only | the publication plugin, which has no API |
 
-**Never retry a rejected login** (the school locks accounts). A rejected password marks the login as blocked (a hash in `school.db`); every call fails with 409 `not_connected` until the login is changed in Settings. An expired key is replaced once by a fresh login. A website session that ran out is logged in again once.
+**Never retry a rejected login** (the school locks accounts). A rejected password marks the login as blocked (a hash in the database); every call fails with 409 `not_connected` until the login is changed in Settings. An expired key is replaced once by a fresh login. A website session that ran out is logged in again once.
 
 ## Speed
 
@@ -117,8 +117,8 @@ The hub cannot read the model's disk, hence the two steps for a hand-in. Writing
 
 | Where | What |
 |---|---|
-| `school.db`, `logins` | each user's login |
-| `school.db`, `moodle_state` | the web service key, or the hash of a blocked login |
+| table `logins` | each user's login |
+| table `moodle_state` | the web service key, or the hash of a blocked login |
 | `DATA_DIR/moodle-uploads/<user>/` | files on their way into a submission or publication, removed after an hour |
 
 ## Testing

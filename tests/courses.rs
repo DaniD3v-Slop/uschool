@@ -24,8 +24,9 @@ async fn both() -> (MockServer, common::Server) {
         c.upstreams.teams_authz = url("/authz");
         c.upstreams.graph = url("/graph/");
         c.moodle_url = url("/");
-    });
-    s.app.db.set_login(common::local_user(&s), "microsoft", &json!({"refresh_token": "rt"})).unwrap();
+    })
+    .await;
+    s.app.db.set_login(common::local_user(&s).await, "microsoft", &json!({"refresh_token": "rt"})).await.unwrap();
     tokens(&mock).await;
     graph(&mock, "/graph/me/joinedTeams", json!({"value": [{"id": "t1", "displayName": "Info"}]})).await;
     graph(

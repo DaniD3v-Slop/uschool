@@ -62,8 +62,8 @@ impl Mcp {
     }
 
     /// The Microsoft account of the token's user.
-    pub(crate) fn ms(&self, parts: &Parts) -> Result<Arc<Microsoft>, String> {
-        self.app.ms.get(self.user(parts)?).map_err(fail)
+    pub(crate) async fn ms(&self, parts: &Parts) -> Result<Arc<Microsoft>, String> {
+        self.app.ms.get(self.user(parts)?).await.map_err(fail)
     }
 
     /// Fails unless the token has the scope.
@@ -153,7 +153,7 @@ async fn bearer(State(app): State<App>, headers: HeaderMap, mut req: Request, ne
     let Some(oauth) = &app.oauth else { return Error::not_found("The MCP needs PUBLIC_URL").into_response() };
     let token = headers.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()?.strip_prefix("Bearer "));
     let Some(token) = token else { return oauth.challenge(false) };
-    match oauth.access(&app.db, token) {
+    match oauth.access(&app.db, token).await {
         Ok(Some(access)) => {
             req.extensions_mut().insert(access.user);
             req.extensions_mut().insert(access);

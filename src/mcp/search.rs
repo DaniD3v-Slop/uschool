@@ -74,7 +74,7 @@ impl Mcp {
             return self.need(&parts, scope(asked[0])).map(|()| String::new());
         }
 
-        search::start(&self.app, user, true).map_err(fail)?;
+        search::start(&self.app, user, true).await.map_err(fail)?;
         let query = search::Query {
             q: &p.query,
             kinds: &kinds,

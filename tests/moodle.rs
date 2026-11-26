@@ -16,7 +16,7 @@ const WS: &str = "/webservice/rest/server.php";
 async fn moodle() -> (MockServer, common::Server) {
     let mock = MockServer::start().await;
     let site = Url::parse(&format!("{}/", mock.uri())).unwrap();
-    let s = common::server_with(&[], |c| c.moodle_url = site);
+    let s = common::server_with(&[], |c| c.moodle_url = site).await;
     ws(&mock, "core_webservice_get_site_info", json!({"userid": 5, "sitename": "Test"})).await;
     (mock, s)
 }
@@ -102,7 +102,7 @@ async fn one_token_serves_many_reads_and_is_renewed_once_refused() {
     ws(&mock, "core_enrol_get_users_courses", json!([])).await;
     ws(&mock, "gradereport_user_get_grade_items", json!({"usergrades": []})).await;
     tokens(&mock, json!({"token": "TK2"})).await;
-    s.app.moodle.refresh(common::local_user(&s));
+    s.app.moodle.refresh(common::local_user(&s).await);
     let res = s.get("/api/v1/moodle/courses/3").await;
     assert_eq!(res.status(), 200, "{}", String::from_utf8_lossy(&body(res).await));
     assert_eq!(logins(&mock).await, 1, "one renewal for all reads in flight");
@@ -467,13 +467,11 @@ async fn a_website_refusal_is_remembered() {
     assert!(!s.get(&FileId::href("moodle:pub:9:3")).await.status().is_success());
     let seen = mock.received_requests().await.unwrap();
     assert_eq!(seen.iter().filter(|r| r.method.as_str() == "POST" && r.url.path() == "/login/index.php").count(), 1);
-    let stored: Option<String> =
-        s.app.db.read(|c| c.query_row("SELECT web_refused FROM moodle_state", [], |r| r.get(0))).unwrap();
+    let stored: Option<String> = common::one(&s, "SELECT web_refused FROM moodle_state", &[]).await;
     assert!(stored.is_some());
 
     assert_eq!(connect(&s).await, 204);
-    let stored: Option<String> =
-        s.app.db.read(|c| c.query_row("SELECT web_refused FROM moodle_state", [], |r| r.get(0))).unwrap();
+    let stored: Option<String> = common::one(&s, "SELECT web_refused FROM moodle_state", &[]).await;
     assert!(stored.is_none());
 }
 

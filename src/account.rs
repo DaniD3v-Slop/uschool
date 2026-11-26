@@ -35,31 +35,21 @@ pub struct SessionInfo {
 #[utoipa::path(get, path = "/api/v1/sessions", responses((status = 200, body = Vec<SessionInfo>)))]
 async fn sessions(State(app): State<App>, session: Session) -> Result<axum::Json<Vec<SessionInfo>>> {
     let at = now();
-    let list = app.db.read(|c| {
-        c.prepare_cached(
-            "SELECT id, device, created_at, used_at FROM sessions
-             WHERE user_id = ?1 AND expires_at > ?2 AND used_at > ?3 ORDER BY used_at DESC, id DESC",
-        )?
-        .query_map((session.user, at, at - IDLE.as_secs() as i64), |r| {
-            let id = r.get(0)?;
-            Ok(SessionInfo {
-                id,
-                device: r.get(1)?,
-                created_at: r.get(2)?,
-                used_at: r.get(3)?,
-                current: session.id == Some(id),
-            })
-        })?
-        .collect()
-    })?;
-    Ok(axum::Json(list))
+    let sql = "SELECT id, device, created_at, used_at FROM sessions
+               WHERE user_id = $1 AND expires_at > $2 AND used_at > $3 ORDER BY used_at DESC, id DESC";
+    let rows = app.db.conn().await?.query(sql, &[&session.user, &at, &(at - IDLE.as_secs() as i64)]).await?;
+    let list = rows.iter().map(|r| {
+        let id = r.get(0);
+        SessionInfo { id, device: r.get(1), created_at: r.get(2), used_at: r.get(3), current: session.id == Some(id) }
+    });
+    Ok(axum::Json(list.collect()))
 }
 
 /// Signs every other session of the user out.
 #[utoipa::path(delete, path = "/api/v1/sessions", responses((status = 204, description = "Signed out")))]
 async fn end_others(State(app): State<App>, session: Session) -> Result<StatusCode> {
-    app.db
-        .write(|c| c.execute("DELETE FROM sessions WHERE user_id = ?1 AND id IS NOT ?2", (session.user, session.id)))?;
+    let sql = "DELETE FROM sessions WHERE user_id = $1 AND id IS DISTINCT FROM $2";
+    app.db.conn().await?.execute(sql, &[&session.user, &session.id]).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -71,7 +61,7 @@ async fn end_others(State(app): State<App>, session: Session) -> Result<StatusCo
     responses((status = 204, description = "Signed out"))
 )]
 async fn end(State(app): State<App>, user: UserId, Path(id): Path<i64>) -> Result<StatusCode> {
-    app.db.write(|c| c.execute("DELETE FROM sessions WHERE id = ?1 AND user_id = ?2", (id, user)))?;
+    app.db.conn().await?.execute("DELETE FROM sessions WHERE id = $1 AND user_id = $2", &[&id, &user]).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -86,23 +76,23 @@ async fn delete_account(State(app): State<App>, jar: CookieJar, user: UserId) ->
     // Dropping the user ends its sessions and grants first, so no new request comes in. A placeholder keeps the id
     // taken, so nothing still cached under it can reach a later user. Requests already running may still write under
     // it while the services forget their copies, so the rows go a second time.
-    let purge = || {
-        app.db.write(|c| {
-            let tx = c.unchecked_transaction()?;
-            tx.execute("DELETE FROM users WHERE id = ?1", [user])?;
-            tx.execute(
-                "INSERT INTO users (id, issuer, subject, created_at) VALUES (?1, 'deleted', ?2, ?3)",
-                (user, user.0.to_string(), now()),
-            )?;
-            tx.commit()
-        })
+    let purge = async || -> Result<()> {
+        let mut c = app.db.conn().await?;
+        let tx = c.transaction().await?;
+        tx.execute("DELETE FROM users WHERE id = $1", &[&user]).await?;
+        tx.execute(
+            "INSERT INTO users (id, issuer, subject, created_at) VALUES ($1, 'deleted', $2, $3)",
+            &[&user, &user.0.to_string(), &now()],
+        )
+        .await?;
+        Ok(tx.commit().await?)
     };
-    purge()?;
-    app.ms.get(user)?.logout()?;
+    purge().await?;
+    app.ms.get(user).await?.logout().await?;
     app.untis.forget(user).await?;
     app.moodle.forget(user).await?;
     app.books.forget(user).await?;
-    purge()?;
+    purge().await?;
     for dir in ["uploads", "books"] {
         match tokio::fs::remove_dir_all(app.config.data_dir.join(dir).join(user.0.to_string())).await {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),

@@ -71,10 +71,10 @@ async fn device_login_saves_a_private_refresh_token() {
         tokio::time::sleep(std::time::Duration::from_millis(10)).await;
     }
     assert_eq!(state, "done");
-    assert_eq!(stored(&s), Some(json!({"refresh_token": "rt"})));
+    assert_eq!(stored(&s).await, Some(json!({"refresh_token": "rt"})));
 
     assert_eq!(s.send(json("DELETE", "/api/v1/connections/microsoft", json!({}))).await.status(), 204);
-    assert_eq!(stored(&s), None);
+    assert_eq!(stored(&s).await, None);
 }
 
 #[tokio::test]
@@ -89,7 +89,7 @@ async fn a_revoked_refresh_token_signs_out() {
 
     let res = s.get("/api/v1/microsoft/teams").await;
     assert_eq!(res.status(), 409);
-    assert_eq!(stored(&s), None);
+    assert_eq!(stored(&s).await, None);
     assert_eq!(common::connection(&s, "microsoft").await["connected"], false);
 }
 
@@ -336,14 +336,14 @@ async fn a_logout_is_not_undone_by_a_late_answer() {
 
     let (_, out) = tokio::join!(s.get("/api/v1/microsoft/me"), logout);
     assert_eq!(out.status(), 204);
-    assert_eq!(stored(&s), None);
+    assert_eq!(stored(&s).await, None);
     assert_eq!(common::connection(&s, "microsoft").await["connected"], false);
 
     s.send(json("POST", "/api/v1/connections/microsoft/device", json!({}))).await;
     tokio::time::sleep(Duration::from_millis(100)).await;
     s.send(json("DELETE", "/api/v1/connections/microsoft", json!({}))).await;
     tokio::time::sleep(Duration::from_millis(600)).await;
-    assert_eq!(stored(&s), None);
+    assert_eq!(stored(&s).await, None);
     assert_eq!(common::connection(&s, "microsoft").await["device"], Value::Null);
 }
 

@@ -65,7 +65,7 @@ async fn search(State(app): State<App>, user: UserId, Query(q): Query<SearchQuer
     responses((status = 200, body = Book))
 )]
 async fn book(State(app): State<App>, user: UserId, Path(id): Path<i64>) -> Result<Json<Book>> {
-    Ok(Json(app.books.book(user, id)?))
+    Ok(Json(app.books.book(user, id).await?))
 }
 
 /// Starts or resumes the download; the book's `state` shows how it goes.
@@ -123,7 +123,7 @@ async fn page(
     responses((status = 200, description = "The runs", content_type = "application/json"))
 )]
 async fn text(State(app): State<App>, user: UserId, Path((id, n)): Path<(i64, usize)>) -> Result<Response> {
-    let runs = app.books.runs(user, id, n)?;
+    let runs = app.books.runs(user, id, n).await?;
     Ok(([(header::CONTENT_TYPE, "application/json")], runs).into_response())
 }
 

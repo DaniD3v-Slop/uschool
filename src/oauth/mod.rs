@@ -21,7 +21,6 @@ use axum::{
 use axum_extra::extract::CookieJar;
 use base64::Engine;
 use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
-use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sha2::{Digest, Sha256};
@@ -201,15 +200,10 @@ impl Oauth {
     }
 
     /// The grant of a live access token.
-    pub fn access(&self, db: &Db, token: &str) -> Result<Option<Access>> {
-        db.read(|c| {
-            c.query_row(
-                "SELECT user_id, scopes FROM oauth_grants WHERE access_hash = ?1 AND access_expires > ?2",
-                (store::hash(token), now()),
-                |r| Ok(Access { user: r.get(0)?, scopes: parse_scopes(&r.get::<_, String>(1)?) }),
-            )
-            .optional()
-        })
+    pub async fn access(&self, db: &Db, token: &str) -> Result<Option<Access>> {
+        let sql = "SELECT user_id, scopes FROM oauth_grants WHERE access_hash = $1 AND access_expires > $2";
+        let row = db.conn().await?.query_opt(sql, &[&store::hash(token), &now()]).await?;
+        Ok(row.map(|r| Access { user: r.get(0), scopes: parse_scopes(r.get(1)) }))
     }
 
     /// The answer without a usable token: where to get one, and which scopes (RFC 9728 5.1).
@@ -242,80 +236,79 @@ impl Oauth {
         url.into()
     }
 
-    fn create(&self, db: &Db, code: &Issued) -> Result<Option<Tokens>> {
+    async fn create(&self, db: &Db, code: &Issued) -> Result<Option<Tokens>> {
         let tokens = Tokens::new(&code.scopes);
         // A code issued before its account was deleted grants nothing.
-        let granted = db.write(|c| {
-            let tx = c.unchecked_transaction()?;
-            tx.execute("DELETE FROM oauth_grants WHERE refresh_expires <= ?1", [now()])?;
-            let granted = tx.execute(
+        let mut c = db.conn().await?;
+        let tx = c.transaction().await?;
+        tx.execute("DELETE FROM oauth_grants WHERE refresh_expires <= $1", &[&now()]).await?;
+        let granted = tx
+            .execute(
                 "INSERT INTO oauth_grants (user_id, client_id, client_name, scopes, created_at, used_at, access_hash,
-                 access_expires, refresh_hash, refresh_expires) SELECT ?1, ?2, ?3, ?4, ?5, ?5, ?6, ?7, ?8, ?9
-                 WHERE EXISTS (SELECT 1 FROM users WHERE id = ?1 AND issuer != 'deleted')",
-                (
-                    code.user,
+                 access_expires, refresh_hash, refresh_expires) SELECT $1, $2, $3, $4, $5, $5, $6, $7, $8, $9
+                 WHERE EXISTS (SELECT 1 FROM users WHERE id = $1 AND issuer != 'deleted')",
+                &[
+                    &code.user,
                     &code.client_id,
                     &code.client_name,
                     &tokens.scope,
-                    now(),
-                    store::hash(&tokens.access_token),
-                    now() + ACCESS_TTL,
-                    store::hash(&tokens.refresh_token),
-                    now() + REFRESH_TTL,
-                ),
-            )?;
-            tx.execute(
-                "DELETE FROM oauth_grants WHERE user_id = ?1 AND id NOT IN
-                 (SELECT id FROM oauth_grants WHERE user_id = ?1 ORDER BY used_at DESC, id DESC LIMIT ?2)",
-                (code.user, MAX_GRANTS),
-            )?;
-            tx.commit()?;
-            Ok(granted == 1)
-        })?;
-        if !granted {
+                    &now(),
+                    &store::hash(&tokens.access_token),
+                    &(now() + ACCESS_TTL),
+                    &store::hash(&tokens.refresh_token),
+                    &(now() + REFRESH_TTL),
+                ],
+            )
+            .await?;
+        tx.execute(
+            "DELETE FROM oauth_grants WHERE user_id = $1 AND id NOT IN
+             (SELECT id FROM oauth_grants WHERE user_id = $1 ORDER BY used_at DESC, id DESC LIMIT $2)",
+            &[&code.user, &MAX_GRANTS],
+        )
+        .await?;
+        tx.commit().await?;
+        if granted != 1 {
             return Ok(None);
         }
-        self.clients.used(&code.client_id)?;
+        self.clients.used(&code.client_id).await?;
         Ok(Some(tokens))
     }
 
     /// New tokens for a refresh token, which then stops working; presenting it again ends the grant, since one of
     /// the two who hold it isn't the client.
-    fn refresh(&self, db: &Db, token: &str, client_id: &str) -> Result<Option<Tokens>> {
+    async fn refresh(&self, db: &Db, token: &str, client_id: &str) -> Result<Option<Tokens>> {
         let hash = store::hash(token);
-        db.write(|c| {
-            let tx = c.unchecked_transaction()?;
-            let grant = tx
-                .query_row(
-                    "SELECT id, client_id, scopes FROM oauth_grants WHERE refresh_hash = ?1 AND refresh_expires > ?2",
-                    (&hash, now()),
-                    |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?)),
-                )
-                .optional()?;
-            let Some((id, _, scopes)) = grant.filter(|(_, client, _)| client == client_id) else {
-                if tx.execute("DELETE FROM oauth_grants WHERE previous_hash = ?1", [&hash])? > 0 {
-                    tracing::warn!("a refresh token came back after its rotation; its grant ended");
-                }
-                tx.commit()?;
-                return Ok(None);
-            };
+        let mut c = db.conn().await?;
+        let tx = c.transaction().await?;
+        // The lock makes a second use of the same token wait, so it finds the token rotated.
+        let sql = "SELECT id, client_id, scopes FROM oauth_grants WHERE refresh_hash = $1 AND refresh_expires > $2
+                   FOR UPDATE";
+        let grant = tx.query_opt(sql, &[&hash, &now()]).await?;
+        let grant = grant.map(|r| (r.get::<_, i64>(0), r.get::<_, String>(1), r.get::<_, String>(2)));
+        let Some((id, _, scopes)) = grant.filter(|(_, client, _)| client == client_id) else {
+            if tx.execute("DELETE FROM oauth_grants WHERE previous_hash = $1", &[&hash]).await? > 0 {
+                tracing::warn!("a refresh token came back after its rotation; its grant ended");
+            }
+            tx.commit().await?;
+            return Ok(None);
+        };
 
-            let tokens = Tokens::new(&parse_scopes(&scopes));
-            tx.execute(
-                "UPDATE oauth_grants SET previous_hash = refresh_hash, refresh_hash = ?2, access_hash = ?3,
-                 access_expires = ?4, refresh_expires = ?5, used_at = ?6 WHERE id = ?1",
-                (
-                    id,
-                    store::hash(&tokens.refresh_token),
-                    store::hash(&tokens.access_token),
-                    now() + ACCESS_TTL,
-                    now() + REFRESH_TTL,
-                    now(),
-                ),
-            )?;
-            tx.commit()?;
-            Ok(Some(tokens))
-        })
+        let tokens = Tokens::new(&parse_scopes(&scopes));
+        tx.execute(
+            "UPDATE oauth_grants SET previous_hash = refresh_hash, refresh_hash = $2, access_hash = $3,
+             access_expires = $4, refresh_expires = $5, used_at = $6 WHERE id = $1",
+            &[
+                &id,
+                &store::hash(&tokens.refresh_token),
+                &store::hash(&tokens.access_token),
+                &(now() + ACCESS_TTL),
+                &(now() + REFRESH_TTL),
+                &now(),
+            ],
+        )
+        .await?;
+        tx.commit().await?;
+        Ok(Some(tokens))
     }
 }
 
@@ -451,7 +444,7 @@ async fn authorize(State(app): State<App>, jar: CookieJar, uri: Uri, Query(q): Q
         return Err(Error::bad("The only resource here is its MCP server"));
     }
 
-    let Some(user) = app.auth.session(&app.db, &jar)?.map(|s| s.user) else {
+    let Some(user) = app.auth.session(&app.db, &jar).await?.map(|s| s.user) else {
         let here = uri.path_and_query().map_or("/", |p| p.as_str());
         let login = format!("/auth/login?redirect={}", utf8_percent_encode(here, NON_ALPHANUMERIC));
         return Ok(Redirect::to(&login).into_response());
@@ -619,11 +612,11 @@ async fn token(State(app): State<App>, form: Result<Form<TokenRequest>, FormReje
             if code.client_id != client_id || !redirect || !verified {
                 return Err(invalid());
             }
-            o.create(&app.db, &code)?.ok_or_else(invalid)?
+            o.create(&app.db, &code).await?.ok_or_else(invalid)?
         }
         "refresh_token" => {
             let token = f.refresh_token.as_deref().unwrap_or_default();
-            o.refresh(&app.db, token, client_id)?.ok_or_else(invalid)?
+            o.refresh(&app.db, token, client_id).await?.ok_or_else(invalid)?
         }
         _ => return Err(Refusal::bad("unsupported_grant_type", "authorization_code or refresh_token")),
     };
@@ -645,7 +638,7 @@ async fn register(
 ) -> Result<Response, Refusal> {
     let o = oauth(&app)?;
     let axum::Json(r) = body.map_err(|e| Refusal::bad("invalid_client_metadata", e.body_text()))?;
-    let c = o.clients.register(r.client_name, r.redirect_uris)?;
+    let c = o.clients.register(r.client_name, r.redirect_uris).await?;
     let body = json!({
         "client_id": c.id,
         "client_id_issued_at": now(),
@@ -677,24 +670,18 @@ struct Grant {
 /// The apps the user let in, last used first.
 #[utoipa::path(get, path = "/api/v1/oauth/grants", responses((status = 200, body = Vec<Grant>)))]
 async fn grants(State(app): State<App>, user: UserId) -> Result<axum::Json<Vec<Grant>>> {
-    let grants = app.db.read(|c| {
-        c.prepare_cached(
-            "SELECT id, client_name, client_id, scopes, created_at, used_at FROM oauth_grants
-             WHERE user_id = ?1 AND refresh_expires > ?2 ORDER BY used_at DESC",
-        )?
-        .query_map((user, now()), |r| {
-            Ok(Grant {
-                id: r.get(0)?,
-                name: r.get(1)?,
-                client_id: r.get(2)?,
-                scopes: parse_scopes(&r.get::<_, String>(3)?),
-                created_at: r.get(4)?,
-                used_at: r.get(5)?,
-            })
-        })?
-        .collect()
-    })?;
-    Ok(axum::Json(grants))
+    let sql = "SELECT id, client_name, client_id, scopes, created_at, used_at FROM oauth_grants
+               WHERE user_id = $1 AND refresh_expires > $2 ORDER BY used_at DESC";
+    let rows = app.db.conn().await?.query(sql, &[&user, &now()]).await?;
+    let grants = rows.iter().map(|r| Grant {
+        id: r.get(0),
+        name: r.get(1),
+        client_id: r.get(2),
+        scopes: parse_scopes(r.get(3)),
+        created_at: r.get(4),
+        used_at: r.get(5),
+    });
+    Ok(axum::Json(grants.collect()))
 }
 
 /// Gives a grant these scopes: its tokens get them at once.
@@ -715,8 +702,8 @@ async fn change(
     if scopes.is_empty() {
         return Err(Error::bad("Pick at least one scope"));
     }
-    let sql = "UPDATE oauth_grants SET scopes = ?1 WHERE id = ?2 AND user_id = ?3";
-    if app.db.write(|c| c.execute(sql, (scope_string(scopes), id, user)))? == 0 {
+    let sql = "UPDATE oauth_grants SET scopes = $1 WHERE id = $2 AND user_id = $3";
+    if app.db.conn().await?.execute(sql, &[&scope_string(scopes), &id, &user]).await? == 0 {
         return Err(Error::not_found("No such app"));
     }
     Ok(StatusCode::NO_CONTENT)
@@ -730,6 +717,7 @@ async fn change(
     responses((status = 204, description = "Ended"))
 )]
 async fn revoke(State(app): State<App>, user: UserId, Path(id): Path<i64>) -> Result<StatusCode> {
-    app.db.write(|c| c.execute("DELETE FROM oauth_grants WHERE id = ?1 AND user_id = ?2", (id, user)))?;
+    let sql = "DELETE FROM oauth_grants WHERE id = $1 AND user_id = $2";
+    app.db.conn().await?.execute(sql, &[&id, &user]).await?;
     Ok(StatusCode::NO_CONTENT)
 }

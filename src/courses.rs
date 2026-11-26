@@ -62,8 +62,8 @@ async fn courses(State(app): State<App>, user: UserId) -> Result<Json<Page<Cours
 
 /// Teams and Moodle courses in the own order; a failing service is named in `failed`.
 pub async fn list(app: &App, user: UserId) -> Result<Page<Course>> {
-    let prefs = Prefs::load(&app.db, user)?;
-    let teams = async { Ok(app.ms.get(user)?.teams().await?.into_iter().map(Course::from).collect()) };
+    let prefs = Prefs::load(&app.db, user).await?;
+    let teams = async { Ok(app.ms.get(user).await?.teams().await?.into_iter().map(Course::from).collect()) };
     let (moodle, teams) = tokio::join!(app.moodle.courses(user, &prefs), teams);
 
     let mut page = Page::merge([moodle, teams]);

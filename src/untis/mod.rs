@@ -14,8 +14,8 @@ use std::{
 };
 
 use jiff::{Timestamp, civil::Date, tz::TimeZone};
+use postgres_types::ToSql;
 use regex::Regex;
-use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use url::Url;
@@ -294,13 +294,13 @@ impl Untis {
         Ok(found)
     }
 
-    fn login(&self, user: UserId) -> Result<Option<Login>> {
-        self.db.login(user, SERVICE)
+    async fn login(&self, user: UserId) -> Result<Option<Login>> {
+        self.db.login(user, SERVICE).await
     }
 
     /// The stored login without the password.
-    pub fn login_info(&self, user: UserId) -> Result<LoginInfo> {
-        Ok(match self.login(user)? {
+    pub async fn login_info(&self, user: UserId) -> Result<LoginInfo> {
+        Ok(match self.login(user).await? {
             Some(l) => LoginInfo { connected: true, server: l.server, school: l.school, user: l.user, place: l.place },
             None => LoginInfo::default(),
         })
@@ -312,7 +312,7 @@ impl Untis {
         let state = self.state(user);
         let _busy = state.busy.lock().await;
 
-        let old = self.login(user)?;
+        let old = self.login(user).await?;
         let (server, url_school) = parse_server(&input.server);
         if !server.is_empty() && !HOST.is_match(&server) {
             return Err(fail("Use the school's WebUntis address (something.webuntis.com)"));
@@ -346,11 +346,8 @@ impl Untis {
         }
 
         // Saving a blocked login again is the user's one new try.
-        let blocked: Option<String> = self.db.read(|c| {
-            c.query_row("SELECT blocked_login FROM untis_sync WHERE user_id = ?1", [user], |r| r.get(0))
-                .optional()
-                .map(Option::flatten)
-        })?;
+        let sql = "SELECT blocked_login FROM untis_sync WHERE user_id = $1";
+        let blocked: Option<String> = self.db.conn().await?.query_opt(sql, &[&user]).await?.and_then(|r| r.get(0));
         let changed = !old.is_some_and(|o| o.same_account(&new) && blocked != Some(o.hash()));
         if changed {
             if state.cooldown.lock().expect("lock").is_some_and(|until| Instant::now() < until) {
@@ -387,15 +384,11 @@ impl Untis {
             }
         }
 
-        self.db.set_login(user, SERVICE, &new)?;
+        self.db.set_login(user, SERVICE, &new).await?;
         if changed {
-            self.db.write(|c| {
-                c.execute(
-                    "UPDATE untis_sync SET last_sync = NULL, last_error = NULL, last_attempt = NULL,
-                     blocked_login = NULL WHERE user_id = ?1",
-                    [user],
-                )
-            })?;
+            let sql = "UPDATE untis_sync SET last_sync = NULL, last_error = NULL, last_attempt = NULL,
+                       blocked_login = NULL WHERE user_id = $1";
+            self.db.conn().await?.execute(sql, &[&user]).await?;
         }
         Ok(())
     }
@@ -404,19 +397,16 @@ impl Untis {
     pub async fn forget(&self, user: UserId) -> Result<()> {
         let state = self.state(user);
         let _busy = state.busy.lock().await;
-        self.db.delete_login(user, SERVICE)?;
+        self.db.delete_login(user, SERVICE).await?;
         self.models.invalidate(&user);
         Ok(())
     }
 
-    pub fn status(&self, user: UserId) -> Result<SyncStatus> {
-        let login = self.login(user)?;
-        let row = self.db.read(|c| {
-            c.query_row("SELECT last_sync, last_error, blocked_login FROM untis_sync WHERE user_id = ?1", [user], |r| {
-                Ok((r.get::<_, Option<String>>(0)?, r.get(1)?, r.get::<_, Option<String>>(2)?))
-            })
-            .optional()
-        })?;
+    pub async fn status(&self, user: UserId) -> Result<SyncStatus> {
+        let login = self.login(user).await?;
+        let sql = "SELECT last_sync, last_error, blocked_login FROM untis_sync WHERE user_id = $1";
+        let row = self.db.conn().await?.query_opt(sql, &[&user]).await?;
+        let row = row.map(|r| (r.get::<_, Option<String>>(0), r.get(1), r.get::<_, Option<String>>(2)));
         let (last_sync, last_error, blocked_login) = row.unwrap_or_default();
         let stale = last_sync
             .as_deref()
@@ -434,12 +424,9 @@ impl Untis {
     /// Pulls WebUntis when the data is older than 30 minutes (`force`: now), at most once a minute.
     pub async fn sync(&self, user: UserId, force: bool) -> Result<SyncStatus> {
         let busy = self.state(user).busy.clone().lock_owned().await;
-        let status = self.status(user)?;
-        let last_attempt: Option<i64> = self.db.read(|c| {
-            c.query_row("SELECT last_attempt FROM untis_sync WHERE user_id = ?1", [user], |r| r.get(0))
-                .optional()
-                .map(Option::flatten)
-        })?;
+        let status = self.status(user).await?;
+        let sql = "SELECT last_attempt FROM untis_sync WHERE user_id = $1";
+        let last_attempt: Option<i64> = self.db.conn().await?.query_opt(sql, &[&user]).await?.and_then(|r| r.get(0));
         if status.blocked || (!force && !status.stale) || last_attempt.is_some_and(|t| now() - t < MIN_GAP) {
             return Ok(status);
         }
@@ -455,8 +442,8 @@ impl Untis {
     }
 
     async fn pull(&self, user: UserId) -> Result<SyncStatus> {
-        self.update(user, "last_attempt = ?2", now())?;
-        let Some(login) = self.login(user)? else { return self.status(user) };
+        self.update(user, "last_attempt = $2", &now()).await?;
+        let Some(login) = self.login(user).await? else { return self.status(user).await };
         let pulled = match self.session(&login).await {
             Ok(mut s) => {
                 let raw = pull::pull(&mut s, today(), utc_iso()).await;
@@ -468,50 +455,43 @@ impl Untis {
         match pulled {
             Ok(raw) => {
                 let fetched = raw["fetchedAt"].as_str().expect("set by pull").to_owned();
-                self.db.write(|c| {
-                    c.execute(
-                        "UPDATE untis_sync SET raw = ?2, fetched_at = ?3, last_sync = ?3, last_error = NULL
-                         WHERE user_id = ?1",
-                        (user, raw.to_string(), fetched),
-                    )
-                })?;
+                let sql = "UPDATE untis_sync SET raw = $2, fetched_at = $3, last_sync = $3, last_error = NULL
+                           WHERE user_id = $1";
+                self.db.conn().await?.execute(sql, &[&user, &raw.to_string(), &fetched]).await?;
             }
             Err(UntisError::Rejected(_)) => {
-                self.update(user, "blocked_login = ?2", login.hash())?;
-                self.update(user, "last_error = ?2", "WebUntis rejects the stored login")?;
+                self.update(user, "blocked_login = $2", &login.hash()).await?;
+                self.update(user, "last_error = $2", &"WebUntis rejects the stored login").await?;
             }
             Err(UntisError::Refused(_, message)) => {
-                self.update(user, "blocked_login = ?2", login.hash())?;
-                self.update(user, "last_error = ?2", format!("WebUntis refuses the stored login: {message}"))?;
+                self.update(user, "blocked_login = $2", &login.hash()).await?;
+                let error = format!("WebUntis refuses the stored login: {message}");
+                self.update(user, "last_error = $2", &error).await?;
             }
-            Err(e) => self.update(user, "last_error = ?2", e.to_string())?,
+            Err(e) => self.update(user, "last_error = $2", &e.to_string()).await?,
         }
-        self.status(user)
+        self.status(user).await
     }
 
-    fn update(&self, user: UserId, set: &str, value: impl rusqlite::ToSql) -> Result<()> {
-        self.db.write(|c| {
-            c.execute("INSERT INTO untis_sync (user_id) VALUES (?1) ON CONFLICT DO NOTHING", [user])?;
-            c.execute(&format!("UPDATE untis_sync SET {set} WHERE user_id = ?1"), (user, value))
-        })?;
+    async fn update(&self, user: UserId, set: &str, value: &(dyn ToSql + Sync)) -> Result<()> {
+        let c = self.db.conn().await?;
+        c.execute("INSERT INTO untis_sync (user_id) VALUES ($1) ON CONFLICT DO NOTHING", &[&user]).await?;
+        c.execute(&format!("UPDATE untis_sync SET {set} WHERE user_id = $1"), &[&user, value]).await?;
         Ok(())
     }
 
     /// The model of the user's last pull, None before the first one.
     pub async fn snapshot(&self, user: UserId) -> Result<Option<Arc<Snapshot>>> {
-        let fetched: Option<String> = self.db.read(|c| {
-            c.query_row("SELECT fetched_at FROM untis_sync WHERE user_id = ?1 AND raw IS NOT NULL", [user], |r| {
-                r.get(0)
-            })
-            .optional()
-        })?;
+        let c = self.db.conn().await?;
+        let sql = "SELECT fetched_at FROM untis_sync WHERE user_id = $1 AND raw IS NOT NULL";
+        let fetched: Option<String> = c.query_opt(sql, &[&user]).await?.map(|r| r.get(0));
         let Some(fetched) = fetched else { return Ok(None) };
         if let Some(snap) = self.models.get(&user).filter(|s| s.fetched_at == fetched) {
             return Ok(Some(snap));
         }
 
-        let raw: String =
-            self.db.read(|c| c.query_row("SELECT raw FROM untis_sync WHERE user_id = ?1", [user], |r| r.get(0)))?;
+        let raw: String = c.query_one("SELECT raw FROM untis_sync WHERE user_id = $1", &[&user]).await?.get(0);
+        drop(c);
         let snap =
             tokio::task::spawn_blocking(move || serde_json::from_str::<model::Raw>(&raw).map(|r| model::build(&r)))
                 .await
@@ -522,19 +502,18 @@ impl Untis {
         Ok(Some(snap))
     }
 
-    fn notes(&self, user: UserId) -> Result<HashMap<Date, Note>> {
-        self.db.read(|c| {
-            let mut rows =
-                c.prepare_cached("SELECT date, reason, exported_at, asked_at FROM absence_notes WHERE user_id = ?1")?;
-            let rows = rows.query_map([user], |r| {
-                Ok((r.get::<_, String>(0)?, Note { reason: r.get(1)?, exported_at: r.get(2)?, asked_at: r.get(3)? }))
-            })?;
-            rows.filter_map(|row| row.map(|(d, n)| d.parse().ok().map(|d| (d, n))).transpose()).collect()
-        })
+    async fn notes(&self, user: UserId) -> Result<HashMap<Date, Note>> {
+        let sql = "SELECT date, reason, exported_at, asked_at FROM absence_notes WHERE user_id = $1";
+        let rows = self.db.conn().await?.query(sql, &[&user]).await?;
+        let notes = rows.iter().filter_map(|r| {
+            let note = Note { reason: r.get(1), exported_at: r.get(2), asked_at: r.get(3) };
+            Some((r.get::<_, &str>(0).parse().ok()?, note))
+        });
+        Ok(notes.collect())
     }
 
-    pub fn day_views<'a>(&self, user: UserId, snap: &'a Snapshot) -> Result<Vec<DayView<'a>>> {
-        let mut notes = self.notes(user)?;
+    pub async fn day_views<'a>(&self, user: UserId, snap: &'a Snapshot) -> Result<Vec<DayView<'a>>> {
+        let mut notes = self.notes(user).await?;
         Ok(model::group_days(&snap.absences)
             .into_iter()
             .map(|(date, absences)| {
@@ -558,49 +537,42 @@ impl Untis {
     }
 
     /// Keeps up to 2000 characters.
-    pub fn save_reason(&self, user: UserId, day: Date, reason: String) -> Result<()> {
+    pub async fn save_reason(&self, user: UserId, day: Date, reason: String) -> Result<()> {
         let reason = truncate(reason, 2000);
-        self.db.write(|c| {
-            c.execute(
-                "INSERT INTO absence_notes (user_id, date, reason, updated_at) VALUES (?1, ?2, ?3, ?4)
-                 ON CONFLICT DO UPDATE SET reason = excluded.reason, updated_at = excluded.updated_at",
-                (user, day.to_string(), &reason, now()),
-            )
-        })?;
+        let sql = "INSERT INTO absence_notes (user_id, date, reason, updated_at) VALUES ($1, $2, $3, $4)
+                   ON CONFLICT (user_id, date) DO UPDATE SET reason = excluded.reason, updated_at = excluded.updated_at";
+        self.db.conn().await?.execute(sql, &[&user, &day.to_string(), &reason, &now()]).await?;
         Ok(())
     }
 
-    fn mark_exported(&self, user: UserId, days: &[Date]) -> Result<()> {
+    async fn mark_exported(&self, user: UserId, days: &[Date]) -> Result<()> {
         let at = utc_iso();
-        self.db.write(|c| {
-            let mut mark = c.prepare_cached(
-                "INSERT INTO absence_notes (user_id, date, updated_at, exported_at) VALUES (?1, ?2, ?3, ?4)
-                 ON CONFLICT DO UPDATE SET exported_at = excluded.exported_at",
-            )?;
-            for d in days {
-                mark.execute((user, d.to_string(), now(), &at))?;
-            }
-            Ok(())
-        })
+        let c = self.db.conn().await?;
+        let mark = c
+            .prepare(
+                "INSERT INTO absence_notes (user_id, date, updated_at, exported_at) VALUES ($1, $2, $3, $4)
+                 ON CONFLICT (user_id, date) DO UPDATE SET exported_at = excluded.exported_at",
+            )
+            .await?;
+        for d in days {
+            c.execute(&mark, &[&user, &d.to_string(), &now(), &at]).await?;
+        }
+        Ok(())
     }
 
-    pub fn groups(&self, user: UserId) -> Result<Vec<Group>> {
-        self.db.read(|c| {
-            let mut rows =
-                c.prepare_cached("SELECT name, subjects FROM subject_groups WHERE user_id = ?1 ORDER BY id")?;
-            let rows = rows.query_map([user], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
-            rows.map(|row| {
-                let (name, subjects) = row?;
-                Ok(Group { name, subjects: serde_json::from_str(&subjects).unwrap_or_default() })
-            })
-            .collect()
-        })
+    pub async fn groups(&self, user: UserId) -> Result<Vec<Group>> {
+        let sql = "SELECT name, subjects FROM subject_groups WHERE user_id = $1 ORDER BY id";
+        let rows = self.db.conn().await?.query(sql, &[&user]).await?;
+        let groups =
+            rows.iter().map(|r| Group { name: r.get(0), subjects: serde_json::from_str(r.get(1)).unwrap_or_default() });
+        Ok(groups.collect())
     }
 
     /// Creates or replaces a group; its subjects leave any other group, and groups left with one subject go.
-    pub fn save_group(&self, user: UserId, group: Group) -> Result<()> {
+    pub async fn save_group(&self, user: UserId, group: Group) -> Result<()> {
         let mut groups: Vec<Group> = self
-            .groups(user)?
+            .groups(user)
+            .await?
             .into_iter()
             .filter(|g| g.name != group.name)
             .map(|mut g| {
@@ -610,28 +582,27 @@ impl Untis {
             .filter(|g| g.subjects.len() >= 2)
             .collect();
         groups.push(group);
-        self.db.write(|c| {
-            let tx = c.unchecked_transaction()?;
-            tx.execute("DELETE FROM subject_groups WHERE user_id = ?1", [user])?;
-            for g in &groups {
-                tx.execute(
-                    "INSERT INTO subject_groups (user_id, name, subjects) VALUES (?1, ?2, ?3)",
-                    (user, &g.name, serde_json::to_string(&g.subjects).expect("strings serialize")),
-                )?;
-            }
-            tx.commit()
-        })
+        let mut c = self.db.conn().await?;
+        let tx = c.transaction().await?;
+        tx.execute("DELETE FROM subject_groups WHERE user_id = $1", &[&user]).await?;
+        for g in &groups {
+            let subjects = serde_json::to_string(&g.subjects).expect("strings serialize");
+            let sql = "INSERT INTO subject_groups (user_id, name, subjects) VALUES ($1, $2, $3)";
+            tx.execute(sql, &[&user, &g.name, &subjects]).await?;
+        }
+        Ok(tx.commit().await?)
     }
 
-    pub fn delete_group(&self, user: UserId, name: &str) -> Result<()> {
-        self.db.write(|c| c.execute("DELETE FROM subject_groups WHERE user_id = ?1 AND name = ?2", (user, name)))?;
+    pub async fn delete_group(&self, user: UserId, name: &str) -> Result<()> {
+        let sql = "DELETE FROM subject_groups WHERE user_id = $1 AND name = $2";
+        self.db.conn().await?.execute(sql, &[&user, &name]).await?;
         Ok(())
     }
 
     /// The total and the rows per subject (groups merged) in `range`.
-    pub fn attendance(&self, user: UserId, snap: &Snapshot, range: &Range) -> Result<(Stats, Vec<Stats>)> {
+    pub async fn attendance(&self, user: UserId, snap: &Snapshot, range: &Range) -> Result<(Stats, Vec<Stats>)> {
         let stats = model::subject_stats(snap, range.start, range.end, vienna_now());
-        let stats = model::group_stats(stats, &self.groups(user)?);
+        let stats = model::group_stats(stats, &self.groups(user).await?);
         Ok((model::total_stats(&stats), stats))
     }
 
@@ -643,7 +614,7 @@ impl Untis {
         let (Some(snap), false) = (snap, wanted.is_empty()) else { return Err(fail("Keine Tage ausgewählt".into())) };
 
         let mut days: Vec<DayView> =
-            self.day_views(user, &snap)?.into_iter().filter(|d| wanted.contains(&d.date)).collect();
+            self.day_views(user, &snap).await?.into_iter().filter(|d| wanted.contains(&d.date)).collect();
         if days.is_empty() {
             return Err(fail("Keine Abwesenheiten an diesen Tagen".into()));
         }
@@ -655,9 +626,9 @@ impl Untis {
         }
 
         let today = today();
-        let place = self.login(user)?.map(|l| l.place).unwrap_or_default();
+        let place = self.login(user).await?.map(|l| l.place).unwrap_or_default();
         let pdf = letter::render(&snap.name, &snap.klasse, &place, today, &days);
-        self.mark_exported(user, &days.iter().map(|d| d.date).collect::<Vec<_>>())?;
+        self.mark_exported(user, &days.iter().map(|d| d.date).collect::<Vec<_>>()).await?;
         let name = format!("Entschuldigung_{}_{today}.pdf", snap.name.split_whitespace().collect::<Vec<_>>().join("_"));
         Ok((pdf, name))
     }

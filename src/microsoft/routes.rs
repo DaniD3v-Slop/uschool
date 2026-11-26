@@ -43,7 +43,7 @@ impl FromRequestParts<App> for Ms {
 
     async fn from_request_parts(parts: &mut Parts, app: &App) -> Result<Self> {
         let user = UserId::from_request_parts(parts, app).await?;
-        Ok(Self(app.ms.get(user)?))
+        Ok(Self(app.ms.get(user).await?))
     }
 }
 

@@ -42,8 +42,9 @@ async fn with_extractor(extract: Option<&str>) -> (MockServer, common::Server) {
         c.upstreams.assignments = url("/edu/");
         c.moodle_url = url("/");
         c.extract_url = extract.map(|e| if e.starts_with('/') { url(e) } else { Url::parse(e).unwrap() });
-    });
-    s.app.db.set_login(common::local_user(&s), "microsoft", &json!({"refresh_token": "rt"})).unwrap();
+    })
+    .await;
+    s.app.db.set_login(common::local_user(&s).await, "microsoft", &json!({"refresh_token": "rt"})).await.unwrap();
     tokens(&mock).await;
     graph(&mock, "/graph/me/joinedTeams", json!({"value": [{"id": "t1", "displayName": "Bio 3A"}]})).await;
     graph(&mock, "/graph/teams/t1/channels", json!({"value": []})).await;
@@ -113,12 +114,12 @@ async fn search(s: &common::Server, query: &str) -> Value {
 }
 
 /// Lets the next on-demand sync run at once.
-fn sync_due(s: &common::Server) {
-    s.app.db.write(|c| c.execute("UPDATE cursors SET synced_at = synced_at - 3600", [])).unwrap();
+async fn sync_due(s: &common::Server) {
+    common::sql(s, "UPDATE cursors SET synced_at = synced_at - 3600").await;
 }
 
 async fn resync(s: &common::Server) {
-    sync_due(s);
+    sync_due(s).await;
     assert_eq!(s.send(json("POST", "/api/v1/search/sync", json!({}))).await.status(), 202);
     search(s, "q=x").await;
 }
@@ -127,8 +128,8 @@ fn ids(found: &Value) -> Vec<&str> {
     found["hits"].as_array().unwrap().iter().map(|h| h["id"].as_str().unwrap()).collect()
 }
 
-fn count(s: &common::Server, table: &str) -> i64 {
-    s.app.db.read(|c| c.query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0))).unwrap()
+async fn count(s: &common::Server, table: &str) -> i64 {
+    common::one(s, &format!("SELECT count(*) FROM {table}"), &[]).await
 }
 
 #[tokio::test]
@@ -159,7 +160,7 @@ async fn files_are_found_by_name_and_text_in_teams_and_moodle() {
     assert_eq!(
         found["hits"],
         json!([{"kind": "file", "id": "drive:b!d:f1", "title": "notes.txt", "course": "teams:t1", "place": "Bio 3A",
-            "at": "line 1", "page": null, "snippet": "Zellen Das \u{2}Chlorophyll\u{3} fängt Licht.",
+            "at": "line 1", "page": null, "snippet": "Zellen Das \u{2}Chlorophyll\u{3} fängt Licht",
             "modified": "2026-11-02T10:00:00Z", "hidden": false}])
     );
     // By name only, and across both services; the snippet is empty for a name.
@@ -189,7 +190,7 @@ async fn files_are_found_by_name_and_text_in_teams_and_moodle() {
     let res = body_json(s.send(mcp(token, call)).await).await;
     assert_eq!(
         res["result"]["content"][0]["text"],
-        "- zelle.txt (Biologie) ref=file:moodle:file:5/mod_resource/content/1/zelle.txt\n  line 1: Die **Mitochondrien** atmen."
+        "- zelle.txt (Biologie) ref=file:moodle:file:5/mod_resource/content/1/zelle.txt\n  line 1: **Mitochondrien** atmen"
     );
     let books = json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call",
         "params": {"name": "search", "arguments": {"query": "x", "kind": "book"}}});
@@ -201,14 +202,15 @@ async fn files_are_found_by_name_and_text_in_teams_and_moodle() {
 async fn course_files_rank_before_equally_good_book_pages() {
     let (mock, s) = both().await;
     first_delta(&mock).await;
-    let user = common::local_user(&s);
-    s.app
-        .db
-        .write(|c| {
-            c.execute("INSERT INTO books (user_id, id, code, title, publisher, state) VALUES (?1, 1, 'c', 'Aa Bio', 'p', 'ready')", [user])?;
-            c.execute("INSERT INTO book_pages (user_id, book_id, n, label, runs, text) VALUES (?1, 1, 1, '7', '[]', 'Das Chlorophyll im Blatt.')", [user])
-        })
-        .unwrap();
+    let user = common::local_user(&s).await;
+    let c = s.app.db.conn().await.unwrap();
+    let book =
+        "INSERT INTO books (user_id, id, code, title, publisher, state) VALUES ($1, 1, 'c', 'Aa Bio', 'p', 'ready')";
+    c.execute(book, &[&user]).await.unwrap();
+    let page = "INSERT INTO book_pages (user_id, book_id, n, label, runs, text)
+                VALUES ($1, 1, 1, '7', '[]', 'Das Chlorophyll im Blatt.')";
+    c.execute(page, &[&user]).await.unwrap();
+    drop(c);
 
     let found = search(&s, "q=chlorophyll").await;
     let kinds: Vec<&str> = found["hits"].as_array().unwrap().iter().map(|h| h["kind"].as_str().unwrap()).collect();
@@ -279,8 +281,7 @@ async fn files_wait_for_the_next_sync_while_the_extractor_is_down() {
     pdf_and_slides(&mock).await;
 
     search(&s, "q=x").await;
-    let waiting: i64 =
-        s.app.db.read(|c| c.query_row("SELECT count(*) FROM items WHERE doc_id IS NULL", [], |r| r.get(0))).unwrap();
+    let waiting: i64 = common::one(&s, "SELECT count(*) FROM items WHERE doc_id IS NULL", &[]).await;
     assert_eq!(waiting, 2);
 }
 
@@ -289,7 +290,7 @@ async fn a_sync_follows_the_delta_and_drops_gone_files_and_their_text() {
     let (mock, s) = both().await;
     first_delta(&mock).await;
     assert_eq!(ids(&search(&s, "q=chlorophyll").await), ["drive:b!d:f1"]);
-    assert_eq!((count(&s, "docs"), count(&s, "chunks")), (1, 1));
+    assert_eq!((count(&s, "docs").await, count(&s, "chunks").await), (1, 1));
 
     // Graph dropped the link: a full run, in which notes.txt is missing.
     Mock::given(path(format!("{DRIVE}/root/delta")))
@@ -308,7 +309,7 @@ async fn a_sync_follows_the_delta_and_drops_gone_files_and_their_text() {
     assert!(ids(&search(&s, "q=chlorophyll").await).is_empty());
     assert_eq!(ids(&search(&s, "q=zellatmung").await), ["drive:b!d:f2"]);
     // The text went with the last file that had it.
-    assert_eq!((count(&s, "docs"), count(&s, "chunks")), (0, 0));
+    assert_eq!((count(&s, "docs").await, count(&s, "chunks").await), (0, 0));
 
     // Then only the changes since.
     let gone = page(&mock, json!([{"id": "f2", "deleted": {}}]), "t4");
@@ -320,7 +321,7 @@ async fn a_sync_follows_the_delta_and_drops_gone_files_and_their_text() {
         .await;
     resync(&s).await;
     assert!(ids(&search(&s, "q=zellatmung").await).is_empty());
-    assert_eq!(count(&s, "items"), 0);
+    assert_eq!(count(&s, "items").await, 0);
 }
 
 #[tokio::test]
@@ -335,17 +336,14 @@ async fn status_counts_the_files_by_how_far_they_are() {
     Mock::given(path("/extract")).respond_with(ResponseTemplate::new(422)).mount(&mock).await;
     search(&s, "q=x").await;
     // Found by a sync that hasn't read them yet.
-    let user = common::local_user(&s);
+    let user = common::local_user(&s).await;
     let found = "INSERT INTO items (user_id, kind, ref, parent, place, title, mime, version, size)
-                 VALUES (?1, 'file', ?2, 'teams:t1', 'Bio 3A', ?3, ?4, 'v', ?5)";
-    s.app
-        .db
-        .write(|c| {
-            c.execute(found, (user, "drive:b!d:f4", "Foto.jpg", "image/jpeg", 9))?;
-            c.execute(found, (user, "drive:b!d:f5", "Film.pdf", "application/pdf", 1_i64 << 40))?;
-            c.execute(found, (user, "drive:b!d:f6", "Neu.pdf", "application/pdf", 9))
-        })
-        .unwrap();
+                 VALUES ($1, 'file', $2, 'teams:t1', 'Bio 3A', $3, $4, 'v', $5)";
+    let c = s.app.db.conn().await.unwrap();
+    c.execute(found, &[&user, &"drive:b!d:f4", &"Foto.jpg", &"image/jpeg", &9_i64]).await.unwrap();
+    c.execute(found, &[&user, &"drive:b!d:f5", &"Film.pdf", &"application/pdf", &(1_i64 << 40)]).await.unwrap();
+    c.execute(found, &[&user, &"drive:b!d:f6", &"Neu.pdf", &"application/pdf", &9_i64]).await.unwrap();
+    drop(c);
 
     let status = body_json(s.get("/api/v1/search/status").await).await;
     assert_eq!(
@@ -403,45 +401,44 @@ async fn a_text_file_that_comes_as_pdf_is_read_as_pdf() {
 }
 
 /// A user with a sync just stamped, so a search starts none, and an item with `doc` as its text.
-fn item(s: &common::Server, id: &str, course: &str, title: &str, doc: Option<i64>) {
-    let user = common::local_user(s);
-    let sync =
-        "INSERT OR IGNORE INTO cursors (user_id, source, cursor, synced_at) VALUES (?1, 'sync', NULL, unixepoch())";
+async fn item(s: &common::Server, id: &str, course: &str, title: &str, doc: Option<i64>) {
+    let user = common::local_user(s).await;
+    let c = s.app.db.conn().await.unwrap();
+    let sync = "INSERT INTO cursors (user_id, source, cursor, synced_at)
+                VALUES ($1, 'sync', NULL, extract(epoch FROM now())::bigint) ON CONFLICT DO NOTHING";
+    c.execute(sync, &[&user]).await.unwrap();
     let sql = "INSERT INTO items (user_id, ref, kind, parent, place, title, mime, version, size, doc_id)
-               VALUES (?1, ?2, 'file', ?3, 'P', ?4, 'text/plain', 'v', 9, ?5)";
-    s.app.db.write(|c| c.execute(sync, [user]).and_then(|_| c.execute(sql, (user, id, course, title, doc)))).unwrap();
+               VALUES ($1, $2, 'file', $3, 'P', $4, 'text/plain', 'v', 9, $5)";
+    c.execute(sql, &[&user, &id, &course, &title, &doc]).await.unwrap();
 }
 
-fn doc(s: &common::Server, hash: &str, texts: &[&str]) -> i64 {
-    s.app
-        .db
-        .write(|c| {
-            c.execute("INSERT INTO docs (hash) VALUES (?1)", [hash.as_bytes()])?;
-            let doc = c.last_insert_rowid();
-            for (n, t) in texts.iter().enumerate() {
-                c.execute("INSERT INTO chunks (doc_id, n, at, text) VALUES (?1, ?2, '', ?3)", (doc, n as i64, t))?;
-            }
-            Ok(doc)
-        })
-        .unwrap()
+async fn doc(s: &common::Server, hash: &str, texts: &[&str]) -> i64 {
+    let c = s.app.db.conn().await.unwrap();
+    let sql = "INSERT INTO docs (hash) VALUES ($1) RETURNING id";
+    let doc: i64 = c.query_one(sql, &[&hash.as_bytes()]).await.unwrap().get(0);
+    for (n, t) in texts.iter().enumerate() {
+        let sql = "INSERT INTO chunks (doc_id, n, at, text) VALUES ($1, $2, '', $3)";
+        c.execute(sql, &[&doc, &(n as i64), t]).await.unwrap();
+    }
+    doc
 }
 
 #[tokio::test]
 async fn hidden_courses_rank_lower_and_files_with_many_matches_crowd_out_no_hits() {
-    let s = common::server(&[]);
-    item(&s, "drive:b!h:1", "teams:hid", "Blatt", None);
-    item(&s, "drive:b!v:1", "teams:vis", "Blatt", None);
+    let s = common::server(&[]).await;
+    item(&s, "drive:b!h:1", "teams:hid", "Blatt", None).await;
+    item(&s, "drive:b!v:1", "teams:vis", "Blatt", None).await;
     let hide = json("PUT", "/api/v1/prefs/course/teams:hid", json!({"hidden": true}));
     assert_eq!(s.send(hide).await.status(), 204);
     let found = search(&s, "q=blatt").await;
     let hidden: Vec<_> = found["hits"].as_array().unwrap().iter().map(|h| &h["hidden"]).collect();
     assert_eq!((ids(&found), hidden), (vec!["drive:b!v:1", "drive:b!h:1"], vec![&json!(false), &json!(true)]));
 
-    let many = doc(&s, "h1", &["Photosynthese"; 100]);
+    let many = doc(&s, "h1", &["Photosynthese"; 100]).await;
     let long = format!("{} Photosynthese {}", "Wort ".repeat(200), "Satz ".repeat(200));
-    let one = doc(&s, "h2", &[&long]);
-    item(&s, "drive:b!d:f1", "teams:vis", "eins.txt", Some(many));
-    item(&s, "drive:b!d:f2", "teams:vis", "zwei.txt", Some(one));
+    let one = doc(&s, "h2", &[&long]).await;
+    item(&s, "drive:b!d:f1", "teams:vis", "eins.txt", Some(many)).await;
+    item(&s, "drive:b!d:f2", "teams:vis", "zwei.txt", Some(one)).await;
     let found = search(&s, "q=photosynthese").await;
     let mut found = ids(&found);
     found.sort();
@@ -498,7 +495,7 @@ async fn assignments_are_found_by_title_and_instructions() {
     assert_eq!(
         found["hits"],
         json!([{"kind": "task", "id": "teams:t1:a1", "title": "Protokoll", "course": "teams:t1", "place": "Bio 3A",
-            "at": "", "page": null, "snippet": "Beschreibe die \u{2}Osmose\u{3} im Versuch.", "modified": "2026-11-03T08:00:00Z",
+            "at": "", "page": null, "snippet": "Beschreibe die \u{2}Osmose\u{3} im Versuch", "modified": "2026-11-03T08:00:00Z",
             "hidden": false}])
     );
     assert_eq!(ids(&search(&s, "q=zwiebelzelle&kind=task").await), ["moodle:7:30"]);
@@ -522,7 +519,7 @@ async fn assignments_are_found_by_title_and_instructions() {
     let res = body_json(s.send(mcp(token, call)).await).await;
     assert_eq!(
         res["result"]["content"][0]["text"],
-        "- Mein Protokoll (Bio 3A) ref=task:teams:t1:a1\n  Beschreibe die **Osmose** im Versuch."
+        "- Mein Protokoll (Bio 3A) ref=task:teams:t1:a1\n  Beschreibe die **Osmose** im Versuch"
     );
 
     // Changed instructions are read again; a gone assignment leaves the index.
@@ -538,13 +535,13 @@ async fn assignments_are_found_by_title_and_instructions() {
 
 #[tokio::test]
 async fn pages_neither_repeat_nor_skip_hits() {
-    let s = common::server(&[]);
+    let s = common::server(&[]).await;
     // The title and text rankings disagree, so a fused rank depends on how deep each was read.
     for n in 0..40 {
         let text = format!("{} {}", "Blatt ".repeat(n % 7 + 1), "Wort ".repeat(n * 3));
-        let d = doc(&s, &format!("p{n}"), &[&text]);
+        let d = doc(&s, &format!("p{n}"), &[&text]).await;
         let title = format!("Blatt {}{}", "x ".repeat(39 - n), n);
-        item(&s, &format!("drive:b!p:{n}"), "teams:p", &title, (n % 3 != 0).then_some(d));
+        item(&s, &format!("drive:b!p:{n}"), "teams:p", &title, (n % 3 != 0).then_some(d)).await;
     }
     let whole = search(&s, "q=blatt&limit=50").await;
     let mut paged = vec![];

@@ -1,4 +1,5 @@
-//! Test helpers (AI-written): a server on a temporary DATA_DIR, driven in-process.
+//! Test helpers (AI-written): a server on a temporary DATA_DIR and a database of its own in the Postgres at
+//! `TEST_DATABASE_URL`, driven in-process.
 
 #![allow(dead_code)]
 
@@ -10,6 +11,10 @@ use axum::{
     http::{Request, Response},
 };
 use clap::Parser;
+use deadpool_postgres::tokio_postgres::{
+    self, NoTls,
+    types::{FromSqlOwned, ToSql},
+};
 use http_body_util::BodyExt;
 use tempfile::TempDir;
 use tower::ServiceExt;
@@ -22,23 +27,44 @@ pub struct Server {
 }
 
 /// A server with the given extra settings, e.g. `["--canonical-host", "school.example"]`; `APP_AUTH=none` unless set.
-pub fn server(args: &[&str]) -> Server {
-    server_with(args, |_| {})
+pub async fn server(args: &[&str]) -> Server {
+    server_with(args, |_| {}).await
 }
 
-pub fn server_with(args: &[&str], tweak: impl FnOnce(&mut Config)) -> Server {
+pub async fn server_with(args: &[&str], tweak: impl FnOnce(&mut Config)) -> Server {
     let dir = tempfile::tempdir().unwrap();
     let data = dir.path().join("data").to_string_lossy().into_owned();
     let web = dir.path().join("web").to_string_lossy().into_owned();
-    let mut argv = vec!["uschool", "--data-dir", &data, "--web-dir", &web];
+    let db = database().await;
+    let mut argv = vec!["uschool", "--data-dir", &data, "--web-dir", &web, "--database-url", &db];
     if !args.contains(&"--app-auth") {
         argv.extend(["--app-auth", "none"]);
     }
     argv.extend_from_slice(args);
     let mut config = Config::try_parse_from(argv).unwrap();
     tweak(&mut config);
-    let app = uschool::App::new(config).unwrap();
+    let app = uschool::App::new(config).await.unwrap();
     Server { router: uschool::router(app.clone()), app, dir }
+}
+
+/// A new empty database, so tests don't see each other's rows.
+pub async fn database() -> String {
+    let base = std::env::var("TEST_DATABASE_URL").expect("TEST_DATABASE_URL names a Postgres with pgvector");
+    let (pg, conn) = tokio_postgres::connect(&base, NoTls).await.unwrap();
+    tokio::spawn(conn);
+    let name = format!("t{}", rand::random::<u64>());
+    pg.batch_execute(&format!("CREATE DATABASE {name}")).await.unwrap();
+    format!("{base} dbname={name}")
+}
+
+/// The first column of the one row `sql` answers.
+pub async fn one<T: FromSqlOwned>(s: &Server, sql: &str, params: &[&(dyn ToSql + Sync)]) -> T {
+    s.app.db.conn().await.unwrap().query_one(sql, params).await.unwrap().get(0)
+}
+
+/// Runs statements on the server's database.
+pub async fn sql(s: &Server, sql: &str) {
+    s.app.db.conn().await.unwrap().batch_execute(sql).await.unwrap();
 }
 
 impl Server {
@@ -85,8 +111,9 @@ pub async fn connection(s: &Server, service: &str) -> serde_json::Value {
 }
 
 /// The one user of `APP_AUTH=none`.
-pub fn local_user(s: &Server) -> UserId {
-    s.app.db.write(|c| c.query_row("SELECT id FROM users WHERE issuer = 'local'", [], |r| r.get(0))).unwrap()
+pub async fn local_user(s: &Server) -> UserId {
+    let c = s.app.db.conn().await.unwrap();
+    c.query_one("SELECT id FROM users WHERE issuer = 'local'", &[]).await.unwrap().get(0)
 }
 
 pub fn header<'a>(res: &'a Response<Body>, name: &str) -> &'a str {

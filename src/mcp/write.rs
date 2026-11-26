@@ -128,7 +128,7 @@ impl Mcp {
         annotations(read_only_hint = false, destructive_hint = false, open_world_hint = true)
     )]
     async fn send(&self, Extension(parts): Extension<Parts>, Parameters(p): Parameters<SendMessage>) -> ToolResult {
-        let ms = self.ms(&parts)?;
+        let ms = self.ms(&parts).await?;
         let conv = match p.to.parse()? {
             Ref::Person(id) => ms.open_chat(&[id]).await.map_err(fail)?,
             to => to.conversation().ok_or("to: give a chat, channel or person ref")?,
@@ -154,7 +154,7 @@ impl Mcp {
         let mode = if id.is_some() { Mode::Reply } else { Mode::New };
         let html = paragraphs(&p.text);
         let draft = Draft { mode, id, to: p.to, cc: vec![], subject: p.subject, html, files: &[] };
-        self.ms(&parts)?.compose(draft).await.map_err(fail)?;
+        self.ms(&parts).await?.compose(draft).await.map_err(fail)?;
         Ok("Sent.".into())
     }
 
@@ -164,7 +164,7 @@ impl Mcp {
     )]
     async fn edit(&self, Extension(parts): Extension<Parts>, Parameters(p): Parameters<Edit>) -> ToolResult {
         let (chat, id) = message(&p.message)?;
-        self.ms(&parts)?.edit(&chat, &id, &p.text).await.map_err(fail)?;
+        self.ms(&parts).await?.edit(&chat, &id, &p.text).await.map_err(fail)?;
         Ok("Edited.".into())
     }
 
@@ -174,7 +174,7 @@ impl Mcp {
     )]
     async fn delete(&self, Extension(parts): Extension<Parts>, Parameters(p): Parameters<Delete>) -> ToolResult {
         let (chat, id) = message(&p.message)?;
-        self.ms(&parts)?.delete(&chat, &id).await.map_err(fail)?;
+        self.ms(&parts).await?.delete(&chat, &id).await.map_err(fail)?;
         Ok("Deleted.".into())
     }
 
@@ -223,7 +223,7 @@ impl Mcp {
         let m = &self.app.moodle;
         match target(&p.target)? {
             Target::Task(Task::Teams { class, id }) => {
-                self.ms(&parts)?.remove_file(&class, &id, &p.file).await.map_err(fail)?;
+                self.ms(&parts).await?.remove_file(&class, &id, &p.file).await.map_err(fail)?;
             }
             Target::Task(Task::Moodle { course, cmid }) => {
                 let (a, _) = m.find_assignment(user, cmid, course).await.map_err(fail)?;
@@ -245,7 +245,7 @@ impl Mcp {
     ) -> ToolResult {
         match task(&p.task)? {
             Task::Teams { class, id } => {
-                let ms = self.ms(&parts)?;
+                let ms = self.ms(&parts).await?;
                 let undo = ms.assignment(&class, &id).await.map_err(fail)?.can_undo == Some(true);
                 ms.turn_in(&class, &id, undo).await.map_err(fail)?;
                 Ok(if undo { "Turn in undone." } else { "Turned in." }.into())
@@ -266,7 +266,7 @@ impl Mcp {
     )]
     async fn excuse(&self, Extension(parts): Extension<Parts>, Parameters(p): Parameters<Excuse>) -> ToolResult {
         let day = iso_date(&p.day).ok_or("day: YYYY-MM-DD")?;
-        self.app.untis.save_reason(self.user(&parts)?, day, p.reason).map_err(fail)?;
+        self.app.untis.save_reason(self.user(&parts)?, day, p.reason).await.map_err(fail)?;
         Ok("Saved.".into())
     }
 
@@ -287,7 +287,7 @@ impl Mcp {
         match to {
             Target::Task(Task::Teams { class, id }) => {
                 let body = ReaderStream::new(tokio::fs::File::open(&file.path).await.map_err(|e| e.to_string())?);
-                self.ms(parts)?.upload(&class, &id, &file.name, file.size, body).await.map_err(fail)?;
+                self.ms(parts).await?.upload(&class, &id, &file.name, file.size, body).await.map_err(fail)?;
             }
             Target::Task(Task::Moodle { course, cmid }) => {
                 let (a, _) = m.find_assignment(user, cmid, course).await.map_err(fail)?;

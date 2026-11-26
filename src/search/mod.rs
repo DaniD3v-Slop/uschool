@@ -12,6 +12,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 
+use postgres_types::ToSql;
 use serde::{Deserialize, Serialize};
 use tokio::sync::Semaphore;
 use utoipa::ToSchema;
@@ -23,7 +24,7 @@ pub use vectors::Vectors;
 
 use crate::{
     App,
-    books::{Books, MARK_OFF, MARK_ON, fts_query},
+    books::{Books, HEADLINE, fts_query},
     db::{Db, UserId},
     error::Result,
     prefs::{Kind as PrefKind, Prefs},
@@ -152,15 +153,14 @@ impl Search {
         // Read first: a sync that ends during the query must not look finished with hits from before it.
         let syncing = self.syncing(user);
 
-        // The nearest texts as a JSON array of hex hashes; without vectors, or when the embedder fails, none.
+        // The hashes of the nearest texts; without vectors, or when the embedder fails, none.
         let near = match &self.vectors {
-            Some(v) if !query.is_empty() => v.nearest(q.q).await.unwrap_or_else(|e| {
+            Some(v) if !query.is_empty() => v.nearest(&self.db, q.q).await.unwrap_or_else(|e| {
                 tracing::warn!("search vectors: {e}");
                 vec![]
             }),
             _ => vec![],
         };
-        let near = serde_json::to_string(&near.iter().map(|h| hex(h)).collect::<Vec<_>>()).expect("strings serialize");
 
         let (text, titles, close) =
             if items { self.items(user, query, &near, q.course, kinds).await? } else { (vec![], vec![], vec![]) };
@@ -170,7 +170,7 @@ impl Search {
             (vec![], vec![])
         };
 
-        let prefs = Prefs::load(&self.db, user)?;
+        let prefs = Prefs::load(&self.db, user).await?;
         let mut fused: HashMap<String, (f64, Hit)> = HashMap::new();
         let rank = |r: usize| 1.0 / (60.0 + r as f64);
         // A text match shows its words; a close text shows only when nothing matched by words.
@@ -242,74 +242,72 @@ impl Search {
         &self,
         user: UserId,
         query: String,
-        near: &str,
+        near: &[Vec<u8>],
         course: Option<&str>,
         kinds: (bool, bool),
     ) -> Result<(Vec<Row>, Vec<Row>, Vec<Row>)> {
-        let within =
-            "i.user_id = ?2 AND (?3 IS NULL OR i.parent = ?3) AND (i.kind = 'file' AND ?5 OR i.kind = 'task' AND ?6)";
+        let within = "i.user_id = $2 AND ($3::text IS NULL OR i.parent = $3) AND (i.kind = 'file' AND $5 OR i.kind = 'task' AND $6)";
         // Ranked whole, then each file's best chunk, so one file's many chunks don't push the others out; the snippet
         // only for the hits.
         let text_sql = format!(
-            "WITH ranked AS MATERIALIZED (
-                 SELECT c.rowid AS chunk, i.ref, i.title, i.parent, i.place, i.modified, c.at, c.page, i.kind,
-                     bm25(chunks_fts) AS score
-                 FROM chunks_fts JOIN chunks c ON c.rowid = chunks_fts.rowid JOIN items i ON i.doc_id = c.doc_id
-                 WHERE chunks_fts MATCH ?1 AND {within}),
+            "WITH q AS (SELECT to_tsquery('words', $1) AS q),
+             ranked AS MATERIALIZED (
+                 SELECT c.id AS chunk, i.ref, i.title, i.parent, i.place, i.modified, c.at, c.page, i.kind,
+                     ts_rank_cd(c.words, q.q) AS score
+                 FROM q, chunks c JOIN items i ON i.doc_id = c.doc_id
+                 WHERE c.words @@ q.q AND {within}),
              best AS (
-                 SELECT * FROM (SELECT *, row_number() OVER (PARTITION BY ref ORDER BY score) AS n FROM ranked)
-                 WHERE n = 1 ORDER BY score LIMIT ?4)
+                 SELECT * FROM (SELECT *, row_number() OVER (PARTITION BY ref ORDER BY score DESC) AS n FROM ranked) r
+                 WHERE n = 1 ORDER BY score DESC LIMIT $4)
              SELECT b.ref, b.title, b.parent, b.place, b.modified, b.at, b.page,
-                 snippet(chunks_fts, 0, '{MARK_ON}', '{MARK_OFF}', '…', 14), b.kind
-             FROM best b JOIN chunks_fts ON chunks_fts.rowid = b.chunk
-             WHERE chunks_fts MATCH ?1 ORDER BY b.score"
+                 ts_headline('words', c.text, q.q, '{HEADLINE}'), b.kind
+             FROM q, best b JOIN chunks c ON c.id = b.chunk ORDER BY b.score DESC"
         );
         let title_sql = format!(
-            "SELECT i.ref, i.title, i.parent, i.place, i.modified, '', NULL, '', i.kind
-             FROM items_fts JOIN items i ON i.rowid = items_fts.rowid
-             WHERE items_fts MATCH ?1 AND {within}
-             ORDER BY bm25(items_fts) LIMIT ?4"
+            "SELECT i.ref, i.title, i.parent, i.place, i.modified, '', NULL::bigint, '', i.kind
+             FROM to_tsquery('words', $1) q, items i
+             WHERE i.words @@ q AND {within}
+             ORDER BY ts_rank_cd(i.words, q) DESC LIMIT $4"
         );
         // The same for the close texts, nearest first, with the chunk's start.
         let near_sql = format!(
             "WITH ranked AS MATERIALIZED (
-                 SELECT c.rowid AS chunk, i.ref, i.title, i.parent, i.place, i.modified, c.at, c.page, i.kind,
-                     x.key AS score
-                 FROM json_each(?1) x JOIN chunks c ON c.hash = unhex(x.value) JOIN items i ON i.doc_id = c.doc_id
+                 SELECT c.id AS chunk, i.ref, i.title, i.parent, i.place, i.modified, c.at, c.page, i.kind,
+                     x.score
+                 FROM unnest($1::bytea[]) WITH ORDINALITY x(hash, score)
+                 JOIN chunks c ON c.hash = x.hash JOIN items i ON i.doc_id = c.doc_id
                  WHERE {within}),
              best AS (
-                 SELECT * FROM (SELECT *, row_number() OVER (PARTITION BY ref ORDER BY score) AS n FROM ranked)
-                 WHERE n = 1 ORDER BY score LIMIT ?4)
+                 SELECT * FROM (SELECT *, row_number() OVER (PARTITION BY ref ORDER BY score) AS n FROM ranked) r
+                 WHERE n = 1 ORDER BY score LIMIT $4)
              SELECT b.ref, b.title, b.parent, b.place, b.modified, b.at, b.page, substr(c.text, 1, 200) || '…', b.kind
-             FROM best b JOIN chunks c ON c.rowid = b.chunk ORDER BY b.score"
+             FROM best b JOIN chunks c ON c.id = b.chunk ORDER BY b.score"
         );
-        let db = self.db.clone();
-        let near = near.to_owned();
-        let course = course.map(str::to_owned);
-        // A common word matches many chunks: too long for an async worker.
+        let c = self.db.conn().await?;
+        let depth = DEPTH as i64;
         let _turn = self.queries.acquire().await.expect("never closed");
-        tokio::task::spawn_blocking(move || {
-            db.read(|c| {
-                let run = |sql: &str, q: &str| -> rusqlite::Result<Vec<Row>> {
-                    c.prepare_cached(sql)?
-                        .query_map((q, user, &course, DEPTH as i64, kinds.0, kinds.1), |r| {
-                            let (a, b, c, d, e) = (r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?);
-                            Ok((a, b, c, d, e, r.get(5)?, r.get(6)?, r.get(7)?, r.get(8)?))
-                        })?
-                        .collect()
-                };
-                let (mut text, mut close) = (run(&text_sql, &query)?, run(&near_sql, &near)?);
-                for r in text.iter_mut().chain(&mut close) {
-                    r.7 = r.7.split_whitespace().collect::<Vec<_>>().join(" ");
-                }
-                Ok((text, run(&title_sql, &query)?, close))
-            })
-        })
-        .await
-        .expect("search panicked")
+        // One connection runs the three queries in a pipeline.
+        let by_words: [&(dyn ToSql + Sync); 6] = [&query, &user, &course, &depth, &kinds.0, &kinds.1];
+        let by_vector: [&(dyn ToSql + Sync); 6] = [&near, &user, &course, &depth, &kinds.0, &kinds.1];
+        let (text, titles, close) = tokio::try_join!(
+            c.query(&text_sql, &by_words),
+            c.query(&title_sql, &by_words),
+            c.query(&near_sql, &by_vector),
+        )?;
+        let row = |r: &deadpool_postgres::tokio_postgres::Row| -> Row {
+            let (a, b, c, d, e) = (r.get(0), r.get(1), r.get(2), r.get(3), r.get(4));
+            (
+                a,
+                b,
+                c,
+                d,
+                e,
+                r.get(5),
+                r.get(6),
+                r.get::<_, &str>(7).split_whitespace().collect::<Vec<_>>().join(" "),
+                r.get(8),
+            )
+        };
+        Ok((text.iter().map(row).collect(), titles.iter().map(row).collect(), close.iter().map(row).collect()))
     }
-}
-
-fn hex(b: &[u8]) -> String {
-    b.iter().map(|b| format!("{b:02x}")).collect()
 }

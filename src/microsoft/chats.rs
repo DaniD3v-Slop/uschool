@@ -552,7 +552,7 @@ impl Microsoft {
             });
         }
 
-        let prefs = Prefs::load(&self.db, self.user)?;
+        let prefs = Prefs::load(&self.db, self.user).await?;
         self.title_from_members(&mut out, &my, &prefs).await?;
         self.apply_prefs(&prefs, &mut out).await?;
         out.sort_by(|a, b| {
@@ -665,7 +665,7 @@ impl Microsoft {
         let mut messages: Vec<Message> =
             d["messages"].as_array().into_iter().flatten().filter_map(|m| message(m, &my)).collect();
         messages.reverse();
-        let prefs = Prefs::load(&self.db, self.user)?;
+        let prefs = Prefs::load(&self.db, self.user).await?;
         if prefs.has(Kind::Person) {
             for m in &mut messages {
                 m.from = prefs.name(Kind::Person, &m.from_id, &m.from);

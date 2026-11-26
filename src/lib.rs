@@ -76,9 +76,9 @@ impl Deref for App {
 }
 
 impl App {
-    pub fn new(config: Config) -> Result<Self, Box<dyn std::error::Error>> {
+    pub async fn new(config: Config) -> Result<Self, Box<dyn std::error::Error>> {
         std::fs::create_dir_all(&config.data_dir)?;
-        let db = Arc::new(Db::open(&config.data_dir.join("school.db"))?);
+        let db = Arc::new(Db::open(&config.database_url).await?);
 
         let client = || {
             reqwest::Client::builder().connect_timeout(Duration::from_secs(10)).read_timeout(Duration::from_secs(60))
@@ -89,19 +89,15 @@ impl App {
 
         let uploads = uploads::Uploads::new(config.data_dir.join("uploads"));
         Ok(Self(Arc::new(Inner {
-            auth: auth::Auth::new(&config, &db)?,
+            auth: auth::Auth::new(&config, &db).await?,
             ms: microsoft::Accounts::new(http, chat_http, config.upstreams.clone(), db.clone()),
             untis: untis::Untis::new(config.upstreams.clone(), db.clone())?,
             moodle: moodle::Moodle::new(&config, db.clone(), uploads.clone())?,
-            // Its own connection: storing a book's text is one long write that must not hold up every request.
-            books: books::Books::new(&config, Arc::new(Db::open(&config.data_dir.join("school.db"))?)),
+            books: books::Books::new(&config, db.clone()),
             search: search::Search::new(
                 db.clone(),
                 config.extract_url.clone().map(search::Extractor::new).transpose()?,
-                match (&config.embed_url, &config.vectors_url) {
-                    (Some(e), Some(v)) => Some(search::Vectors::new(e.clone(), v)?),
-                    _ => None,
-                },
+                config.embed_url.clone().map(search::Vectors::new).transpose()?,
             ),
             uploads,
             oauth: oauth::Oauth::new(&config, db.clone())?,

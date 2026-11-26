@@ -18,16 +18,17 @@ pub async fn connected(mock: &MockServer, refresh: Option<&str>) -> Server {
         c.upstreams.teams_authz = url("/authz");
         c.upstreams.graph = url("/graph/");
         c.upstreams.assignments = url("/edu/");
-    });
+    })
+    .await;
     if let Some(refresh) = refresh {
-        s.app.db.set_login(local_user(&s), "microsoft", &json!({"refresh_token": refresh})).unwrap();
+        s.app.db.set_login(local_user(&s).await, "microsoft", &json!({"refresh_token": refresh})).await.unwrap();
     }
     s
 }
 
 /// The stored Microsoft login of the local user.
-pub fn stored(s: &Server) -> Option<Value> {
-    s.app.db.login(local_user(s), "microsoft").unwrap()
+pub async fn stored(s: &Server) -> Option<Value> {
+    s.app.db.login(local_user(s).await, "microsoft").await.unwrap()
 }
 
 pub async fn tokens(mock: &MockServer) {

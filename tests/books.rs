@@ -55,7 +55,8 @@ async fn fake_with(tweak: impl FnOnce(&mut uschool::config::Config)) -> Fake {
     let s = common::server_with(&[], |c| {
         c.upstreams.books = digi4school::Sites { base, domains: vec!["127.0.0.1".into()] };
         tweak(c);
-    });
+    })
+    .await;
 
     let shelf = json!({"books": [
         {"id": 1, "code": "B1", "title": "Mathe", "publisher": "Verlag"},
@@ -197,7 +198,7 @@ async fn the_session_is_kept_instead_of_the_password() {
     assert_eq!((&first["id"], &first["name"], &first["hidden"]), (&json!(2), &json!("Own"), &json!(true)));
     assert_ne!(first["original"], "Own");
 
-    let stored: String = f.s.app.db.write(|c| c.query_row("SELECT data FROM logins", [], |r| r.get(0))).unwrap();
+    let stored: String = common::one(&f.s, "SELECT data FROM logins", &[]).await;
     assert!(stored.contains("SESS") && !stored.contains("pw"), "{stored}");
 }
 
@@ -287,7 +288,7 @@ async fn removing_a_book_drops_its_text() {
     assert_eq!(f.s.send(json("DELETE", "/api/v1/books/1", json!({}))).await.status(), 204);
     assert_eq!(f.s.get("/api/v1/books/1").await.status(), 404);
     assert!(hits(&f, "/api/v1/books/search?q=kapitel").await.is_empty());
-    let left: i64 = f.s.app.db.write(|c| c.query_row("SELECT count(*) FROM book_pages_fts", [], |r| r.get(0))).unwrap();
+    let left: i64 = common::one(&f.s, "SELECT count(*) FROM book_pages", &[]).await;
     assert_eq!(left, 0);
 }
 

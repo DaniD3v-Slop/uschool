@@ -29,7 +29,8 @@ AI-written (fullslop mode).
 - App login via OIDC, and multi-user as far as possible (2026-11-24). Where an IdP is needed, use Pocket ID or
   ZITADEL (2026-11-24).
 - The release profile stays as it is (thin LTO, one codegen unit); no build-speed tuning of it (2026-11-24).
-- One shared SQLite database with versioned migrations; it also holds the service logins (2026-11-24).
+- One shared Postgres database with versioned migrations; it also holds the service logins and the vectors
+  (2026-11-24; Postgres instead of SQLite, user, 2026-11-26, since pgvector already needs it).
 - Service logins use the integrated sign-in wherever the service offers one; report what each service supports
   (2026-11-24).
 - Order: finish and verify the current port first, then build unified search on it (2026-11-24).
@@ -134,7 +135,7 @@ AI-written (fullslop mode).
   ticked and write scopes unticked, plus whatever the client asked for. Ungranted tools are left out of
   `tools/list`, and calling one answers a tool error. Settings lists the grants under Connected apps.
 - Embeddings for unified search: the user suggested trying the PPLX v2 Context 0.6B model, later (2026-11-24).
-- One crate at the repo root: axum, tokio, reqwest (rustls), rusqlite (bundled, FTS5), rmcp for MCP, typst for the letter PDF,
+- One crate at the repo root: axum, tokio, reqwest (rustls), deadpool-postgres, rmcp for MCP, typst for the letter PDF,
   pdf_oxide for PDF text, scraper for Moodle HTML, wiremock for upstream mocks in tests.
 - Cargo and npm run only in podman containers through the justfile, offline on a read-only tree after `fetch`/`npm-ci`.
 - Security changes against the Python server:
@@ -148,9 +149,11 @@ AI-written (fullslop mode).
   - Each secret has one job: signed links no longer use the MCP bearer token as their HMAC key, and every secret file is
     created with mode 0600 (Python wrote it first and chmodded after).
 - The Python server and its requirements are deleted once every route is ported.
-- Storage: `DATA_DIR/school.db` (rusqlite, bundled SQLite, `rusqlite_migration` over `migrations/NNNN_*.sql`,
-  WAL, file mode 0600). Every user row owns its logins, prefs and later absences and books; large files (book pages)
-  stay on disk under a per-user folder. No import from the Python server's files.
+- Storage (2026-11-26): Postgres 18 with pgvector at `DATABASE_URL` (`deadpool-postgres`, `refinery` over
+  `migrations/V*__*.sql`, starting from one migration with the SQLite schema's final state). The word search uses
+  `tsvector` with the `simple` config (no stemming, like FTS5 before). Every user row owns its logins, prefs, absences
+  and books; large files (book pages) stay on disk in `DATA_DIR` under a per-user folder. A one-off `uschool-import`
+  copies an existing `school.db` and is deleted after the local import. No import from the Python server's files.
 - Users and app login:
   - `APP_AUTH=oidc` (default): authorization code flow with PKCE and nonce (`openidconnect`); discovery and keys are
     cached 10 minutes, so a key rotation needs no restart. A user is the pair (issuer, `sub`); who may sign in is decided at the IdP.
@@ -231,8 +234,10 @@ AI-written (fullslop mode).
 14. One task list for Teams and Moodle assignments: design it with the user first.
 15. API v1: the agreed routes, shapes and errors, an OpenAPI document and generated website types. Done when the
     website runs on v1 alone and the type check fails on a stale schema.
-16. Deploy to the homelab (user, 2026-11-26): image `ghcr.io/danid3v-slop/uschool` built from `DaniD3v-Slop/uschool`,
-    `uschool.danidev.vip` reachable over the VPN only, profile `rag` with a CPU cap, and the locally computed vectors
+16. Postgres instead of SQLite (user, 2026-11-26), before the deploy. Done when `just check` passes, the local
+    instance runs on Postgres with the imported `school.db` and the kept vectors, and `school.db` support is gone.
+17. Deploy to the homelab (user, 2026-11-26): image `ghcr.io/danid3v-slop/uschool` built from `DaniD3v-Slop/uschool`,
+    `uschool.danidev.vip` reachable over the VPN only, the embedder with a CPU cap, and the locally computed vectors
     imported. Done when the user signs in there and a search by meaning finds an embedded text.
-17. After the deploy (user, 2026-11-26): a visible Hide button on list rows; prefetch a page's data while its link is
+18. After the deploy (user, 2026-11-26): a visible Hide button on list rows; prefetch a page's data while its link is
     hovered, since every page takes a moment to load; the progress of embedding the user's texts in the website.

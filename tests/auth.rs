@@ -60,11 +60,11 @@ async fn idp() -> Idp {
     Idp { mock, key }
 }
 
-fn app(idp: &Idp) -> Server {
-    app_with_secret(idp, "s3cret")
+async fn app(idp: &Idp) -> Server {
+    app_with_secret(idp, "s3cret").await
 }
 
-fn app_with_secret(idp: &Idp, secret: &str) -> Server {
+async fn app_with_secret(idp: &Idp, secret: &str) -> Server {
     let issuer = idp.mock.uri();
     server(&[
         "--app-auth",
@@ -78,6 +78,7 @@ fn app_with_secret(idp: &Idp, secret: &str) -> Server {
         "--public-url",
         "https://school.example",
     ])
+    .await
 }
 
 fn id_token(idp: &Idp, audience: &str, sub: &str, nonce: &str) -> String {
@@ -152,14 +153,14 @@ async fn call(s: &Server, method: &str, path: &str, cookie: &str) -> Response<Bo
     s.send(Request::builder().method(method).uri(path).header("cookie", cookie).body(Body::empty()).unwrap()).await
 }
 
-fn user(s: &Server, sub: &str) -> UserId {
-    s.app.db.write(|c| c.query_row("SELECT id FROM users WHERE subject = ?1", [sub], |r| r.get(0))).unwrap()
+async fn user(s: &Server, sub: &str) -> UserId {
+    common::one(s, "SELECT id FROM users WHERE subject = $1", &[&sub]).await
 }
 
 #[tokio::test]
 async fn login_opens_a_session_per_user() {
     let idp = idp().await;
-    let s = app(&idp);
+    let s = app(&idp).await;
 
     let res = s.send(json("PUT", "/api/v1/prefs/course/teams:0123456789", json!({"hidden": true}))).await;
     assert_eq!(res.status(), 401);
@@ -178,8 +179,9 @@ async fn login_opens_a_session_per_user() {
     let mut put = json("PUT", "/api/v1/prefs/course/teams:0123456789", json!({"hidden": true}));
     put.headers_mut().insert("cookie", alice.parse().unwrap());
     assert_eq!(s.send(put).await.status(), 204);
-    assert!(Prefs::load(&s.app.db, user(&s, "alice")).unwrap().hidden(Kind::Course, "teams:0123456789"));
-    assert!(!Prefs::load(&s.app.db, user(&s, "bob")).unwrap().has(Kind::Course));
+    let prefs = Prefs::load(&s.app.db, user(&s, "alice").await).await.unwrap();
+    assert!(prefs.hidden(Kind::Course, "teams:0123456789"));
+    assert!(!Prefs::load(&s.app.db, user(&s, "bob").await).await.unwrap().has(Kind::Course));
 
     let me = body_json(call(&s, "GET", "/api/v1/me", &alice).await).await;
     assert_eq!(me["account"], json!({"name": "alice", "email": "alice@school.example"}));
@@ -198,7 +200,7 @@ async fn login_opens_a_session_per_user() {
 #[tokio::test]
 async fn sessions_are_listed_and_signed_out_per_device() {
     let idp = idp().await;
-    let s = app(&idp);
+    let s = app(&idp).await;
     let laptop = login(&s, &idp, "alice").await;
     let phone = login(&s, &idp, "alice").await;
     let bob = login(&s, &idp, "bob").await;
@@ -218,46 +220,42 @@ async fn sessions_are_listed_and_signed_out_per_device() {
     assert!(authenticated(&s, &laptop).await && !authenticated(&s, &phone).await);
 
     // A month unused ends a session too.
-    s.app.db.write(|c| c.execute("UPDATE sessions SET used_at = used_at - 31 * 86400", [])).unwrap();
+    common::sql(&s, "UPDATE sessions SET used_at = used_at - 31 * 86400").await;
     assert!(!authenticated(&s, &laptop).await && !authenticated(&s, &bob).await);
 }
 
 #[tokio::test]
 async fn a_deleted_account_leaves_nothing_and_its_id_stays_taken() {
     let idp = idp().await;
-    let s = app(&idp);
+    let s = app(&idp).await;
     let alice = login(&s, &idp, "alice").await;
     let bob = login(&s, &idp, "bob").await;
     let mut put = json("PUT", "/api/v1/prefs/course/teams:0123456789", json!({"hidden": true}));
     put.headers_mut().insert("cookie", alice.parse().unwrap());
     assert_eq!(s.send(put).await.status(), 204);
-    let old = user(&s, "alice");
+    let old = user(&s, "alice").await;
 
     let res = call(&s, "DELETE", "/api/v1/me", &alice).await;
     assert_eq!(res.status(), 204);
     assert!(set_cookie(&res, "__Host-tm_session").contains("Max-Age=0"));
     assert!(!authenticated(&s, &alice).await && authenticated(&s, &bob).await);
-    let left: i64 = s
-        .app
-        .db
-        .write(|c| c.query_row("SELECT count(*) FROM item_prefs WHERE user_id = ?1", [old], |r| r.get(0)))
-        .unwrap();
+    let left: i64 = common::one(&s, "SELECT count(*) FROM item_prefs WHERE user_id = $1", &[&old]).await;
     assert_eq!(left, 0);
 
     let again = login(&s, &idp, "alice").await;
-    assert_ne!(user(&s, "alice"), old);
+    assert_ne!(user(&s, "alice").await, old);
     let me = body_json(call(&s, "GET", "/api/v1/me", &again).await).await;
     assert_eq!(me["account"]["email"], "alice@school.example");
 
     // The local user of APP_AUTH=none stays.
-    let local = server(&[]);
+    let local = server(&[]).await;
     assert_eq!(local.send(Request::delete("/api/v1/me").body(Body::empty()).unwrap()).await.status(), 400);
 }
 
 #[tokio::test]
 async fn a_login_finishes_once_and_only_in_its_browser() {
     let idp = idp().await;
-    let s = app(&idp);
+    let s = app(&idp).await;
 
     let (q, _) = start(&s, "/").await;
     let res = finish(&s, &q["state"], None).await;
@@ -283,7 +281,7 @@ async fn a_login_finishes_once_and_only_in_its_browser() {
 #[tokio::test]
 async fn an_id_token_for_another_client_is_refused() {
     let idp = idp().await;
-    let s = app(&idp);
+    let s = app(&idp).await;
 
     let (q, cookie) = start(&s, "/").await;
     let tokens =
@@ -296,13 +294,13 @@ async fn an_id_token_for_another_client_is_refused() {
     let res = finish(&s, &q["state"], Some(&cookie)).await;
     assert_eq!(res.status(), 502);
     assert_eq!(body_json(res).await["error"], "upstream");
-    let users: i64 = s.app.db.write(|c| c.query_row("SELECT count(*) FROM users", [], |r| r.get(0))).unwrap();
+    let users: i64 = common::one(&s, "SELECT count(*) FROM users", &[]).await;
     assert_eq!(users, 0);
 }
 
 #[tokio::test]
 async fn logins_return_only_to_this_site() {
-    let s = server(&[]);
+    let s = server(&[]).await;
     for (asked, back) in [
         ("/teams?x=1", "/teams?x=1"),
         ("//evil.example", "/"),
@@ -317,12 +315,14 @@ async fn logins_return_only_to_this_site() {
     }
 }
 
-#[test]
-fn oidc_needs_its_settings() {
+#[tokio::test]
+async fn oidc_needs_its_settings() {
     let dir = tempfile::tempdir().unwrap();
     let data = dir.path().to_string_lossy().into_owned();
-    let config = <uschool::config::Config as clap::Parser>::try_parse_from(["uschool", "--data-dir", &data]).unwrap();
-    let err = uschool::App::new(config).err().unwrap();
+    let db = common::database().await;
+    let argv = ["uschool", "--data-dir", &data, "--database-url", &db];
+    let config = <uschool::config::Config as clap::Parser>::try_parse_from(argv).unwrap();
+    let err = uschool::App::new(config).await.err().unwrap();
     assert!(err.to_string().contains("OIDC_ISSUER"), "{err}");
 }
 
@@ -330,7 +330,7 @@ fn oidc_needs_its_settings() {
 #[tokio::test]
 async fn unfinished_logins_never_block_a_new_one() {
     let idp = idp().await;
-    let s = app(&idp);
+    let s = app(&idp).await;
     for _ in 0..1001 {
         assert_eq!(s.get("/auth/login").await.status(), 303);
     }
@@ -341,7 +341,7 @@ async fn unfinished_logins_never_block_a_new_one() {
 #[tokio::test]
 async fn an_empty_secret_is_a_public_client() {
     let idp = idp().await;
-    let s = app_with_secret(&idp, "");
+    let s = app_with_secret(&idp, "").await;
     login(&s, &idp, "alice").await;
 
     let token = idp.mock.received_requests().await.unwrap().into_iter().find(|r| r.url.path() == "/token").unwrap();

@@ -14,13 +14,13 @@ use wiremock::{Mock, MockServer, ResponseTemplate, matchers::path};
 /// tools/list in bytes; raise it only for a tool that earns its place.
 const SIZE_CAP: usize = 6000;
 
-fn app() -> Server {
-    server(&["--public-url", "https://school.example"])
+async fn app() -> Server {
+    server(&["--public-url", "https://school.example"]).await
 }
 
 #[tokio::test]
 async fn clients_find_the_server_from_the_mcp_challenge() {
-    let s = app();
+    let s = app().await;
     let res = s.send(mcp("nope", json!({}))).await;
     assert_eq!(res.status(), 401);
     assert_eq!(
@@ -41,14 +41,14 @@ async fn clients_find_the_server_from_the_mcp_challenge() {
     assert_eq!(meta["client_id_metadata_document_supported"], true);
 
     // Without PUBLIC_URL there is no issuer and no MCP.
-    let s = server(&[]);
+    let s = server(&[]).await;
     assert_eq!(s.get("/.well-known/oauth-authorization-server").await.status(), 404);
     assert_eq!(s.send(mcp("x", json!({}))).await.status(), 404);
 }
 
 #[tokio::test]
 async fn a_token_sees_only_its_granted_tools() {
-    let s = app();
+    let s = app().await;
     let tokens = mcp_tokens(&s, &["chats", "courses"]).await;
     assert_eq!(tokens["token_type"], "Bearer");
     assert_eq!(tokens["expires_in"], 3600);
@@ -72,7 +72,7 @@ async fn a_token_sees_only_its_granted_tools() {
 
 #[tokio::test]
 async fn the_tool_list_stays_small() {
-    let s = app();
+    let s = app().await;
     let all = [
         "tasks",
         "courses",
@@ -106,7 +106,7 @@ async fn the_tool_list_stays_small() {
 
 #[tokio::test]
 async fn the_consent_page_ticks_what_the_client_asked_for_else_the_reads() {
-    let s = app();
+    let s = app().await;
     let reg =
         json("POST", "/oauth/register", json!({"client_name": "Agent\u{7}", "redirect_uris": ["http://127.0.0.1/cb"]}));
     let res = s.send(reg).await;
@@ -139,7 +139,7 @@ async fn the_consent_page_ticks_what_the_client_asked_for_else_the_reads() {
 
 #[tokio::test]
 async fn a_code_needs_its_verifier_and_works_once() {
-    let s = app();
+    let s = app().await;
     let reg = json("POST", "/oauth/register", json!({"redirect_uris": ["https://app.example/cb"]}));
     let client = body_json(s.send(reg).await).await["client_id"].as_str().unwrap().to_owned();
     let exchange = |code: String, verifier: &'static str| {
@@ -168,13 +168,13 @@ async fn a_code_needs_its_verifier_and_works_once() {
 
     // A code issued just before its account was deleted grants nothing.
     let code = consent(&s, &authorize(&s, &client, "https://app.example/cb", "").await, &["tasks"]).await;
-    s.app.db.write(|c| c.execute("UPDATE users SET issuer = 'deleted'", [])).unwrap();
+    common::sql(&s, "UPDATE users SET issuer = 'deleted'").await;
     assert_eq!(body_json(s.send(exchange(code, VERIFIER)).await).await["error"], "invalid_grant");
 }
 
 #[tokio::test]
 async fn a_reply_needs_the_mail_it_quotes() {
-    let s = app();
+    let s = app().await;
     let tokens = mcp_tokens(&s, &["mail_send"]).await;
     let call = json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "mail_send",
         "arguments": {"to": ["a@school.example"], "text": "hi", "reply_to": "mail:AAMk"}}});
@@ -184,7 +184,7 @@ async fn a_reply_needs_the_mail_it_quotes() {
 
 #[tokio::test]
 async fn bad_requests_never_reach_a_foreign_redirect() {
-    let s = app();
+    let s = app().await;
     let reg = json("POST", "/oauth/register", json!({"redirect_uris": ["https://app.example/cb"]}));
     let client = body_json(s.send(reg).await).await["client_id"].as_str().unwrap().to_owned();
 
@@ -215,7 +215,7 @@ async fn bad_requests_never_reach_a_foreign_redirect() {
 
 #[tokio::test]
 async fn refresh_tokens_rotate_and_a_reused_one_ends_the_grant() {
-    let s = app();
+    let s = app().await;
     let first = mcp_tokens(&s, &["chats"]).await;
     let client = first["client_id"].as_str().unwrap();
     let refresh = |token: &str| {
@@ -249,7 +249,7 @@ async fn refresh_tokens_rotate_and_a_reused_one_ends_the_grant() {
 
 #[tokio::test]
 async fn the_website_lists_and_ends_grants() {
-    let s = app();
+    let s = app().await;
     let tokens = mcp_tokens(&s, &["files", "edit"]).await;
     let grants = body_json(s.get("/api/v1/oauth/grants").await).await;
     assert_eq!(grants.as_array().unwrap().len(), 1);
@@ -282,7 +282,8 @@ async fn clients_can_be_metadata_documents() {
     Mock::given(path("/client.json")).respond_with(ResponseTemplate::new(200).set_body_json(&doc)).mount(&docs).await;
     let other = json!({"client_id": "https://elsewhere.example/c", "client_name": "x", "redirect_uris": ["http://127.0.0.1/cb"]});
     Mock::given(path("/other.json")).respond_with(ResponseTemplate::new(200).set_body_json(&other)).mount(&docs).await;
-    let s = server_with(&["--public-url", "https://school.example"], |c| c.upstreams.local_client_documents = true);
+    let s =
+        server_with(&["--public-url", "https://school.example"], |c| c.upstreams.local_client_documents = true).await;
 
     let request = authorize(&s, &id, "http://127.0.0.1:9000/cb", "").await;
     let req = body_json(s.get(&format!("/api/v1/oauth/requests/{request}")).await).await;
@@ -301,7 +302,7 @@ async fn clients_can_be_metadata_documents() {
     let res =
         s.get(&format!("/oauth/authorize?client_id={}/other.json&redirect_uri=http://127.0.0.1/cb", docs.uri())).await;
     assert_eq!(body_json(res).await["detail"], "The metadata document names another client id");
-    let s = app();
+    let s = app().await;
     let res = s.get(&format!("/oauth/authorize?client_id={id}&redirect_uri=http://127.0.0.1/cb")).await;
     assert_eq!(res.status(), 400);
     assert_eq!(docs.received_requests().await.unwrap().len(), 2);
@@ -318,7 +319,8 @@ async fn signed_out_users_log_in_first_and_requests_stay_with_their_user() {
         "school",
         "--public-url",
         "https://school.example",
-    ]);
+    ])
+    .await;
     let reg = json("POST", "/oauth/register", json!({"redirect_uris": ["https://app.example/cb"]}));
     let client = body_json(s.send(reg).await).await["client_id"].as_str().unwrap().to_owned();
     let query = format!(
@@ -332,25 +334,17 @@ async fn signed_out_users_log_in_first_and_requests_stay_with_their_user() {
     let back = login.query_pairs().find(|(k, _)| k == "redirect").unwrap().1.into_owned();
     assert_eq!(back, format!("/oauth/authorize?{query}"));
 
-    let session = |sub: &str| {
+    let session = async |sub: &str| {
         let token = format!("session-{sub}");
-        s.app
-            .db
-            .write(|c| {
-                let user: i64 = c.query_row(
-                    "INSERT INTO users (issuer, subject, created_at) VALUES ('i', ?1, 0) RETURNING id",
-                    [sub],
-                    |r| r.get(0),
-                )?;
-                c.execute(
-                    "INSERT INTO sessions (token_hash, user_id, created_at, used_at, expires_at, device) VALUES (?1, ?2, unixepoch(), unixepoch(), 9999999999, '')",
-                    (uschool::store::hash(&token), user),
-                )
-            })
-            .unwrap();
+        let c = s.app.db.conn().await.unwrap();
+        let sql = "INSERT INTO users (issuer, subject, created_at) VALUES ('i', $1, 0) RETURNING id";
+        let user: i64 = c.query_one(sql, &[&sub]).await.unwrap().get(0);
+        let sql = "INSERT INTO sessions (token_hash, user_id, created_at, used_at, expires_at, device)
+                   VALUES ($1, $2, extract(epoch FROM now())::bigint, extract(epoch FROM now())::bigint, 9999999999, '')";
+        c.execute(sql, &[&uschool::store::hash(&token), &user]).await.unwrap();
         format!("__Host-tm_session={token}")
     };
-    let (a, b) = (session("a"), session("b"));
+    let (a, b) = (session("a").await, session("b").await);
     let get =
         |path: String, cookie: &str| s.send(Request::get(path).header("cookie", cookie).body(Body::empty()).unwrap());
     let res = get(format!("/oauth/authorize?{query}"), &a).await;

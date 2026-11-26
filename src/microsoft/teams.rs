@@ -188,7 +188,7 @@ impl Microsoft {
     /// list is cached 10 minutes; prefs apply at once.
     pub async fn teams(&self) -> Result<Vec<Team>> {
         let raw = self.teams_raw().await?;
-        let prefs = Prefs::load(&self.db, self.user)?;
+        let prefs = Prefs::load(&self.db, self.user).await?;
         let mut out: Vec<Team> = raw
             .iter()
             .map(|t| {

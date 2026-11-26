@@ -49,13 +49,13 @@ static QUOTES: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"["\\]+"#).expect
 /// right after opening the mail. Each read holds a whole mail in memory, so only two run at once, for all users.
 #[derive(Clone)]
 pub struct SignedCache {
-    parts: moka::sync::Cache<(UserId, String, String), Arc<Vec<Part>>>,
+    parts: moka::future::Cache<(UserId, String, String), Arc<Vec<Part>>>,
     reads: Arc<tokio::sync::Semaphore>,
 }
 
 pub fn signed_cache() -> SignedCache {
     SignedCache {
-        parts: moka::sync::Cache::builder()
+        parts: moka::future::Cache::builder()
             .max_capacity(64 << 20)
             .weigher(|_, parts: &Arc<Vec<Part>>| {
                 u32::try_from(parts.iter().map(|p| p.data.len() + 100).sum::<usize>()).unwrap_or(u32::MAX)
@@ -333,24 +333,22 @@ impl Microsoft {
     /// and real attachments are only in there.
     pub async fn signed_parts(&self, mid: &str, aid: &str) -> Result<Arc<Vec<Part>>> {
         let key = (self.user, mid.to_owned(), aid.to_owned());
-        if let Some(parts) = self.signed.parts.get(&key) {
-            return Ok(parts);
-        }
-        // The mail's images and files are asked for together: the first read fills the cache for the others.
-        let _read = self.signed.reads.acquire().await.expect("never closed");
-        if let Some(parts) = self.signed.parts.get(&key) {
-            return Ok(parts);
-        }
-
-        let res = self.outlook(Method::GET, &["me", "messages", mid, "attachments", aid, "$value"], None, None).await?;
-        let data = super::capped(res, MAX_SIGNED, "Signed mail").await?;
-        let parts = tokio::task::spawn_blocking(move || signed_leaves(&data))
-            .await
-            .map_err(|e| Error::Internal(std::io::Error::other(e)))?
-            .ok_or_else(|| Error::upstream(Service::Microsoft, 502, "Unreadable signed mail"))?;
-        let parts = Arc::new(parts);
-        self.signed.parts.insert(key, parts.clone());
-        Ok(parts)
+        // The mail's images and files are asked for together: the first read fills the cache, the others wait for it.
+        let read = async {
+            let _read = self.signed.reads.acquire().await.expect("never closed");
+            let res =
+                self.outlook(Method::GET, &["me", "messages", mid, "attachments", aid, "$value"], None, None).await?;
+            let data = super::capped(res, MAX_SIGNED, "Signed mail").await?;
+            let parts = tokio::task::spawn_blocking(move || signed_leaves(&data))
+                .await
+                .map_err(|e| Error::Internal(std::io::Error::other(e)))?
+                .ok_or_else(|| Error::upstream(Service::Microsoft, 502, "Unreadable signed mail"))?;
+            Ok(Arc::new(parts))
+        };
+        // Those that waited for a failed read get its message.
+        self.signed.parts.try_get_with(key, read).await.map_err(|e: Arc<Error>| {
+            Arc::try_unwrap(e).unwrap_or_else(|e| Error::upstream(Service::Microsoft, 502, e.to_string()))
+        })
     }
 
     /// Summary plus cc, HTML and files of a Graph message read with its body; inline images point at the own routes.

@@ -49,9 +49,7 @@ rmcp = { version = "3.11.0", features = ["server", "transport-streamable-http-se
 schemars = "1.2.3"
 html-escape = "0.3.1"
 jiff = { workspace = true, features = ["serde", "static"] }
-rusqlite_migration = "2.9.0"
 openidconnect = { version = "4.1.0", default-features = false }
-rusqlite = { version = "0.43", features = ["bundled"] }
 mail-parser = "1.0.2"
 moka = { version = "0.12.16", features = ["sync", "future"] }
 html2text = "0.17.4"
@@ -61,6 +59,8 @@ utoipa = "6"
 utoipa-axum = "0.3"
 deadpool-postgres = "0.14.2"
 pgvector = { version = "0.4.2", features = ["postgres"] }
+postgres-types = { version = "0.2", features = ["derive"] }
+refinery = { version = "0.10.0", features = ["tokio-postgres"] }
 
 [dev-dependencies]
 tokio = { version = "1.54.1", features = ["test-util"] }

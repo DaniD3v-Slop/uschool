@@ -93,7 +93,7 @@ struct Open {
 async fn open(State(app): State<App>, user: UserId, Path(id): Path<FileId>, Query(q): Query<Open>) -> Result<Response> {
     if q.web {
         let FileId::Drive(drive, item) = id else { return Err(Error::bad("Only Teams files have a web page")) };
-        let target = app.ms.get(user)?.web_url(&drive, &item).await?;
+        let target = app.ms.get(user).await?.web_url(&drive, &item).await?;
         return Ok((StatusCode::FOUND, [(header::LOCATION, target.to_string())]).into_response());
     }
     Ok(open_file(&app, user, id).await?.response(q.download))
@@ -128,7 +128,7 @@ impl From<moodle::File> for Opened {
 pub async fn open_file(app: &App, user: UserId, id: FileId) -> Result<Opened> {
     Ok(match id {
         FileId::Drive(drive, item) => {
-            let d = app.ms.get(user)?.download(&drive, &item).await?;
+            let d = app.ms.get(user).await?.download(&drive, &item).await?;
             Opened { size: d.body.content_length(), name: d.name, mime: d.mime, inline: d.inline, body: d.body }
         }
         FileId::Moodle(path) => app.moodle.open_file(user, &format!("pluginfile.php/{path}")).await?.into(),
@@ -147,7 +147,7 @@ async fn children(State(app): State<App>, user: UserId, Path(id): Path<FileId>) 
     let FileId::Drive(drive, item) = id else {
         return Err(Error::bad("Only Teams folders have children"));
     };
-    Ok(Json(app.ms.get(user)?.folder(&drive, &item).await?))
+    Ok(Json(app.ms.get(user).await?.folder(&drive, &item).await?))
 }
 
 /// A Moodle file as a response.

@@ -68,7 +68,7 @@ The reader draws the runs as transparent SVG `<text>` with `textLength` over the
 
 ## Search
 
-SQLite FTS5 in the shared `school.db` (`book_pages`: runs and plain text per page; `book_pages_fts`: the index, tokenizer `unicode61 remove_diacritics 2`, so `große` finds `Größe`; `ß` stays). Every word of a search is a prefix, case is ignored, all words must occur, `ß` and `ss` find each other, `and` / `or` / `not` are plain words. Snippets mark hits with `\x02` ... `\x03` (brackets occur in book text); the MCP shows them as `[...]`. A page's plain text is its runs in file order (pdftohtml writes reading order): runs on one line joined with a space unless they touch, soft hyphens dropped, a word split by a hyphen at the line end joined again.
+Postgres full text search (`book_pages`: runs and plain text per page with its `words` index, configuration `words`: `simple` after `unaccent`, so `große` finds `Größe`). Every word of a search is a prefix, case is ignored, all words must occur, `ß` and `ss` find each other, `and` / `or` / `not` are plain words. Snippets mark hits with `\x02` ... `\x03` (brackets occur in book text); the MCP shows them as `[...]`. A page's plain text is its runs in file order (pdftohtml writes reading order): runs on one line joined with a space unless they touch, soft hyphens dropped, a word split by a hyphen at the line end joined again.
 
 ## MCP tools
 
