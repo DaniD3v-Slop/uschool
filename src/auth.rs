@@ -8,7 +8,7 @@
 use std::{
     str::FromStr,
     sync::Mutex,
-    time::{Duration, Instant},
+    time::{Duration, SystemTime},
 };
 
 use axum::{
@@ -72,7 +72,7 @@ struct Oidc {
     redirect: RedirectUrl,
     /// Never follows redirects, as the openidconnect crate asks of its HTTP client.
     http: reqwest::Client,
-    client: Mutex<Option<(Instant, Provider)>>,
+    client: Mutex<Option<(SystemTime, Provider)>>,
 }
 
 #[derive(Clone)]
@@ -162,7 +162,7 @@ impl Auth {
 impl Oidc {
     async fn provider(&self) -> Result<Provider> {
         if let Some((at, provider)) = &*self.client.lock().expect("lock")
-            && at.elapsed() < DISCOVERY_TTL
+            && at.elapsed().is_ok_and(|e| e < DISCOVERY_TTL)
         {
             return Ok(provider.clone());
         }
@@ -174,7 +174,7 @@ impl Oidc {
         let client = CoreClient::from_provider_metadata(meta, self.client_id.clone(), self.secret.clone())
             .set_redirect_uri(self.redirect.clone());
         let provider = Provider { client, end_session };
-        *self.client.lock().expect("lock") = Some((Instant::now(), provider.clone()));
+        *self.client.lock().expect("lock") = Some((SystemTime::now(), provider.clone()));
         Ok(provider)
     }
 

@@ -7,7 +7,7 @@ use std::{
         Arc,
         atomic::{AtomicU64, Ordering},
     },
-    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use serde::{Deserialize, Serialize};
@@ -27,7 +27,7 @@ pub const GRAPH: &str = "https://graph.microsoft.com/.default";
 pub struct Skype {
     token: String,
     chat_service: Url,
-    expires: Instant,
+    expires: SystemTime,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -200,7 +200,7 @@ impl Microsoft {
             let access = self.access.lock().expect("lock");
             access
                 .get(scope)
-                .filter(|(_, exp)| *exp > Instant::now() + Duration::from_secs(120))
+                .filter(|(_, exp)| *exp > SystemTime::now() + Duration::from_secs(120))
                 .map(|(t, _)| t.clone())
         };
         if let Some(token) = cached() {
@@ -235,7 +235,7 @@ impl Microsoft {
             self.save(rotated).await?;
         }
         // Still under the lock: a logout after this clears the token again.
-        let expires = Instant::now() + Duration::from_secs(seconds(&body["expires_in"]));
+        let expires = SystemTime::now() + Duration::from_secs(seconds(&body["expires_in"]));
         self.access.lock().expect("lock").insert(scope, (access.to_owned(), expires));
         Ok(access.to_owned())
     }
@@ -243,7 +243,7 @@ impl Microsoft {
     /// The skype token and the regional chat service base URL, cached until five minutes before expiry.
     pub(super) async fn skype(&self) -> Result<(String, Url)> {
         if let Some(s) = &*self.skype.lock().expect("lock")
-            && s.expires > Instant::now() + Duration::from_secs(300)
+            && s.expires > SystemTime::now() + Duration::from_secs(300)
         {
             return Ok((s.token.clone(), s.chat_service.clone()));
         }
@@ -258,7 +258,7 @@ impl Microsoft {
         };
         let chat_service =
             Url::parse(service).map_err(|_| Error::upstream(Service::Microsoft, 502, "bad chat service URL"))?;
-        let expires = Instant::now() + Duration::from_secs(seconds(&a["tokens"]["expiresIn"]));
+        let expires = SystemTime::now() + Duration::from_secs(seconds(&a["tokens"]["expiresIn"]));
         *self.skype.lock().expect("lock") =
             Some(Skype { token: token.to_owned(), chat_service: chat_service.clone(), expires });
         Ok((token.to_owned(), chat_service))

@@ -2,7 +2,7 @@
 
 use std::{
     sync::{Arc, LazyLock},
-    time::{Duration, Instant},
+    time::{Duration, SystemTime},
 };
 
 use futures_util::{StreamExt, stream};
@@ -206,7 +206,10 @@ impl Microsoft {
     async fn teams_raw(&self) -> Result<Arc<Vec<RawTeam>>> {
         let cached = || {
             let teams = self.teams.lock().expect("lock");
-            teams.as_ref().filter(|(at, _)| at.elapsed() < Duration::from_secs(600)).map(|(_, t)| t.clone())
+            teams
+                .as_ref()
+                .filter(|(at, _)| at.elapsed().is_ok_and(|e| e < Duration::from_secs(600)))
+                .map(|(_, t)| t.clone())
         };
         if let Some(teams) = cached() {
             return Ok(teams);
@@ -236,7 +239,7 @@ impl Microsoft {
             .collect::<Result<_>>()?;
 
         let raw = Arc::new(raw);
-        *self.teams.lock().expect("lock") = Some((Instant::now(), raw.clone()));
+        *self.teams.lock().expect("lock") = Some((SystemTime::now(), raw.clone()));
         Ok(raw)
     }
 

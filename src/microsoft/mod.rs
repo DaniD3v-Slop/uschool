@@ -12,7 +12,7 @@ pub mod teams;
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex},
-    time::Instant,
+    time::SystemTime,
 };
 
 use futures_util::StreamExt;
@@ -68,7 +68,7 @@ pub struct Microsoft {
     user: UserId,
     refresh: Mutex<Option<String>>,
     /// Access tokens per scope with their expiry.
-    access: Mutex<HashMap<&'static str, (String, Instant)>>,
+    access: Mutex<HashMap<&'static str, (String, SystemTime)>>,
     /// Serializes refresh-token exchanges and changes of the stored login, so a rotated refresh token is never used
     /// twice and a logout can't come between a device login's check and its save.
     refreshing: tokio::sync::Mutex<()>,
@@ -77,7 +77,7 @@ pub struct Microsoft {
     me: Mutex<Option<chats::Me>>,
     /// User object id to display name, filled through Graph batches.
     names: Mutex<HashMap<String, String>>,
-    teams: Mutex<Option<(Instant, Arc<Vec<teams::RawTeam>>)>>,
+    teams: Mutex<Option<(SystemTime, Arc<Vec<teams::RawTeam>>)>>,
     /// Serializes team fetches, so concurrent requests wait for one fetch instead of each sending their own.
     teams_fetch: tokio::sync::Mutex<()>,
     /// Ids of the mail folders a conversation view leaves out.
