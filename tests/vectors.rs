@@ -8,11 +8,13 @@ use serde_json::{Value, json};
 use url::Url;
 use wiremock::{Mock, MockServer, Request, ResponseTemplate, matchers::path};
 
-/// A vector along `axis`: texts about light point one way, all others another.
+/// A vector along `axis`: texts about light point one way, all others another. The length tilts it a little, so no
+/// two texts tie.
 fn vector(text: &str) -> Vec<f32> {
     let axis = if ["licht", "sonne", "chlorophyll"].iter().any(|w| text.to_lowercase().contains(w)) { 0 } else { 1 };
     let mut v = vec![0.01; 1024];
     v[axis] = 1.0;
+    v[2] = text.len() as f32 / 100.0;
     v
 }
 
@@ -121,4 +123,33 @@ async fn book_pages_are_found_by_meaning_and_only_by_their_owner() {
         .collect();
     assert_eq!(pages[0], ("book", 2));
     assert_eq!(pages.len(), 2, "the other user's page stays out: {found}");
+}
+
+#[tokio::test]
+async fn vectors_of_another_model_and_of_texts_gone_stay_out_of_the_search() {
+    let mock = embedder().await;
+    let s = server(&mock.uri()).await;
+    file(&s, "drive:b!d:f1", "eins.txt", "Das Chlorophyll fängt Licht.").await;
+    file(&s, "drive:b!d:f2", "zwei.txt", "Die Zelle teilt sich.").await;
+    // Another model put the cell text right onto the query: a search that read its vectors would find it first.
+    let query = pgvector::Vector::from(vector("sonnenstrahlen"));
+    let old = "INSERT INTO embeddings (model, hash, v) VALUES ('old/model', sha256(convert_to('Die Zelle teilt sich.', 'UTF8')), $1)";
+    let c = s.app.db.conn().await.unwrap();
+    c.execute(old, &[&query]).await.unwrap();
+    c.execute("INSERT INTO embeddings (model, hash, v) VALUES ('test/model', 'gone', $1)", &[&query]).await.unwrap();
+    drop(c);
+    tokio::spawn(uschool::search::embed(s.app.clone()));
+
+    let mut found = vec![];
+    for _ in 0..250 {
+        found = ids(&s, "sonnenstrahlen").await;
+        if found.len() == 2 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(found[0], "drive:b!d:f1");
+    let kept: i64 =
+        common::one(&s, "SELECT count(*) FROM embeddings WHERE model = 'old/model' OR hash = 'gone'", &[]).await;
+    assert_eq!(kept, 2);
 }

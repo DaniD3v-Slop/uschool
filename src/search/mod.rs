@@ -21,6 +21,7 @@ pub use extract::Extractor;
 pub use routes::routes;
 pub use sync::{nightly, retry, start};
 pub use vectors::Vectors;
+pub(crate) use vectors::drop_gone;
 
 use crate::{
     App,

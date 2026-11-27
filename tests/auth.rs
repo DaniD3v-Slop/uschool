@@ -234,6 +234,15 @@ async fn a_deleted_account_leaves_nothing_and_its_id_stays_taken() {
     put.headers_mut().insert("cookie", alice.parse().unwrap());
     assert_eq!(s.send(put).await.status(), 204);
     let old = user(&s, "alice").await;
+    // A vector of a text that is still there stays, one of a text gone goes with the account.
+    common::sql(
+        &s,
+        "INSERT INTO docs (hash) VALUES ('d');
+         INSERT INTO chunks (doc_id, n, at, text, hash) SELECT id, 0, '', 'kept', 'kept' FROM docs;
+         INSERT INTO embeddings (model, hash, v) SELECT 'm', h, array_fill(0.1, ARRAY[1024])::vector
+             FROM unnest(ARRAY['kept', 'gone']::bytea[]) h",
+    )
+    .await;
 
     let res = call(&s, "DELETE", "/api/v1/me", &alice).await;
     assert_eq!(res.status(), 204);
@@ -241,6 +250,19 @@ async fn a_deleted_account_leaves_nothing_and_its_id_stays_taken() {
     assert!(!authenticated(&s, &alice).await && authenticated(&s, &bob).await);
     let left: i64 = common::one(&s, "SELECT count(*) FROM item_prefs WHERE user_id = $1", &[&old]).await;
     assert_eq!(left, 0);
+    let vectors: Vec<Vec<u8>> = s
+        .app
+        .db
+        .conn()
+        .await
+        .unwrap()
+        .query("SELECT hash FROM embeddings", &[])
+        .await
+        .unwrap()
+        .iter()
+        .map(|r| r.get(0))
+        .collect();
+    assert_eq!(vectors, [b"kept"]);
 
     let again = login(&s, &idp, "alice").await;
     assert_ne!(user(&s, "alice").await, old);

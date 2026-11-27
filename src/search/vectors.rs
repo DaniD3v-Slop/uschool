@@ -1,11 +1,8 @@
 //! The vector side of the search (AI-written): texts embedded by a text-embeddings-inference service and kept in
-//! Postgres with pgvector by the SHA-256 of the text, so equal text is embedded once for everyone.
+//! Postgres with pgvector by the SHA-256 of the text, so equal text is embedded once for everyone. Vectors of other
+//! models and of texts gone stay: a switch back or a text coming back needs no new embedding.
 
-use std::{
-    collections::HashMap,
-    sync::atomic::{AtomicBool, Ordering},
-    time::Duration,
-};
+use std::{collections::HashMap, sync::Mutex, time::Duration};
 
 use pgvector::Vector;
 use serde::Deserialize;
@@ -28,15 +25,34 @@ const BATCH: usize = 32;
 /// The nearest texts of all users a query reads; the user's own come out of them.
 const NEAREST: i64 = 400;
 
-/// The hash and length of every text with words, from both tables.
+/// The hash and text of every text with words, from both tables.
 const TEXTS: &str = "SELECT hash, text FROM chunks WHERE hash IS NOT NULL AND text <> ''
                      UNION ALL SELECT hash, text FROM book_pages WHERE hash IS NOT NULL AND text <> ''";
+
+/// Drops the vectors of texts no user has anymore. Only a deleted account calls it: a text that is gone for a sync
+/// or two keeps its vectors.
+pub(crate) async fn drop_gone(db: &Db) -> Result<()> {
+    let c = db.conn().await?;
+    hash_texts(&c).await?;
+    let sql = format!("DELETE FROM embeddings WHERE hash NOT IN (SELECT hash FROM ({TEXTS}) t)");
+    c.execute(&sql, &[]).await?;
+    Ok(())
+}
+
+/// Fills in the hash of new texts; Postgres's sha256 is the same SHA-256 of the UTF-8 text.
+async fn hash_texts(c: &deadpool_postgres::Object) -> Result<()> {
+    for table in ["chunks", "book_pages"] {
+        let sql = format!("UPDATE {table} SET hash = sha256(convert_to(text, 'UTF8')) WHERE hash IS NULL");
+        c.execute(&sql, &[]).await?;
+    }
+    Ok(())
+}
 
 pub struct Vectors {
     http: reqwest::Client,
     embedder: Url,
-    /// Whether a pass has dropped the vectors of other models; until then a query has none.
-    ready: AtomicBool,
+    /// The embedder's model as the last pass read it; until then a query has no vectors.
+    model: Mutex<Option<String>>,
     wake: Notify,
 }
 
@@ -49,7 +65,7 @@ impl Vectors {
     pub fn new(embedder: Url) -> reqwest::Result<Self> {
         // A batch of long texts takes a minute on a small CPU.
         let http = reqwest::Client::builder().connect_timeout(Duration::from_secs(5)).timeout(Duration::from_secs(600));
-        Ok(Self { http: http.build()?, embedder, ready: AtomicBool::new(false), wake: Notify::new() })
+        Ok(Self { http: http.build()?, embedder, model: Mutex::default(), wake: Notify::new() })
     }
 
     /// New text came in.
@@ -71,24 +87,16 @@ impl Vectors {
         let info = self.http.get(join(&self.embedder, &["info"], None)).send().await?.error_for_status()?;
         let model = info.json::<Info>().await?.model_id;
         let c = db.conn().await?;
-        // Postgres's sha256 is the same SHA-256 of the UTF-8 text.
-        for table in ["chunks", "book_pages"] {
-            let sql = format!("UPDATE {table} SET hash = sha256(convert_to(text, 'UTF8')) WHERE hash IS NULL");
-            c.execute(&sql, &[]).await?;
-        }
+        hash_texts(&c).await?;
 
-        // Vectors of another model or of texts gone are dropped.
-        c.execute("DELETE FROM embeddings WHERE model <> $1", &[&model]).await?;
-        let sql = format!("DELETE FROM embeddings WHERE hash NOT IN (SELECT hash FROM ({TEXTS}) t)");
-        c.execute(&sql, &[]).await?;
-        self.ready.store(true, Ordering::Relaxed);
+        *self.model.lock().expect("lock") = Some(model.clone());
 
         // Shortest first: most texts are searchable soonest, and a batch of similar lengths pads little.
         let sql = format!(
-            "SELECT hash FROM ({TEXTS}) t WHERE hash NOT IN (SELECT hash FROM embeddings)
+            "SELECT hash FROM ({TEXTS}) t WHERE hash NOT IN (SELECT hash FROM embeddings WHERE model = $1)
              GROUP BY hash ORDER BY min(length(text))"
         );
-        let missing: Vec<Vec<u8>> = c.query(&sql, &[]).await?.iter().map(|r| r.get(0)).collect();
+        let missing: Vec<Vec<u8>> = c.query(&sql, &[&model]).await?.iter().map(|r| r.get(0)).collect();
         if !missing.is_empty() {
             tracing::info!("embedding {} texts", missing.len());
         }
@@ -124,17 +132,18 @@ impl Vectors {
 
     /// The hashes of the texts nearest to `q`, nearest first.
     pub async fn nearest(&self, db: &Db, q: &str) -> Result<Vec<Vec<u8>>> {
-        if !self.ready.load(Ordering::Relaxed) {
-            return Ok(vec![]);
-        }
+        let Some(model) = self.model.lock().expect("lock").clone() else { return Ok(vec![]) };
         // Behind a batch of a running pass it waits: then the words alone answer.
         let v = self.embed(&[q], Some(Duration::from_secs(2))).await?.remove(0);
         let mut c = db.conn().await?;
         let tx = c.transaction().await?;
-        // The index even while the table is small, and as many candidates as hashes asked for. A pass leaves only the
-        // vectors of `model`.
-        tx.batch_execute("SET LOCAL hnsw.ef_search = 400; SET LOCAL enable_seqscan = off").await?;
-        let sql = "SELECT hash FROM embeddings ORDER BY v <=> $1 LIMIT $2";
-        Ok(tx.query(sql, &[&v, &NEAREST]).await?.iter().map(|r| r.get(0)).collect())
+        // The index even while the table is small, and as many candidates as hashes asked for. The scan goes on past
+        // the vectors of other models until it has that many of `model`.
+        tx.batch_execute(
+            "SET LOCAL hnsw.ef_search = 400; SET LOCAL hnsw.iterative_scan = relaxed_order; SET LOCAL enable_seqscan = off",
+        )
+        .await?;
+        let sql = "SELECT hash FROM embeddings WHERE model = $3 ORDER BY v <=> $1 LIMIT $2";
+        Ok(tx.query(sql, &[&v, &NEAREST, &model]).await?.iter().map(|r| r.get(0)).collect())
     }
 }

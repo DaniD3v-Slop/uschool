@@ -12,6 +12,7 @@ use crate::{
     db::{UserId, now},
     error::{Error, Result},
     extract::Path,
+    search,
 };
 
 pub fn routes() -> OpenApiRouter<App> {
@@ -99,5 +100,6 @@ async fn delete_account(State(app): State<App>, jar: CookieJar, user: UserId) ->
             _ => {}
         }
     }
+    search::drop_gone(&app.db).await?;
     Ok((StatusCode::NO_CONTENT, app.auth.sign_out(jar)))
 }
