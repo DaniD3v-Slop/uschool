@@ -77,14 +77,14 @@ impl Extractor {
         Ok(Self { http: http.build()?, url, turn: Semaphore::new(1) })
     }
 
-    /// Waits for the extractor; taken before the download, so files don't wait in memory.
+    /// Waits for the extractor; taken before the download, which streams to it.
     pub async fn turn(&self) -> SemaphorePermit<'_> {
         self.turn.acquire().await.expect("never closed")
     }
 
     /// The file's text. An error when the extractor can't be reached, so the files wait for the next sync.
-    pub async fn read(&self, data: Vec<u8>, f: &Format) -> Result<Read> {
-        let sent = self.http.post(self.url.clone()).header("content-type", f.mime).body(data).send().await;
+    pub async fn read(&self, body: reqwest::Body, f: &Format) -> Result<Read> {
+        let sent = self.http.post(self.url.clone()).header("content-type", f.mime).body(body).send().await;
         let mut res = match sent {
             Ok(res) if res.status().is_success() => res,
             Ok(res) if [StatusCode::UNPROCESSABLE_ENTITY, StatusCode::PAYLOAD_TOO_LARGE].contains(&res.status()) => {

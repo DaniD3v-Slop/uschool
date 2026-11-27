@@ -2,10 +2,16 @@
 //! pages, so a sync after the first fetches only what changed; Moodle lists each course whole. Only new versions of
 //! files with text are downloaded, one at a time. Assignments come with their instructions, so they're stored whole.
 
-use std::{collections::HashSet, time::Duration};
+use std::{
+    collections::HashSet,
+    sync::{Arc, Mutex},
+    task::Poll,
+    time::Duration,
+};
 
 use axum::http::StatusCode;
 use deadpool_postgres::{GenericClient, Transaction};
+use futures_util::StreamExt;
 use postgres_types::ToSql;
 use sha2::{Digest, Sha256};
 
@@ -449,43 +455,37 @@ async fn index(app: &App, user: UserId) -> Result<()> {
         if execute(&app.db, link, &[&user, &id, &version]).await? > 0 {
             continue;
         }
-        // At most about a week apart.
-        let failed = "UPDATE items SET retry_at = $4 + ($5::bigint << least(tries, 10)::int), tries = tries + 1
-                      WHERE user_id = $1 AND ref = $2 AND version = $3";
-        let refused = "UPDATE items SET refused = true WHERE user_id = $1 AND ref = $2 AND version = $3";
         let extractor = app.search.extractor.as_ref();
         let early = match listed {
             How::Extract(_) => Some(extractor.expect("checked by how()").turn().await),
             How::Text(_) => None,
         };
-        let (data, got) = match read(app, user, &id, limit).await {
-            Ok(read) => read,
-            // Graph asks to slow down: the rest waits for the next sync.
-            Err(e @ Error::Upstream { status: 429, .. }) => return Err(e),
-            Err(e) if temporary(&e) => {
-                tracing::debug!("search index of user {}: {e}", user.0);
-                execute(&app.db, failed, &[&user, &id, &version, &now(), &RETRY]).await?;
-                continue;
-            }
-            // Until the file changes, it's found by name only.
+        let opened = match open(app, user, &id).await {
+            Ok(f) => f,
             Err(e) => {
-                tracing::debug!("search index of user {}: {e}", user.0);
-                execute(&app.db, refused, &[&user, &id, &version]).await?;
+                put_off(&app.db, user, &id, &version, e).await?;
                 continue;
             }
         };
         // Teams gives Office files as PDF, also those of a text type like RTF.
-        let downloaded = match how(app, &got.0, &got.1) {
+        let downloaded = match how(app, &opened.mime, &opened.name) {
             Some(h) => h,
             // Without the extractor, a PDF can't be read as text either.
-            None if extract::format(&got.0, &got.1).is_some() => {
-                execute(&app.db, refused, &[&user, &id, &version]).await?;
+            None if extract::format(&opened.mime, &opened.name).is_some() => {
+                execute(&app.db, REFUSED, &[&user, &id, &version]).await?;
                 continue;
             }
             None => listed,
         };
         let doc = match downloaded {
             How::Text(kind) => {
+                let data = match buffer(opened.body, limit).await {
+                    Ok(data) => data,
+                    Err(e) => {
+                        put_off(&app.db, user, &id, &version, e).await?;
+                        continue;
+                    }
+                };
                 tokio::task::spawn_blocking(move || Doc::new(data, kind)).await.expect("chunking panicked")
             }
             How::Extract(f) => {
@@ -494,7 +494,19 @@ async fn index(app: &App, user: UserId) -> Result<()> {
                     Some(_) => None,
                     None => Some(extractor.turn().await),
                 };
-                let hash = key(f.mime, &data);
+                // The download goes to the extractor as it comes, so the file is never whole in memory here.
+                let (body, tally) = Tally::stream(opened.body, f.mime, limit);
+                let read = extractor.read(body, f).await?;
+                let Tally { hash, len, whole } = std::mem::take(&mut *tally.lock().expect("lock"));
+                if len > limit {
+                    execute(&app.db, REFUSED, &[&user, &id, &version]).await?;
+                    continue;
+                }
+                let (Some(hash), true) = (hash, whole) else {
+                    execute(&app.db, FAILED, &[&user, &id, &version, &now(), &RETRY]).await?;
+                    continue;
+                };
+                let hash = hash.finalize().to_vec();
                 // The same content under another name. A doc gone since stays gone: the file waits for the next sync.
                 let known = "UPDATE items SET doc_id = (SELECT id FROM docs WHERE hash = $4)
                              WHERE user_id = $1 AND ref = $2 AND version = $3 AND EXISTS (SELECT 1 FROM docs WHERE hash = $4)";
@@ -502,17 +514,37 @@ async fn index(app: &App, user: UserId) -> Result<()> {
                     continue;
                 }
                 // An unreadable file is stored without text, so it isn't sent again until it changes.
-                match extractor.read(data, f).await? {
+                match read {
                     Read::Parts(parts) => Doc::parts(hash, parts, f),
                     Read::Unreadable => Doc::parts(hash, vec![], f),
                     Read::Failed => {
-                        execute(&app.db, failed, &[&user, &id, &version, &now(), &RETRY]).await?;
+                        execute(&app.db, FAILED, &[&user, &id, &version, &now(), &RETRY]).await?;
                         continue;
                     }
                 }
             }
         };
         store(&app.db, user, &id, &version, &doc).await?;
+    }
+    Ok(())
+}
+
+// At most about a week apart.
+const FAILED: &str = "UPDATE items SET retry_at = $4 + ($5::bigint << least(tries, 10)::int), tries = tries + 1
+                      WHERE user_id = $1 AND ref = $2 AND version = $3";
+const REFUSED: &str = "UPDATE items SET refused = true WHERE user_id = $1 AND ref = $2 AND version = $3";
+
+/// After a failed download, a file waits for the next sync if that may help, else until it changes; it's found by
+/// name only meanwhile. Graph asking to slow down stops the sync: the rest waits for the next one.
+async fn put_off(db: &Db, user: UserId, id: &str, version: &str, e: Error) -> Result<()> {
+    if let Error::Upstream { status: 429, .. } = e {
+        return Err(e);
+    }
+    tracing::debug!("search index of user {}: {e}", user.0);
+    if temporary(&e) {
+        execute(db, FAILED, &[&user, &id, &version, &now(), &RETRY]).await?;
+    } else {
+        execute(db, REFUSED, &[&user, &id, &version]).await?;
     }
     Ok(())
 }
@@ -530,19 +562,55 @@ fn temporary(e: &Error) -> bool {
     }
 }
 
-/// The file's content with the type and name it came as.
-async fn read(app: &App, user: UserId, id: &str, limit: usize) -> Result<(Vec<u8>, (String, String))> {
+async fn open(app: &App, user: UserId, id: &str) -> Result<file::Opened> {
     let id = FileId::try_from(id.to_owned()).map_err(|_| Error::bad_id())?;
-    let mut f = file::open_file(app, user, id).await?;
+    file::open_file(app, user, id).await
+}
+
+async fn buffer(mut body: reqwest::Response, limit: usize) -> Result<Vec<u8>> {
     let mut data = vec![];
-    while let Some(chunk) = f.body.chunk().await? {
+    while let Some(chunk) = body.chunk().await? {
         data.extend_from_slice(&chunk);
         if data.len() > limit {
             return Err(Error::bad("Too large to index"));
         }
     }
-    Ok((data, (f.mime, f.name)))
+    Ok(data)
 }
+
+/// A download on its way to the extractor: its size so far, and its key, final once it went out whole.
+#[derive(Default)]
+struct Tally {
+    hash: Option<Sha256>,
+    len: usize,
+    whole: bool,
+}
+
+impl Tally {
+    /// The body to send; a download past `limit` stops with an error.
+    fn stream(res: reqwest::Response, reader: &str, limit: usize) -> (reqwest::Body, Arc<Mutex<Tally>>) {
+        let hash = Sha256::new().chain_update(reader).chain_update([0]);
+        let tally = Arc::new(Mutex::new(Tally { hash: Some(hash), ..Default::default() }));
+        let (counted, ended) = (tally.clone(), tally.clone());
+        let chunks = res.bytes_stream().map(move |chunk| {
+            let chunk = chunk?;
+            let mut t = counted.lock().expect("lock");
+            t.len += chunk.len();
+            if t.len > limit {
+                return Err(BoxError::from("too large to index"));
+            }
+            t.hash.as_mut().expect("taken only after the upload").update(&chunk);
+            Ok(chunk)
+        });
+        let end = futures_util::stream::poll_fn(move |_| {
+            ended.lock().expect("lock").whole = true;
+            Poll::Ready(None)
+        });
+        (reqwest::Body::wrap_stream(chunks.chain(end)), tally)
+    }
+}
+
+type BoxError = Box<dyn std::error::Error + Send + Sync>;
 
 /// A file's content as the index stores it.
 struct Doc {
