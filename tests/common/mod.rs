@@ -24,6 +24,7 @@ pub struct Server {
     pub router: Router,
     pub app: uschool::App,
     pub dir: TempDir,
+    pub db: Database,
 }
 
 /// A server with the given extra settings, e.g. `["--canonical-host", "school.example"]`; `APP_AUTH=none` unless set.
@@ -36,7 +37,7 @@ pub async fn server_with(args: &[&str], tweak: impl FnOnce(&mut Config)) -> Serv
     let data = dir.path().join("data").to_string_lossy().into_owned();
     let web = dir.path().join("web").to_string_lossy().into_owned();
     let db = database().await;
-    let mut argv = vec!["uschool", "--data-dir", &data, "--web-dir", &web, "--database-url", &db];
+    let mut argv = vec!["uschool", "--data-dir", &data, "--web-dir", &web, "--database-url", &db.url];
     if !args.contains(&"--app-auth") {
         argv.extend(["--app-auth", "none"]);
     }
@@ -44,17 +45,39 @@ pub async fn server_with(args: &[&str], tweak: impl FnOnce(&mut Config)) -> Serv
     let mut config = Config::try_parse_from(argv).unwrap();
     tweak(&mut config);
     let app = uschool::App::new(config).await.unwrap();
-    Server { router: uschool::router(app.clone()), app, dir }
+    Server { router: uschool::router(app.clone()), app, dir, db }
+}
+
+/// A test's own database; it goes when the test ends.
+pub struct Database {
+    pub url: String,
+    name: String,
 }
 
 /// A new empty database, so tests don't see each other's rows.
-pub async fn database() -> String {
-    let base = std::env::var("TEST_DATABASE_URL").expect("TEST_DATABASE_URL names a Postgres with pgvector");
-    let (pg, conn) = tokio_postgres::connect(&base, NoTls).await.unwrap();
-    tokio::spawn(conn);
+pub async fn database() -> Database {
     let name = format!("t{}", rand::random::<u64>());
-    pg.batch_execute(&format!("CREATE DATABASE {name}")).await.unwrap();
-    format!("{base} dbname={name}")
+    admin(format!("CREATE DATABASE {name}")).await;
+    Database { url: format!("{} dbname={name}", base()), name }
+}
+
+fn base() -> String {
+    std::env::var("TEST_DATABASE_URL").expect("TEST_DATABASE_URL names a Postgres with pgvector")
+}
+
+async fn admin(sql: String) {
+    let (pg, conn) = tokio_postgres::connect(&base(), NoTls).await.unwrap();
+    tokio::spawn(conn);
+    pg.batch_execute(&sql).await.unwrap();
+}
+
+impl Drop for Database {
+    /// On a thread of its own: the test's runtime may be the one ending.
+    fn drop(&mut self) {
+        let sql = format!("DROP DATABASE {} WITH (FORCE)", self.name);
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        std::thread::spawn(move || rt.block_on(admin(sql))).join().unwrap();
+    }
 }
 
 /// The first column of the one row `sql` answers.

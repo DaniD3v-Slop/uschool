@@ -342,7 +342,7 @@ async fn oidc_needs_its_settings() {
     let dir = tempfile::tempdir().unwrap();
     let data = dir.path().to_string_lossy().into_owned();
     let db = common::database().await;
-    let argv = ["uschool", "--data-dir", &data, "--database-url", &db];
+    let argv = ["uschool", "--data-dir", &data, "--database-url", &db.url];
     let config = <uschool::config::Config as clap::Parser>::try_parse_from(argv).unwrap();
     let err = uschool::App::new(config).await.err().unwrap();
     assert!(err.to_string().contains("OIDC_ISSUER"), "{err}");
