@@ -310,3 +310,41 @@ async fn a_bad_path_gets_the_json_error() {
     assert_eq!(res.status(), 400);
     assert_eq!(body_json(res).await["error"], "bad_request");
 }
+
+#[tokio::test]
+async fn a_book_whose_files_are_gone_downloads_them_again() {
+    let f = fake().await;
+    accepts(&f).await;
+    assert_eq!(connect(&f, "pw").await, 204);
+    assert_eq!(download(&f).await["state"], "ready");
+
+    // A volume restored from before the download.
+    let user = common::local_user(&f.s).await.0.to_string();
+    std::fs::remove_dir_all(f.s.app.config.data_dir.join("books").join(&user).join("1")).unwrap();
+    let book = body_json(f.s.get("/api/v1/books/1").await).await;
+    assert_eq!(book["state"], "partial", "{book}");
+    assert_eq!(hits(&f, "/api/v1/books/search?q=kapitel").await.len(), 1);
+
+    assert_eq!(download(&f).await["state"], "ready");
+    assert_eq!(f.s.get("/api/v1/books/1/pages/1.svg").await.status(), 200);
+}
+
+#[tokio::test]
+async fn the_start_drops_files_no_book_has() {
+    let f = fake().await;
+    accepts(&f).await;
+    assert_eq!(connect(&f, "pw").await, 204);
+    assert_eq!(download(&f).await["state"], "ready");
+
+    // A database restored from before these books.
+    let books = f.s.app.config.data_dir.join("books");
+    let user = books.join(common::local_user(&f.s).await.0.to_string());
+    for dir in [user.join("99/p"), books.join("424242/5")] {
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("1.svg"), "<svg/>").unwrap();
+    }
+    uschool::App::new(f.s.app.config.clone()).await.unwrap();
+
+    assert!(user.join("1/p/1.svg").is_file());
+    assert!(!user.join("99").exists() && !books.join("424242").exists());
+}

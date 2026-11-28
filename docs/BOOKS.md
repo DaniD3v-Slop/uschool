@@ -90,6 +90,7 @@ Text only: figures, tables drawn as graphics and layout are not in it.
 | `books` | per user and book: code, title, publisher, state, error, placement version, `pages[] {label, w, h}`, `toc[]` |
 | `book_pages`, `book_pages_fts` | text runs, plain text and the full text index |
 | `DATA_DIR/books/<user>/<id>/p/<n>.svg`, `cover.jpg` | pages, cover |
+| `DATA_DIR/books/<user>/<id>/complete` | written last when every page is there; a ready book without it is `partial` and downloads again when opened. Folders without a `books` row go at the start |
 
 The books are the users' own licences, for their own use: book pages and text never go into commits, docs, memories or artifacts.
 

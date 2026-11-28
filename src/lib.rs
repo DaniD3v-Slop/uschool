@@ -88,12 +88,14 @@ impl App {
         let chat_http = client().redirect(reqwest::redirect::Policy::none()).build()?;
 
         let uploads = uploads::Uploads::new(config.data_dir.join("uploads"));
+        let books = books::Books::new(&config, db.clone());
+        books.sweep().await?;
         Ok(Self(Arc::new(Inner {
             auth: auth::Auth::new(&config, &db).await?,
             ms: microsoft::Accounts::new(http, chat_http, config.upstreams.clone(), db.clone()),
             untis: untis::Untis::new(config.upstreams.clone(), db.clone())?,
             moodle: moodle::Moodle::new(&config, db.clone(), uploads.clone())?,
-            books: books::Books::new(&config, db.clone()),
+            books,
             search: search::Search::new(
                 db.clone(),
                 config.extract_url.clone().map(search::Extractor::new).transpose()?,

@@ -3,7 +3,9 @@
 //! sent again while the server runs, and the next one waits a minute, because digi4school locks accounts.
 //!
 //! A downloaded book is a row in `books`, its pages' text in `book_pages` (searched through FTS5), and its page
-//! SVGs and cover under DATA_DIR/books/<user>/<book>/.
+//! SVGs and cover under DATA_DIR/books/<user>/<book>/. The files are only a copy of digi4school: a book counts as
+//! downloaded when its row says so and its folder has the `complete` mark the download writes last, so a book whose
+//! files are gone downloads them again, and files without a row go at the start.
 
 mod download;
 pub mod place;
@@ -418,7 +420,37 @@ impl Books {
         self.book_dir(user, id).join("cover.jpg")
     }
 
+    fn complete_file(&self, user: UserId, id: i64) -> PathBuf {
+        self.book_dir(user, id).join("complete")
+    }
+
+    /// Drops the folders of books without a row. Only at the start, before a download can make a folder for a row
+    /// this has not read.
+    pub async fn sweep(&self) -> Result<()> {
+        let sql = "SELECT user_id, id FROM books";
+        let rows = self.db.conn().await?.query(sql, &[]).await?;
+        let kept: HashSet<(i64, i64)> = rows.iter().map(|r| (r.get::<_, UserId>(0).0, r.get(1))).collect();
+        let Ok(users) = std::fs::read_dir(&self.root) else { return Ok(()) };
+        for user in users {
+            let user = user?;
+            let Some(uid) = user.file_name().to_str().and_then(|n| n.parse::<i64>().ok()) else { continue };
+            let mut left = false;
+            for book in std::fs::read_dir(user.path())? {
+                let book = book?;
+                match book.file_name().to_str().and_then(|n| n.parse::<i64>().ok()) {
+                    Some(id) if !kept.contains(&(uid, id)) => tokio::fs::remove_dir_all(book.path()).await?,
+                    _ => left = true,
+                }
+            }
+            if !left {
+                tokio::fs::remove_dir(user.path()).await?;
+            }
+        }
+        Ok(())
+    }
+
     fn local_state(&self, user: UserId, id: i64, stored: Option<&Summary>) -> State {
+        let gone = stored.is_some_and(|s| s.state == "ready") && !self.complete_file(user, id).is_file();
         let pages = stored.map_or(0, |s| s.pages as usize);
         let mut out = State {
             state: match stored.map(|s| s.state.as_str()) {
@@ -433,7 +465,10 @@ impl Books {
             error: stored.and_then(|s| s.error.clone()),
             text: stored.is_some_and(|s| s.has_text),
         };
-        if out.state == Progress::Ready {
+        if gone {
+            out.state = if out.text { Progress::Partial } else { Progress::Error };
+            out.error.get_or_insert_with(|| "The pages are gone".into());
+        } else if out.state == Progress::Ready {
             out.done = pages;
         }
         match self.jobs.progress(user, id) {
@@ -516,7 +551,8 @@ impl Books {
     /// download needs the account's shelf, so without a session it is 409.
     pub async fn open(&self, user: UserId, id: i64) -> Result<Book> {
         let stored = self.stored(user, id).await?;
-        let current = stored.as_ref().is_some_and(|s| s.summary.state == "ready" && s.summary.place == download::PLACE);
+        let current = stored.as_ref().is_some_and(|s| s.summary.state == "ready" && s.summary.place == download::PLACE)
+            && self.complete_file(user, id).is_file();
         if !current {
             let shelf = self.remote_shelf(user, false).await?;
             let book = shelf.iter().find(|b| b.id == id).ok_or_else(|| not_found("No such book on the shelf"))?;
@@ -526,15 +562,17 @@ impl Books {
         self.book(user, id).await
     }
 
-    /// Drops a downloaded book: its rows, its text and its files.
+    /// Drops a downloaded book: its files, then its rows and its text. A stop between the two leaves a row without
+    /// files, which downloads again.
     pub async fn remove(&self, user: UserId, id: i64) -> Result<()> {
         self.jobs.stop(user, id);
+        match tokio::fs::remove_dir_all(self.book_dir(user, id)).await {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
+            _ => {}
+        }
         let sql = "DELETE FROM books WHERE user_id = $1 AND id = $2";
         self.db.conn().await?.execute(sql, &[&user, &id]).await?;
-        match tokio::fs::remove_dir_all(self.book_dir(user, id)).await {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
-            _ => Ok(()),
-        }
+        Ok(())
     }
 
     /// The page's text runs, `[x, top, width, height, text]` in SVG coordinates.

@@ -304,6 +304,9 @@ impl Books {
         let (state, error) =
             if missing == 0 { ("ready", None) } else { ("error", Some(format!("{missing} pages missing"))) };
         let set = "UPDATE books SET pages = $3, state = $4, error = $5, place = $6 WHERE user_id = $1 AND id = $2";
+        if missing == 0 {
+            write(&self.complete_file(user, id), b"").await?;
+        }
         let c = self.db.conn().await?;
         c.execute(set, &[&user, &id, &json(&pages(&slots)), &state, &error, &PLACE]).await?;
         Ok(())
