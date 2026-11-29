@@ -98,7 +98,11 @@ impl App {
             books,
             search: search::Search::new(
                 db.clone(),
-                config.extract_url.clone().map(search::Extractor::new).transpose()?,
+                config
+                    .extract_url
+                    .clone()
+                    .map(|u| search::Extractor::new(u, config.extract_token.clone()))
+                    .transpose()?,
                 config.embed_url.clone().map(search::Vectors::new).transpose()?,
             ),
             uploads,

@@ -496,7 +496,7 @@ async fn index(app: &App, user: UserId) -> Result<()> {
                 };
                 // The download goes to the extractor as it comes, so the file is never whole in memory here.
                 let (body, tally) = Tally::stream(opened.body, f.mime, limit);
-                let read = extractor.read(body, f).await?;
+                let read = extractor.read(body).await?;
                 let Tally { hash, len, whole } = std::mem::take(&mut *tally.lock().expect("lock"));
                 if len > limit {
                     execute(&app.db, REFUSED, &[&user, &id, &version]).await?;

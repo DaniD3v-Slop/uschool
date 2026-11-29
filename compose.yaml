@@ -15,7 +15,8 @@ services:
       MOODLE_URL: ${MOODLE_URL:-https://moodle.spengergasse.at/}
       BOOK_QUOTA_GB: ${BOOK_QUOTA_GB:-10}
       RAG_FILE_LIMIT: ${RAG_FILE_LIMIT:-50}
-      EXTRACT_URL: http://extract:8001
+      EXTRACT_URL: http://extract:8000
+      EXTRACT_TOKEN: ${EXTRACT_TOKEN:?set EXTRACT_TOKEN in .env}
       DATABASE_URL: postgres://postgres@db/postgres
       # Set with `--profile rag`, to also search by meaning.
       EMBED_URL: ${EMBED_URL:-}
@@ -35,17 +36,15 @@ services:
 
   # Reads PDF and Office files for the search, without internet or disk.
   extract:
-    build: .
-    entrypoint: [/uschool-extract]
+    image: ghcr.io/xberg-io/xberg:1.5.4-core@sha256:36b2612f5c17a62430d5b240ab1ee3b939c76f6a1ceea1c79cb06bbf69798a8b
     restart: unless-stopped
     environment:
-      RAG_FILE_LIMIT: ${RAG_FILE_LIMIT:-50}
+      XBERG_API_TOKEN: ${EXTRACT_TOKEN:?set EXTRACT_TOKEN in .env}
     networks: [extract]
     read_only: true
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
-    mem_limit: 512m
-    pids_limit: 64
+    mem_limit: 1g
     logging:
       driver: local
 

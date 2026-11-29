@@ -5,6 +5,7 @@ rust_base := "docker.io/library/rust:1-trixie"
 rust := "localhost/slop-evaluate-uschool-rust"
 node := "docker.io/library/node:24-trixie-slim"
 pg := "docker.io/pgvector/pgvector:0.8.7-pg18-trixie"
+xberg := "ghcr.io/xberg-io/xberg:1.5.4-core@sha256:36b2612f5c17a62430d5b240ab1ee3b939c76f6a1ceea1c79cb06bbf69798a8b"
 cargo_volumes := "-v slop-evaluate-uschool-cargo:/usr/local/cargo/registry -v slop-evaluate-uschool-target:/target -e CARGO_TARGET_DIR=/target -e CARGO_BUILD_JOBS=8"
 
 # The Rust image with clippy and rustfmt.
@@ -82,5 +83,5 @@ local-services:
 local: (container local_image) backup
     podman rm -f uschool-local uschool-local-extract
     podman network exists uschool-local-extract || podman network create --internal uschool-local-extract
-    podman run -d --name uschool-local-extract --network uschool-local-extract --read-only --cap-drop ALL --security-opt no-new-privileges --memory 512m --entrypoint /uschool-extract {{local_image}}
-    podman run -d --name uschool-local --network uschool-local,uschool-local-extract,uschool-local-rag --read-only --cap-drop ALL --security-opt no-new-privileges --memory 512m -p 127.0.0.1:8788:8000 -v school-local-data:/data -e APP_AUTH=none -e SECURE_COOKIES=0 -e PUBLIC_URL=http://127.0.0.1:8788 -e EXTRACT_URL=http://uschool-local-extract:8001 {{ if embed_url != "" { "-e EMBED_URL=" + embed_url } else { "" } }} -e DATABASE_URL=postgres://postgres@uschool-local-postgres/postgres {{local_image}}
+    podman run -d --name uschool-local-extract --network uschool-local-extract --read-only --cap-drop ALL --security-opt no-new-privileges --memory 1g -e XBERG_API_TOKEN=local {{xberg}}
+    podman run -d --name uschool-local --network uschool-local,uschool-local-extract,uschool-local-rag --read-only --cap-drop ALL --security-opt no-new-privileges --memory 512m -p 127.0.0.1:8788:8000 -v school-local-data:/data -e APP_AUTH=none -e SECURE_COOKIES=0 -e PUBLIC_URL=http://127.0.0.1:8788 -e EXTRACT_URL=http://uschool-local-extract:8000 -e EXTRACT_TOKEN=local {{ if embed_url != "" { "-e EMBED_URL=" + embed_url } else { "" } }} -e DATABASE_URL=postgres://postgres@uschool-local-postgres/postgres {{local_image}}

@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 use url::Url;
 use wiremock::{
     Mock, MockServer, ResponseTemplate,
-    matchers::{body_string, body_string_contains, header, method, path, query_param},
+    matchers::{body_string_contains, header, method, path, query_param},
 };
 
 const DRIVE: &str = "/graph/drives/b!d";
@@ -30,7 +30,13 @@ async fn both() -> (MockServer, common::Server) {
     (mock, s)
 }
 
-/// The same with the extractor at `extract`, a path on the mock server or another address.
+/// Xberg's answer for one file with these pages.
+fn read(pages: &[(u32, &str)]) -> serde_json::Value {
+    let pages: Vec<_> = pages.iter().map(|(n, t)| json!({"page_number": n, "content": t})).collect();
+    json!({"results": [{"content": "", "pages": pages}]})
+}
+
+/// The same with the extractor at `extract`, the address of Xberg's server: a path on the mock server or another one.
 async fn with_extractor(extract: Option<&str>) -> (MockServer, common::Server) {
     let mock = MockServer::start().await;
     let base = mock.uri();
@@ -42,6 +48,7 @@ async fn with_extractor(extract: Option<&str>) -> (MockServer, common::Server) {
         c.upstreams.assignments = url("/edu/");
         c.moodle_url = url("/");
         c.extract_url = extract.map(|e| if e.starts_with('/') { url(e) } else { Url::parse(e).unwrap() });
+        c.extract_token = Some("xt".into());
     })
     .await;
     s.app.db.set_login(common::local_user(&s).await, "microsoft", &json!({"refresh_token": "rt"})).await.unwrap();
@@ -244,22 +251,25 @@ async fn pdf_and_slides(mock: &MockServer) {
 
 #[tokio::test]
 async fn pdf_text_is_found_on_its_page_and_unreadable_files_are_not_sent_again() {
-    let (mock, s) = with_extractor(Some("/extract")).await;
+    let (mock, s) = with_extractor(Some("/")).await;
     pdf_and_slides(&mock).await;
     // Teams gives Office files as PDF.
-    let pages = json!([{"page": 1, "text": "Einleitung"}, {"page": 2, "text": "Die Photosynthese braucht Licht."}]);
+    let pages = read(&[(1, "Einleitung"), (2, "Die Photosynthese braucht Licht.")]);
     Mock::given(method("POST"))
         .and(path("/extract"))
-        .and(header("content-type", "application/pdf"))
-        .and(body_string("PK slides"))
+        .and(header("authorization", "Bearer xt"))
+        .and(body_string_contains("PK slides"))
+        .and(body_string_contains(r#""extract_pages":true"#))
         .respond_with(ResponseTemplate::new(200).set_body_json(pages))
         .expect(1)
         .mount(&mock)
         .await;
     Mock::given(method("POST"))
         .and(path("/extract"))
-        .and(body_string("%PDF-1.7 skript"))
-        .respond_with(ResponseTemplate::new(422))
+        .and(body_string_contains("%PDF-1.7 skript"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(json!({"results": [], "errors": [{"error_type": "parsing"}]})),
+        )
         .expect(1)
         .mount(&mock)
         .await;
@@ -326,11 +336,11 @@ async fn a_sync_follows_the_delta_and_drops_gone_files_and_their_text() {
 
 #[tokio::test]
 async fn status_counts_the_files_by_how_far_they_are() {
-    let (mock, s) = with_extractor(Some("/extract")).await;
+    let (mock, s) = with_extractor(Some("/")).await;
     pdf_and_slides(&mock).await;
     Mock::given(path("/extract"))
-        .and(body_string("%PDF-1.7 skript"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!([{"page": 1, "text": "Atmung"}])))
+        .and(body_string_contains("%PDF-1.7 skript"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(read(&[(1, "Atmung")])))
         .mount(&mock)
         .await;
     Mock::given(path("/extract")).respond_with(ResponseTemplate::new(422)).mount(&mock).await;
@@ -355,7 +365,7 @@ async fn status_counts_the_files_by_how_far_they_are() {
 
 #[tokio::test]
 async fn failed_files_wait_before_the_next_try_and_refused_ones_until_they_change() {
-    let (mock, s) = with_extractor(Some("/extract")).await;
+    let (mock, s) = with_extractor(Some("/")).await;
     pdf_and_slides(&mock).await;
     Mock::given(path(format!("{DRIVE}/items/f3/content")))
         .respond_with(ResponseTemplate::new(404))
@@ -373,7 +383,7 @@ async fn failed_files_wait_before_the_next_try_and_refused_ones_until_they_chang
 
 #[tokio::test]
 async fn a_text_file_that_comes_as_pdf_is_read_as_pdf() {
-    let (mock, s) = with_extractor(Some("/extract")).await;
+    let (mock, s) = with_extractor(Some("/")).await;
     let items =
         json!([{"id": "root", "name": "root", "folder": {}, "root": {}}, file("f4", "Brief.rtf", "text/rtf", "h4")]);
     Mock::given(path(format!("{DRIVE}/root/delta")))
@@ -387,9 +397,8 @@ async fn a_text_file_that_comes_as_pdf_is_read_as_pdf() {
         .mount(&mock)
         .await;
     // Pages count from 1: a 0 is no page.
-    let pages = json!([{"page": 0, "text": "Sehr geehrte Eltern"}]);
+    let pages = read(&[(0, "Sehr geehrte Eltern")]);
     Mock::given(path("/extract"))
-        .and(header("content-type", "application/pdf"))
         .respond_with(ResponseTemplate::new(200).set_body_json(pages))
         .expect(1)
         .mount(&mock)
@@ -559,7 +568,7 @@ async fn pages_neither_repeat_nor_skip_hits() {
 
 #[tokio::test]
 async fn the_same_bytes_read_two_ways_are_two_texts() {
-    let (mock, s) = with_extractor(Some("/extract")).await;
+    let (mock, s) = with_extractor(Some("/")).await;
     let items = json!([{"id": "root", "name": "root", "folder": {}, "root": {}},
         file("f5", "Notiz.txt", "text/plain", "h5"), file("f6", "Scan.pdf", "application/pdf", "h6")]);
     Mock::given(path(format!("{DRIVE}/root/delta")))
@@ -576,7 +585,7 @@ async fn the_same_bytes_read_two_ways_are_two_texts() {
             .await;
     }
     Mock::given(path("/extract"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!([{"page": 1, "text": "Sehr geehrte Eltern"}])))
+        .respond_with(ResponseTemplate::new(200).set_body_json(read(&[(1, "Sehr geehrte Eltern")])))
         .expect(1)
         .mount(&mock)
         .await;

@@ -55,9 +55,13 @@ pub struct Config {
     #[arg(long, env = "RAG_FILE_LIMIT", default_value_t = 50)]
     pub rag_file_limit: usize,
 
-    /// The `uschool-extract` service that reads PDF and Office files for the search; without it, only text files.
+    /// Xberg's server, which reads PDF and Office files for the search; without it, only text files.
     #[arg(long, env = "EXTRACT_URL")]
     pub extract_url: Option<Url>,
+
+    /// The token Xberg's server was started with (`XBERG_API_TOKEN`).
+    #[arg(long, env = "EXTRACT_TOKEN", hide_env_values = true)]
+    pub extract_token: Option<String>,
 
     /// The text-embeddings-inference service for the search's vectors; without it, the search is full text only.
     #[arg(long, env = "EMBED_URL")]

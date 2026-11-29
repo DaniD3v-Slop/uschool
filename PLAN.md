@@ -50,8 +50,8 @@ AI-written (fullslop mode).
     when the service says their content changed, through its change feed or content hash (2026-11-25).
   - Indexing must not turn into stale serving: what the user opens is always fetched fresh.
   - File text extraction runs in a container or a light sandbox.
-  - Extraction: Xberg with only its `pdf`, `office` and `excel` features, no OCR, compiled into the school binary and run as
-    `school extract` in its own container from the same image (2026-11-25).
+  - Extraction: Xberg's own prebuilt server image (`xberg:<version>-core`, about 230 MB) in its own container, not
+    an extractor of our own, on its default port; no OCR for now and no cache (2026-11-30).
   - Identical documents (books, class files) are stored and embedded once by content hash and shared; a user reaches
     one only through a link row their own sync created (2026-11-25).
   - The file size limit is configurable (`RAG_FILE_LIMIT`) (2026-11-25).
@@ -205,9 +205,10 @@ AI-written (fullslop mode).
   - Search API (fullslop): `GET /api/v1/search` returns `{kind, id, title, course, place, at, page, snippet,
     modified}` hits, the website's ids rather than MCP refs; the MCP `search` turns them into refs. Books are
     searched in `book_pages_fts` directly, not copied into `chunks`. Hidden courses are left out unless asked for.
-  - Extractor (fullslop): a second binary, `uschool-extract`, in the same image rather than a `uschool extract`
-    subcommand, so Xberg stays out of the server's build and tests. It runs as a second compose service on an
-    internal network without internet, read-only, 512 MB; the server posts a file and gets `[{page, text}]` back.
+  - Extractor: a second compose service on an internal network without internet, read-only, 1 GB, with a token
+    (`EXTRACT_TOKEN`) though only the server reaches it (2026-11-30). The server posts each file to `/extract` as
+    an unknown type, so Xberg goes by the bytes, with the limits and per-page output in the request's config, and
+    cuts the text at 8 MB.
     No container socket for the server. Without `EXTRACT_URL` only text files are read.
   - Slices: (1) schema, reconciler for Teams class files and Moodle course files, books linked from `book_pages`,
     FTS5 search behind `GET /api/v1/search` and the MCP `search`; (2) the extractor service; (3) the embedder in

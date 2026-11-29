@@ -13,11 +13,11 @@ COPY crates crates
 COPY migrations migrations
 COPY src src
 RUN --mount=type=cache,target=/usr/local/cargo/registry --mount=type=cache,target=/src/target \
-    cargo build --release --locked -p uschool -p uschool-extract && cp target/release/uschool target/release/uschool-extract / && mkdir /data
+    cargo build --release --locked -p uschool && cp target/release/uschool / && mkdir /data
 
 # Only glibc and libgcc at run time: rustls needs nothing else (AI-written).
 FROM gcr.io/distroless/cc-debian13
-COPY --from=server /uschool /uschool-extract /
+COPY --from=server /uschool /
 COPY --from=web /web/dist /app/web
 # The Python image's uid, so an existing data volume stays writable.
 COPY --from=server --chown=1000:1000 /data /data
