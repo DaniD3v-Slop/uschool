@@ -80,8 +80,8 @@ local-services:
     podman start uschool-local-postgres 2>/dev/null || podman run -d --name uschool-local-postgres --network uschool-local-rag --memory 1g -e POSTGRES_HOST_AUTH_METHOD=trust -v school-local-vectors:/var/lib/postgresql {{pg}}
     until podman exec uschool-local-postgres pg_isready -q -U postgres; do sleep 1; done
 
-# Rebuilds the local instance at http://127.0.0.1:8788 on the same data, after a backup.
-local: (container local_image) backup
+# Rebuilds the local instance at http://127.0.0.1:8788 on the same data.
+local: (container local_image) local-services
     podman rm -f uschool-local uschool-local-extract
     podman network exists uschool-local-extract || podman network create --internal uschool-local-extract
     podman run -d --name uschool-local-extract --network uschool-local-extract --read-only --cap-drop ALL --security-opt no-new-privileges --memory 1g -e XBERG_API_TOKEN=local {{xberg}}
