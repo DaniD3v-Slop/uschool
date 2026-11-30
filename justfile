@@ -63,10 +63,11 @@ embed_url := env("EMBED_URL", "")
 # each. They hold every school login, so the files are private.
 backup: local-services
     mkdir -p -m 700 {{backups}}
-    podman exec uschool-local-postgres pg_dump -U postgres -Fc postgres > {{backups}}/{{stamp}}.dump
+    # A failed backup leaves only a `.part` file, which the rotation below doesn't count.
+    podman exec uschool-local-postgres pg_dump -U postgres -Fc postgres > {{backups}}/{{stamp}}.dump.part
+    mv {{backups}}/{{stamp}}.dump.part {{backups}}/{{stamp}}.dump
     podman stop --ignore uschool-local
-    podman volume export school-local-data -o {{backups}}/{{stamp}}.tar
-    podman start uschool-local 2>/dev/null || true
+    podman volume export school-local-data -o {{backups}}/{{stamp}}.tar.part; s=$?; podman start uschool-local 2>/dev/null; [ $s = 0 ] && mv {{backups}}/{{stamp}}.tar.part {{backups}}/{{stamp}}.tar
     chmod 600 {{backups}}/2*
     ls -t {{backups}}/2*.dump | tail -n +6 | xargs -r rm
     ls -t {{backups}}/2*.tar | tail -n +6 | xargs -r rm
