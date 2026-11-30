@@ -78,6 +78,7 @@ local-services:
     podman network exists uschool-local || podman network create uschool-local
     podman network exists uschool-local-rag || podman network create --internal uschool-local-rag
     podman start uschool-local-postgres 2>/dev/null || podman run -d --name uschool-local-postgres --network uschool-local-rag --memory 1g -e POSTGRES_HOST_AUTH_METHOD=trust -v school-local-vectors:/var/lib/postgresql {{pg}}
+    until podman exec uschool-local-postgres pg_isready -q -U postgres; do sleep 1; done
 
 # Rebuilds the local instance at http://127.0.0.1:8788 on the same data, after a backup.
 local: (container local_image) backup
