@@ -40,7 +40,7 @@ import {
   type MoodleModule,
 } from '@/lib/moodle'
 import { ChoiceBody, PublicationBody } from '@/routes/moodle-choice'
-import { cn } from '@/lib/utils'
+import { cn, useStoredOpen } from '@/lib/utils'
 import { MoodleAssignmentView } from '@/routes/moodle-assignment'
 
 /** Reload: a fresh read of Moodle's home empties the server cache, then everything on screen is read again. */
@@ -230,7 +230,7 @@ export function CoursePage() {
                 {course.isError && !course.data && <ErrorView error={course.error} retry={() => void course.refetch()} />}
                 {course.isPending && Array.from({ length: 8 }, (_, i) => <Skeleton key={i} className="mt-2 h-10 rounded-lg" />)}
                 {due.length > 0 && (
-                  <Card title="Open">
+                  <Card title="Open" fold={`moodle-due:${id}`}>
                     {due.map((d) => (
                       <DueRow key={d.url} d={d} />
                     ))}
@@ -258,12 +258,13 @@ export function CoursePage() {
   )
 }
 
-/** A course section the way Moodle shows it: a card with its name, folding on a click on the heading. */
-function Card({ title, children }: { title: string; children: React.ReactNode }) {
-  const [open, setOpen] = useState(true)
+/** A course section the way Moodle shows it: a card with its name, folding on a click on the heading; it stays folded
+ * under `fold`. */
+function Card({ title, fold, children }: { title: string; fold: string; children: React.ReactNode }) {
+  const [open, setOpen] = useStoredOpen(fold, true)
   return (
     <section className="mb-3 rounded-xl border bg-card/40">
-      <button className="flex w-full items-center gap-2 px-3 py-3 text-left" onClick={() => setOpen((v) => !v)}>
+      <button className="flex w-full items-center gap-2 px-3 py-3 text-left" onClick={() => setOpen(!open)}>
         <ChevronRight className={cn('size-4 shrink-0 text-muted-foreground transition-transform', open && 'rotate-90')} />
         <h2 className="min-w-0 flex-1 font-semibold">{title}</h2>
       </button>
@@ -300,7 +301,7 @@ function Sections({
       }}
     >
       {course.sections.map((s) => (
-        <Card key={s.id} title={s.name}>
+        <Card key={s.id} title={s.name} fold={`moodle-section:${s.id}`}>
           {s.summary && <Html html={s.summary} className="px-2 pb-2 text-sm text-muted-foreground" />}
           {s.modules.map((m) => (
             <ModuleRow key={m.cmid} m={m} active={active === m.cmid} target={hash === `m${m.cmid}`} open={open} warm={warm} courseId={course.id} />
@@ -378,7 +379,7 @@ function ModuleRow({
   warm: (cmid: number) => void
   courseId: number
 }) {
-  const [expanded, setExpanded] = useState(target || (m.type === 'folder' && m.files.length <= 6))
+  const [expanded, setExpanded] = useStoredOpen(`moodle-module:${m.cmid}`, target || (m.type === 'folder' && m.files.length <= 6))
   useEffect(() => {
     if (target) setExpanded(true)
   }, [target])
@@ -429,7 +430,7 @@ function ModuleRow({
   if (m.type === 'resource' && m.files.length === 1) return <div id={id}><FileRow f={{ ...m.files[0], name: m.name }} target={target} /></div>
   if (m.type === 'folder' || (m.type === 'resource' && m.files.length > 1))
     return wrap(
-      <button className={rowCls} onClick={() => setExpanded((v) => !v)}>
+      <button className={rowCls} onClick={() => setExpanded(!expanded)}>
         {name}
         <span className="shrink-0 text-xs text-muted-foreground">{m.files.length}</span>
         <ChevronRight className={cn('size-4 shrink-0 text-muted-foreground transition-transform', expanded && 'rotate-90')} />
@@ -438,7 +439,7 @@ function ModuleRow({
     )
   if (m.type === 'page' && m.files.length)
     return wrap(
-      <button className={rowCls} onClick={() => setExpanded((v) => !v)}>
+      <button className={rowCls} onClick={() => setExpanded(!expanded)}>
         {name}
         <ChevronRight className={cn('size-4 shrink-0 text-muted-foreground transition-transform', expanded && 'rotate-90')} />
       </button>,
@@ -446,7 +447,7 @@ function ModuleRow({
     )
   if (m.type === 'choice')
     return wrap(
-      <button className={rowCls} onClick={() => setExpanded((v) => !v)}>
+      <button className={rowCls} onClick={() => setExpanded(!expanded)}>
         {name}
         <ChevronRight className={cn('size-4 shrink-0 text-muted-foreground transition-transform', expanded && 'rotate-90')} />
       </button>,
@@ -454,7 +455,7 @@ function ModuleRow({
     )
   if (m.type === 'publication')
     return wrap(
-      <button className={rowCls} onClick={() => setExpanded((v) => !v)}>
+      <button className={rowCls} onClick={() => setExpanded(!expanded)}>
         {name}
         <ChevronRight className={cn('size-4 shrink-0 text-muted-foreground transition-transform', expanded && 'rotate-90')} />
       </button>,

@@ -20,3 +20,17 @@ export function useDebounced<T>(value: T, ms: number) {
 export function mainChannel<T extends { original: string }>(channels: T[]): T | undefined {
   return channels.find((c) => c.original === 'General' || c.original === 'Allgemein') ?? channels[0]
 }
+
+/** Whether something is unfolded, kept in this browser under `tm-open:{key}`; `initial` until first changed. */
+export function useStoredOpen(key: string, initial: boolean) {
+  const item = `tm-open:${key}`
+  const [open, setOpen] = useState(() => {
+    const v = localStorage.getItem(item)
+    return v === null ? initial : v === '1'
+  })
+  const set = (v: boolean) => {
+    localStorage.setItem(item, v ? '1' : '0')
+    setOpen(v)
+  }
+  return [open, set] as const
+}
