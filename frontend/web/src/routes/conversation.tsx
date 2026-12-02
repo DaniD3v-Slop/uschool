@@ -192,7 +192,7 @@ function Conversation({
             onClick={() => togglePanel(!panel)}
             className={cn(
               'relative flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm transition-colors',
-              panel ? 'bg-primary/15 text-primary' : 'text-muted-foreground hover:bg-white/10 hover:text-foreground',
+              panel ? 'bg-accent text-foreground' : 'text-muted-foreground hover:bg-white/10 hover:text-foreground',
             )}
             aria-label="Assignments"
           >
@@ -304,8 +304,8 @@ function Bubble({
   const bubble = (
       <div
         className={cn(
-          'max-w-[85%] rounded-2xl px-3.5 py-2 text-[15px] leading-relaxed break-words md:max-w-[70%]',
-          m.mine ? 'bg-primary/20' : 'bg-card',
+          'max-w-[85%] rounded-lg px-3.5 py-2 text-[15px] leading-relaxed break-words md:max-w-[70%]',
+          m.mine ? 'bg-accent' : 'bg-card',
           pending && 'opacity-60',
         )}
       >

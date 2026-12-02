@@ -142,9 +142,9 @@ function CourseList({ path, className }: { path: string; className?: string }) {
 
   const lead = (c: Course) =>
     c.source === 'moodle' ? (
-      <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-primary/15 text-[11px] font-semibold text-primary">{courseTitle(c).code}</span>
+      <span className="grid size-8 shrink-0 place-items-center rounded-sm border font-mono text-[10px] font-medium text-muted-foreground">{courseTitle(c).code}</span>
     ) : (
-      <Avatar name={c.name} className="size-8 rounded-lg text-xs" />
+      <Avatar name={c.name} className="size-8 rounded-sm text-xs" />
     )
   const row = (c: Course, lead: React.ReactNode) =>
     c.source === 'moodle' ? (

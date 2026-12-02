@@ -6,7 +6,7 @@ export function Snippet({ text }: { text: string }) {
     <>
       {snippetParts(text).map((p, i) =>
         p.mark ? (
-          <mark key={i} className="rounded-sm bg-amber-400/30 text-foreground">
+          <mark key={i} className="rounded-sm bg-primary/30 text-foreground">
             {p.text}
           </mark>
         ) : (

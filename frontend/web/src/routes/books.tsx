@@ -138,7 +138,7 @@ function ShelfList({ active, className }: { active: number | null; className?: s
         {searching &&
           grouped.map(([id, list]) => (
             <div key={id}>
-              <h2 className="truncate px-3 pt-3 pb-1 text-xs font-medium tracking-wide text-muted-foreground uppercase">
+              <h2 className="truncate px-3 pt-3 pb-1 text-sm font-semibold text-muted-foreground">
                 {books.find((b) => b.id === id)?.name || list[0].title}
               </h2>
               {list.slice(0, 8).map((h) => (
@@ -174,7 +174,7 @@ function Cover({ book, className }: { book: Pick<ShelfBook, 'id' | 'name' | 'cov
     .map((w) => w[0])
     .join('')
     .toUpperCase()
-  return <span className={cn('grid shrink-0 place-items-center rounded bg-primary/15 text-[11px] font-semibold text-primary', className)}>{initials}</span>
+  return <span className={cn('grid shrink-0 place-items-center rounded-sm border font-mono text-[11px] font-medium text-muted-foreground', className)}>{initials}</span>
 }
 
 function stateText(b: Pick<ShelfBook, 'state' | 'done' | 'pages' | 'error'>) {

@@ -34,11 +34,11 @@ function RailLink({ item, badge, active, busy }: { item: NavItem; badge: number;
           to={item.to}
           aria-label={item.label}
           className={cn(
-            'relative flex size-11 items-center justify-center rounded-xl text-muted-foreground outline-none transition-colors hover:bg-white/5 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring',
-            active && 'bg-primary/15 !text-primary',
+            'relative flex h-11 w-full items-center justify-center text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring',
+            active && 'text-foreground',
           )}
         >
-          <span className={cn('absolute -left-2 h-5 w-1 rounded-r-full bg-primary opacity-0 transition-opacity', active && 'opacity-100')} />
+          <span className={cn('absolute left-0 h-full w-0.5 bg-primary opacity-0', active && 'opacity-100')} />
           <Icon className="size-[22px]" strokeWidth={1.75} />
           {badge > 0 && <Badge n={badge} />}
           {busy && <Busy />}
@@ -68,8 +68,8 @@ export function AppShell() {
 
   return (
     <div className="flex h-full flex-col md:flex-row">
-      <nav className="hidden w-16 shrink-0 flex-col items-center gap-2 border-r border-sidebar-border bg-sidebar py-3 md:flex">
-        <img src="/favicon.svg" alt="" className="mb-3 size-8" />
+      <nav className="hidden w-14 shrink-0 flex-col items-center gap-1 border-r border-sidebar-border bg-sidebar pb-2 md:flex">
+        <img src="/favicon.svg" alt="" className="my-3 size-7" />
         {nav.slice(0, -1).map((item) => (
           <RailLink key={item.to} item={item} badge={badge(item.to)} active={covers(item.to, path)} busy={busy(item.to)} />
         ))}
@@ -89,10 +89,11 @@ export function AppShell() {
           <Link
             key={to}
             to={to}
-            className={cn('relative flex flex-1 flex-col items-center gap-0.5 py-2 text-[11px] text-muted-foreground', covers(to, path) && '!text-primary')}
+            aria-label={label}
+            className={cn('relative flex flex-1 justify-center py-3 text-muted-foreground', covers(to, path) && 'text-foreground')}
           >
-            <Icon className="size-5" strokeWidth={1.75} />
-            {label}
+            {covers(to, path) && <span className="absolute top-0 h-0.5 w-6 bg-primary" />}
+            <Icon className="size-[22px]" strokeWidth={1.75} />
             {badge(to) > 0 && <Badge n={badge(to)} />}
             {busy(to) && <Busy />}
           </Link>
@@ -118,12 +119,12 @@ function useSearchKey() {
 
 /** The search is still reading files or embedding texts. */
 function Busy() {
-  return <Loader2 aria-label="Indexing" className="absolute right-0.5 bottom-0.5 size-3.5 animate-spin text-primary" />
+  return <Loader2 aria-label="Indexing" className="absolute right-2 bottom-1.5 size-3 animate-spin text-primary" />
 }
 
 function Badge({ n }: { n: number }) {
   return (
-    <span className="absolute -top-0.5 -right-0.5 min-w-4 rounded-full bg-primary px-1 text-center text-[10px] leading-4 font-semibold text-primary-foreground">
+    <span className="absolute top-1 right-1.5 min-w-4 rounded-sm bg-primary px-1 text-center font-mono text-[10px] leading-4 font-medium text-primary-foreground">
       {n > 99 ? '99+' : n}
     </span>
   )

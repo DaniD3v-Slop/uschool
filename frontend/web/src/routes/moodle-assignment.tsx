@@ -59,11 +59,11 @@ export function MoodleAssignmentView({ cmid, courseId, onClose }: { cmid: number
         {a.data && (
           <>
             <h2 className="text-lg font-semibold tracking-tight">{a.data.name}</h2>
-            <div className="mt-3 flex flex-wrap items-center gap-2 text-xs empty:hidden">
+            <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs empty:hidden">
               {dueAt && (
                 <span
                   className={cn(
-                    'inline-flex items-center gap-1.5 rounded-full bg-white/5 px-2.5 py-1',
+                    'inline-flex items-center gap-1.5',
                     !done && due.late ? 'text-destructive' : !done && due.soon ? 'text-amber-400' : 'text-muted-foreground',
                   )}
                 >
@@ -71,12 +71,12 @@ export function MoodleAssignmentView({ cmid, courseId, onClose }: { cmid: number
                 </span>
               )}
               {work && sub && (
-                <span className={cn('rounded-full px-2.5 py-1 font-medium', done ? 'bg-primary/15 text-primary' : 'bg-white/5 text-muted-foreground')}>
+                <span className={cn('font-medium', done ? 'text-primary' : 'text-muted-foreground')}>
                   {STATUS[sub.status] ?? sub.status}
                 </span>
               )}
               {a.data.feedback?.grade && (
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-primary/15 px-2.5 py-1 font-medium text-primary">
+                <span className="inline-flex items-center gap-1.5 font-medium text-primary">
                   <Star className="size-3.5" /> {a.data.feedback.grade}
                 </span>
               )}
@@ -106,7 +106,7 @@ export function MoodleAssignmentView({ cmid, courseId, onClose }: { cmid: number
 
 function FileLink({ f, onRemove, busy }: { f: MoodleFile; onRemove?: () => void; busy?: boolean }) {
   return (
-    <div className="flex items-center gap-2 rounded-lg bg-white/5 px-3 py-2 text-sm">
+    <div className="flex items-center gap-2 rounded-sm border px-3 py-2 text-sm">
       <FileText className="size-4 shrink-0 text-muted-foreground" />
       <a href={fileUrl(f.id)} target="_blank" rel="noopener noreferrer" className="min-w-0 flex-1 truncate hover:underline">
         {f.name}
@@ -129,7 +129,7 @@ function FileLink({ f, onRemove, busy }: { f: MoodleFile; onRemove?: () => void;
 function Files({ title, items }: { title: string; items: MoodleFile[] }) {
   return (
     <section className="mt-5">
-      <h3 className="mb-2 text-xs font-medium tracking-wide text-muted-foreground uppercase">{title}</h3>
+      <h3 className="mb-2 text-sm font-semibold text-muted-foreground">{title}</h3>
       <div className="flex flex-col gap-1.5">
         {items.map((f) => (
           <FileLink key={f.id} f={f} />
@@ -225,7 +225,7 @@ function MyWork({ a }: { a: MoodleAssignment }) {
           />
         ))}
         {uploading.map((n, i) => (
-          <div key={n + i} className="flex items-center gap-2 rounded-lg bg-white/5 px-3 py-2 text-sm text-muted-foreground">
+          <div key={n + i} className="flex items-center gap-2 rounded-sm border px-3 py-2 text-sm text-muted-foreground">
             <Loader2 className="size-4 shrink-0 animate-spin" />
             <span className="truncate">{n}</span>
           </div>

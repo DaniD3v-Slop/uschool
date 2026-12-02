@@ -23,10 +23,8 @@ import {
   type SubjectStats,
 } from '@/lib/absences'
 import { errorText } from '@/lib/api'
-import { cn } from '@/lib/utils'
+import { cn, tabClass } from '@/lib/utils'
 
-const chip = (active: boolean) =>
-  cn('rounded-full px-3 py-1 text-xs font-medium', active ? 'bg-primary text-primary-foreground' : 'bg-secondary hover:bg-accent')
 
 export function AbsencesPage() {
   const search = useSearch({ from: '/shell/absences' })
@@ -66,7 +64,7 @@ export function AbsencesPage() {
           <button
             key={label}
             onClick={() => void navigate({ to: '/absences', search: label === 'Attendance' ? { tab: 'attendance' } : {}, replace: true })}
-            className={chip((label === 'Attendance') === (search.tab === 'attendance'))}
+            className={tabClass((label === 'Attendance') === (search.tab === 'attendance'))}
           >
             {label}
           </button>
@@ -100,9 +98,9 @@ export function AbsencesPage() {
 // ---- days: own reason per day, pick days for the Entschuldigung PDF -----------------
 
 const STATUS = {
-  excused: { label: 'Excused', cls: 'bg-emerald-400/15 text-emerald-400' },
-  partial: { label: 'Partly excused', cls: 'bg-amber-400/15 text-amber-400' },
-  open: { label: 'Open', cls: 'bg-destructive/15 text-destructive' },
+  excused: { label: 'Excused', cls: 'text-emerald-400' },
+  partial: { label: 'Partly excused', cls: 'text-amber-400' },
+  open: { label: 'Open', cls: 'text-destructive' },
 } as const
 
 type Saved = 'saving' | 'saved' | 'error'
@@ -218,7 +216,7 @@ function DayCard({
             <p className="text-xs text-muted-foreground">In a PDF since {new Date(day.exportedAt).toLocaleDateString('de-AT')}</p>
           )}
         </div>
-        <span className={cn('shrink-0 rounded-full px-2 py-0.5 text-xs font-medium', status.cls)}>{status.label}</span>
+        <span className={cn('shrink-0 text-xs font-medium', status.cls)}>{status.label}</span>
       </div>
       <ul className="mt-3 space-y-1.5">
         {day.absences.map((a) => (
@@ -282,9 +280,9 @@ function AttendanceTab() {
 
   return (
     <>
-      <div className="mb-3 flex flex-wrap items-center gap-2 px-2">
+      <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-1 px-2">
         {RANGES.map((r) => (
-          <button key={r.key} onClick={() => go({ range: r.key })} className={chip(range.key === r.key)}>
+          <button key={r.key} onClick={() => go({ range: r.key })} className={tabClass(range.key === r.key)}>
             {r.label}
           </button>
         ))}
@@ -400,12 +398,12 @@ function Groups({ data }: { data: Attendance }) {
               </Button>
             </div>
           ))}
-          <div className="flex flex-wrap gap-1.5">
+          <div className="flex flex-wrap gap-x-4 gap-y-1">
             {data.allSubjects.map((s) => (
               <button
                 key={s}
                 onClick={() => setPicked((prev) => (prev.includes(s) ? prev.filter((x) => x !== s) : [...prev, s]))}
-                className={chip(picked.includes(s))}
+                className={tabClass(picked.includes(s))}
               >
                 {s}
               </button>

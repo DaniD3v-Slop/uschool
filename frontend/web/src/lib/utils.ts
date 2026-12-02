@@ -34,3 +34,10 @@ export function useStoredOpen(key: string, initial: boolean) {
   }
   return [open, set] as const
 }
+
+/** A text tab that switches a list's filter or a page's view; the chosen one is underlined. */
+export const tabClass = (active: boolean) =>
+  cn(
+    'shrink-0 border-b-2 py-1 text-sm transition-colors',
+    active ? 'border-primary text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground',
+  )

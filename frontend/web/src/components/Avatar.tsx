@@ -16,8 +16,8 @@ export function Avatar({ name, kind = 'chat', className }: { name: string; kind?
   const Icon = kind === 'channel' ? Hash : kind === 'meeting' ? Video : group ? Users : null
   return (
     <span
-      className={cn('flex size-10 shrink-0 items-center justify-center rounded-full text-sm font-semibold text-white', className)}
-      style={{ background: `oklch(0.45 0.12 ${hue(name)})` }}
+      className={cn('flex size-10 shrink-0 items-center justify-center rounded-full text-sm font-medium', className)}
+      style={{ background: `oklch(0.3 0.035 ${hue(name)})`, color: `oklch(0.88 0.05 ${hue(name)})` }}
       aria-hidden
     >
       {Icon ? <Icon className="size-[45%]" /> : initials(name)}

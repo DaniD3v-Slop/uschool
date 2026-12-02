@@ -8,7 +8,7 @@ import { dueText } from '@/lib/format'
 import { q } from '@/lib/query'
 import { isOpen, moodleIds, teamsIds } from '@/lib/tasks'
 import type { Task } from '@/lib/types'
-import { cn } from '@/lib/utils'
+import { cn, tabClass } from '@/lib/utils'
 
 const STALE = 60 * 86_400_000
 
@@ -53,10 +53,7 @@ export function AssignmentsPage() {
             <button
               key={label}
               onClick={() => void navigate({ to: '/assignments', search: label === 'All' ? { all: true } : {}, replace: true })}
-              className={cn(
-                'rounded-full px-3 py-1 text-xs font-medium',
-                active ? 'bg-primary text-primary-foreground' : 'bg-secondary hover:bg-accent',
-              )}
+              className={tabClass(active)}
             >
               {label}
             </button>

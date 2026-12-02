@@ -37,7 +37,7 @@ import { api, errorText } from '@/lib/api'
 import { dayLabel, fileSize, longTime, mailHtml, shortTime, webHref } from '@/lib/format'
 import { q, queryClient } from '@/lib/query'
 import type { Mail, MailAddress, MailFolder, MailMode, MailPage as MailListPage } from '@/lib/types'
-import { cn } from '@/lib/utils'
+import { cn, tabClass } from '@/lib/utils'
 
 const FOLDERS: { key: MailFolder; label: string }[] = [
   { key: 'inbox', label: 'Inbox' },
@@ -104,16 +104,13 @@ function MailList({ className }: { className?: string }) {
             <SquarePen />
           </Button>
         </div>
-        <div className="flex gap-1.5">
+        <div className="flex gap-4 px-1">
           {FOLDERS.map((f) => (
             <Link
               key={f.key}
               to="/mail"
               search={fs(f.key)}
-              className={cn(
-                'rounded-full px-3 py-1 text-xs font-medium transition-colors',
-                folder === f.key ? 'bg-primary text-primary-foreground' : 'bg-secondary text-secondary-foreground hover:bg-accent',
-              )}
+              className={tabClass(folder === f.key)}
             >
               {f.label}
             </Link>
@@ -234,8 +231,8 @@ function Thread({ id }: { id: string }) {
           {t.isError && <ErrorView error={t.error} retry={() => void t.refetch()} />}
           {t.isPending && (
             <>
-              <Skeleton className="mr-16 h-40 rounded-2xl" />
-              <Skeleton className="ml-16 h-24 rounded-2xl" />
+              <Skeleton className="mr-16 h-40 rounded-lg" />
+              <Skeleton className="ml-16 h-24 rounded-lg" />
             </>
           )}
           {msgs.map((m, i) => (
@@ -310,7 +307,7 @@ function Bubble({ mail, own, images, onImages }: { mail: Mail; own: boolean; ima
   return (
     <div className={cn('flex items-start gap-2.5', own && 'justify-end')}>
       {!own && <Avatar name={mail.from.name} className="mt-0.5 size-8 text-xs" />}
-      <div className={cn('min-w-0 flex-1 rounded-2xl px-4 py-3', own ? 'ml-8 rounded-tr-md bg-primary/15 md:ml-20' : 'mr-8 rounded-tl-md bg-card md:mr-20')}>
+      <div className={cn('min-w-0 flex-1 rounded-lg px-4 py-3', own ? 'ml-8 bg-accent md:ml-20' : 'mr-8 bg-card md:mr-20')}>
         <div className="flex items-start gap-2 text-sm">
           <button className="min-w-0 flex-1 text-left" onClick={() => setDetails(!details)} aria-expanded={details}>
             <span className="font-semibold">{mail.from.name}</span>
@@ -651,7 +648,7 @@ function Editor({
 
   return (
     <div
-      className={cn('relative flex flex-col gap-2', page ? 'min-h-0 flex-1' : 'rounded-2xl border bg-card p-3', drag && 'ring-2 ring-primary')}
+      className={cn('relative flex flex-col gap-2', page ? 'min-h-0 flex-1' : 'rounded-lg border bg-card p-3', drag && 'ring-2 ring-primary')}
       onKeyDown={(e) => {
         if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
           e.preventDefault()

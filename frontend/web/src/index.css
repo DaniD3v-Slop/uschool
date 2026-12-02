@@ -1,13 +1,16 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
-@import "@fontsource-variable/inter";
+@import "@fontsource-variable/ibm-plex-sans";
+@import "@fontsource/ibm-plex-mono/400.css";
+@import "@fontsource/ibm-plex-mono/500.css";
 
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
   --font-heading: var(--font-sans);
-  --font-sans: 'Inter Variable', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-sans: 'IBM Plex Sans Variable', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
   --color-ring: var(--ring);
   --color-input: var(--input);
   --color-border: var(--border);
@@ -37,33 +40,33 @@
   --radius-2xl: calc(var(--radius) * 1.8);
 }
 
-/* Dark only: the same palette for :root and .dark */
+/* Dark only: warm graphite and paper white, one highlighter yellow for what needs attention */
 :root,
 .dark {
   color-scheme: dark;
-  --background: oklch(0.135 0.004 286);
-  --foreground: oklch(0.97 0 0);
-  --card: oklch(0.18 0.005 286);
-  --card-foreground: oklch(0.97 0 0);
-  --popover: oklch(0.2 0.006 286);
-  --popover-foreground: oklch(0.97 0 0);
-  --primary: oklch(0.702 0.183 293.541);
-  --primary-foreground: oklch(0.16 0.02 290);
-  --secondary: oklch(0.24 0.006 286);
-  --secondary-foreground: oklch(0.97 0 0);
-  --muted: oklch(0.24 0.006 286);
-  --muted-foreground: oklch(0.68 0.01 286);
-  --accent: oklch(0.26 0.008 286);
-  --accent-foreground: oklch(0.97 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 9%);
-  --input: oklch(1 0 0 / 13%);
-  --ring: oklch(0.702 0.183 293.541);
-  --radius: 0.625rem;
-  --sidebar: oklch(0.115 0.004 286);
-  --sidebar-foreground: oklch(0.97 0 0);
-  --sidebar-accent: oklch(0.22 0.006 286);
-  --sidebar-border: oklch(1 0 0 / 7%);
+  --background: oklch(0.17 0.006 75);
+  --foreground: oklch(0.93 0.012 85);
+  --card: oklch(0.2 0.007 75);
+  --card-foreground: oklch(0.93 0.012 85);
+  --popover: oklch(0.22 0.008 75);
+  --popover-foreground: oklch(0.93 0.012 85);
+  --primary: oklch(0.88 0.16 98);
+  --primary-foreground: oklch(0.2 0.02 90);
+  --secondary: oklch(0.25 0.007 75);
+  --secondary-foreground: oklch(0.93 0.012 85);
+  --muted: oklch(0.25 0.007 75);
+  --muted-foreground: oklch(0.67 0.012 80);
+  --accent: oklch(0.27 0.008 75);
+  --accent-foreground: oklch(0.93 0.012 85);
+  --destructive: oklch(0.68 0.17 32);
+  --border: oklch(0.93 0.02 85 / 10%);
+  --input: oklch(0.93 0.02 85 / 16%);
+  --ring: oklch(0.6 0.012 85);
+  --radius: 0.3rem;
+  --sidebar: oklch(0.145 0.006 75);
+  --sidebar-foreground: oklch(0.93 0.012 85);
+  --sidebar-accent: oklch(0.22 0.007 75);
+  --sidebar-border: oklch(0.93 0.02 85 / 8%);
 }
 
 @layer base {
@@ -96,12 +99,12 @@
 /* Message bodies from Teams and mail (sanitized HTML) */
 .tm-msg { overflow-wrap: break-word; }
 .tm-msg p { margin: 0; }
-.tm-msg a { color: var(--primary); text-decoration: underline; }
+.tm-msg a { text-decoration: underline; text-decoration-color: var(--primary); text-underline-offset: 2px; }
 .tm-msg img { max-width: 100%; max-height: 320px; border-radius: 0.5rem; cursor: zoom-in; }
 .tm-msg ul { list-style: disc; padding-left: 1.25rem; }
 .tm-msg ol { list-style: decimal; padding-left: 1.25rem; }
 .tm-msg blockquote { border-left: 3px solid var(--border); padding-left: 0.75rem; color: var(--muted-foreground); }
-.tm-msg pre, .tm-msg code { font-family: ui-monospace, monospace; font-size: 0.85em; background: var(--muted); border-radius: 0.25rem; padding: 0.1rem 0.3rem; }
+.tm-msg pre, .tm-msg code { font-family: var(--font-mono); font-size: 0.85em; background: var(--muted); border-radius: 0.25rem; padding: 0.1rem 0.3rem; }
 .tm-msg pre { padding: 0.5rem 0.75rem; overflow-x: auto; white-space: pre-wrap; }
 .tm-msg table { border-collapse: collapse; }
 .tm-msg:not(.tm-mail) :is(td, th) { border: 1px solid var(--border); padding: 0.25rem 0.5rem; }
@@ -122,5 +125,5 @@
 }
 .book-text text::selection {
   fill: transparent;
-  background: rgb(59 130 246 / 0.35);
+  background: oklch(0.88 0.16 98 / 0.35);
 }

@@ -40,7 +40,7 @@ import {
   type MoodleModule,
 } from '@/lib/moodle'
 import { ChoiceBody, PublicationBody } from '@/routes/moodle-choice'
-import { cn, useStoredOpen } from '@/lib/utils'
+import { cn, tabClass, useStoredOpen } from '@/lib/utils'
 import { MoodleAssignmentView } from '@/routes/moodle-assignment'
 
 /** Reload: a fresh read of Moodle's home empties the server cache, then everything on screen is read again. */
@@ -95,7 +95,7 @@ export function DueRow({ d, course }: { d: MoodleDue; course?: boolean }) {
 }
 
 export function Heading({ children }: { children: React.ReactNode }) {
-  return <h2 className="px-3 pt-3 pb-1 text-xs font-medium tracking-wide text-muted-foreground uppercase">{children}</h2>
+  return <h2 className="px-3 pt-4 pb-1 text-sm font-semibold text-muted-foreground">{children}</h2>
 }
 
 export function HitRow({ hit }: { hit: Hit }) {
@@ -198,10 +198,7 @@ export function CoursePage() {
               <button
                 key={label}
                 onClick={() => go(label === 'Grades' ? { tab: 'grades' } : {})}
-                className={cn(
-                  'rounded-md px-3 py-1 text-sm font-medium',
-                  on ? 'bg-secondary text-foreground' : 'text-muted-foreground hover:bg-white/5 hover:text-foreground',
-                )}
+                className={cn(tabClass(on), 'mx-1.5')}
               >
                 {label}
                 {label === 'Grades' && total && <span className="ml-1.5 font-semibold text-primary tabular-nums">{total}</span>}
@@ -311,25 +308,16 @@ function Html({ html, className }: { html: string; className?: string }) {
 }
 
 // activity colours like Moodle's: hand-in pink, material blue, links and talk green, the rest grey
+/** Things to do stand out; material stays quiet. */
 const TONES: Record<string, string> = {
-  assign: 'bg-pink-500/15 text-pink-400',
-  quiz: 'bg-pink-500/15 text-pink-400',
-  resource: 'bg-sky-500/15 text-sky-400',
-  folder: 'bg-sky-500/15 text-sky-400',
-  page: 'bg-sky-500/15 text-sky-400',
-  choice: 'bg-amber-500/15 text-amber-400',
-  publication: 'bg-sky-500/15 text-sky-400',
-  url: 'bg-emerald-500/15 text-emerald-400',
-  forum: 'bg-emerald-500/15 text-emerald-400',
-  other: 'bg-white/5 text-muted-foreground',
+  assign: 'text-foreground',
+  quiz: 'text-foreground',
+  choice: 'text-foreground',
+  other: 'text-muted-foreground',
 }
 
 function Tile({ icon: Icon, tone }: { icon: typeof File; tone: string }) {
-  return (
-    <span className={cn('grid size-8 shrink-0 place-items-center rounded-lg', tone)}>
-      <Icon className="size-[18px]" strokeWidth={1.75} />
-    </span>
-  )
+  return <Icon className={cn('size-[18px] shrink-0', tone)} strokeWidth={1.5} />
 }
 
 const rowCls = 'flex min-w-0 flex-1 items-center gap-3 px-2 py-2 text-left'
@@ -339,7 +327,7 @@ function FileRow({ f, indent, target }: { f: MoodleFile; indent?: boolean; targe
   return (
     <div className={cn('group relative flex items-center rounded-lg text-sm transition-colors hover:bg-white/5', indent && 'ml-10', target && 'bg-white/10')}>
       <a className={rowCls} href={fileUrl(f.id)} target="_blank" rel="noopener noreferrer">
-        <Tile icon={Icon} tone={TONES.resource} />
+        <Tile icon={Icon} tone={TONES.other} />
         <span className="min-w-0 flex-1 truncate">{f.name}</span>
         <span className="hidden shrink-0 text-xs text-muted-foreground group-hover:invisible sm:block">{sizeText(f.size)}</span>
       </a>

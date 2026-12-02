@@ -50,6 +50,10 @@ web-build:
     mkdir -p frontend/web/dist frontend/web/node_modules
     nice -n 19 podman run --rm --network none -v slop-evaluate-uschool-node-modules:/src/web/node_modules -v {{justfile_directory()}}/frontend/web:/src/web:ro,Z -v {{justfile_directory()}}/frontend/web/dist:/src/web/dist:Z -w /src/web {{node}} npm run build
 
+# The website with live reload at http://127.0.0.1:5173, on the local instance's API.
+web-dev:
+    nice -n 19 podman run --rm --name uschool-web-dev --network host -e SCHOOL_API=http://127.0.0.1:8788 -v slop-evaluate-uschool-node-modules:/src/web/node_modules -v {{justfile_directory()}}/frontend/web:/src/web:ro,Z -w /src/web {{node}} npx vite --host 127.0.0.1
+
 # The production image, at idle priority on at most 8 cores.
 container tag="localhost/uschool":
     nice -n 19 podman build --cpuset-cpus 0-7 -t {{tag}} .

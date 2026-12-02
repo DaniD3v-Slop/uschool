@@ -12,7 +12,7 @@ import { api, errorText } from '@/lib/api'
 import { shortTime } from '@/lib/format'
 import { q, queryClient } from '@/lib/query'
 import type { Chat, Person } from '@/lib/types'
-import { cn } from '@/lib/utils'
+import { cn, tabClass } from '@/lib/utils'
 
 const FILTERS = [
   { key: 'all', label: 'All' },
@@ -66,15 +66,12 @@ function ChatList({ className }: { className?: string }) {
           <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input value={term} onChange={(e) => setTerm(e.target.value)} placeholder="Search" className="h-9 pl-9" />
         </div>
-        <div className="tm-scroll flex gap-1.5 overflow-x-auto">
+        <div className="tm-scroll flex gap-4 overflow-x-auto px-1">
           {FILTERS.map((f) => (
             <button
               key={f.key}
               onClick={() => setFilter(f.key)}
-              className={cn(
-                'shrink-0 rounded-full px-3 py-1 text-xs font-medium transition-colors',
-                filter === f.key ? 'bg-primary text-primary-foreground' : 'bg-secondary text-secondary-foreground hover:bg-accent',
-              )}
+              className={tabClass(filter === f.key)}
             >
               {f.label}
             </button>
@@ -137,7 +134,7 @@ function People({ term }: { term: string }) {
 
   return (
     <section className="mt-3">
-      <h3 className="px-2 pb-1 text-xs font-medium tracking-wide text-muted-foreground uppercase">People</h3>
+      <h3 className="px-2 pb-1 text-sm font-semibold text-muted-foreground">People</h3>
       {people.isError && <ErrorView error={people.error} retry={() => void people.refetch()} />}
       {(people.isPending || search !== typed) && !list.length && <Skeleton className="mx-2 h-10" />}
       <PrefList

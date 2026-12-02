@@ -72,25 +72,25 @@ export function AssignmentView({ classId, id, compact }: { classId: string; id: 
                 </a>
               )}
             </div>
-            <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
+            <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
               <span
                 className={cn(
-                  'inline-flex items-center gap-1.5 rounded-full bg-white/5 px-2.5 py-1',
+                  'inline-flex items-center gap-1.5',
                   !a.data.done && due.late ? 'text-destructive' : !a.data.done && due.soon ? 'text-amber-400' : 'text-muted-foreground',
                 )}
               >
                 <CalendarClock className="size-3.5" /> {longTime(a.data.due) || 'No due date'}
               </span>
               {a.data.points != null && (
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-white/5 px-2.5 py-1 text-muted-foreground">
+                <span className="inline-flex items-center gap-1.5 text-muted-foreground">
                   <Star className="size-3.5" /> {a.data.points}
                 </span>
               )}
               {sub && (
                 <span
                   className={cn(
-                    'rounded-full px-2.5 py-1 font-medium',
-                    sub.status === 'working' ? 'bg-white/5 text-muted-foreground' : 'bg-primary/15 text-primary',
+                    'font-medium',
+                    sub.status === 'working' ? 'text-muted-foreground' : 'text-primary',
                   )}
                 >
                   {STATUS[sub.status ?? ''] ?? sub.status}
@@ -125,12 +125,12 @@ function ClassLink({ classId, name }: { classId: string; name: string }) {
   const teams = useQuery(q.teams())
   const team = teams.data?.find((t) => t.id === classId)
   const main = team && mainChannel(team.channels)
-  if (!main) return <p className="truncate text-xs font-medium tracking-wide text-muted-foreground uppercase">{name}</p>
+  if (!main) return <p className="truncate text-sm font-semibold text-muted-foreground">{name}</p>
   return (
     <Link
       to="/teams/$id"
       params={{ id: main.id }}
-      className="block truncate text-xs font-medium tracking-wide text-muted-foreground uppercase hover:text-foreground"
+      className="block truncate text-sm font-semibold text-muted-foreground hover:text-foreground"
     >
       {name || team.name}
     </Link>
@@ -207,7 +207,7 @@ function MyWork({ a }: { a: AssignmentDetail }) {
       )}
       <div className="flex flex-col gap-1.5">
         {sub.resources.map((r) => (
-          <div key={r.id} className="flex items-center gap-2 rounded-lg bg-white/5 px-3 py-2 text-sm">
+          <div key={r.id} className="flex items-center gap-2 rounded-sm border px-3 py-2 text-sm">
             <FileText className="size-4 shrink-0 text-muted-foreground" />
             {link(r) ? (
               <a href={link(r)} target="_blank" rel="noopener noreferrer" className="flex-1 truncate hover:underline">
@@ -229,7 +229,7 @@ function MyWork({ a }: { a: AssignmentDetail }) {
           </div>
         ))}
         {uploading.map((n, i) => (
-          <div key={n + i} className="flex items-center gap-2 rounded-lg bg-white/5 px-3 py-2 text-sm text-muted-foreground">
+          <div key={n + i} className="flex items-center gap-2 rounded-sm border px-3 py-2 text-sm text-muted-foreground">
             <Loader2 className="size-4 shrink-0 animate-spin" />
             <span className="truncate">{n}</span>
           </div>
@@ -266,7 +266,7 @@ function MyWork({ a }: { a: AssignmentDetail }) {
 function Files({ title, items }: { title: string; items: Resource[] }) {
   return (
     <section className="mt-6">
-      <h2 className="mb-2 text-xs font-medium tracking-wide text-muted-foreground uppercase">{title}</h2>
+      <h2 className="mb-2 text-sm font-semibold text-muted-foreground">{title}</h2>
       <div className="flex flex-col gap-1.5">
         {items.map((r) => {
           const Icon = r.kind.toLowerCase().includes('link') ? Link2 : FileText
