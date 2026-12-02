@@ -62,6 +62,7 @@ Next to a checkout: copy `.env.example` to `.env`, fill it in, then `docker comp
 - Users sign in through an OIDC provider such as Pocket ID or ZITADEL. Register a client with the callback `PUBLIC_URL/auth/callback` and `PUBLIC_URL` as its logout callback; a public client (PKCE, no secret) is enough. Each account gets its own school logins and data.
 - The port listens on loopback; put a TLS reverse proxy in front, since the login cookies need https.
 - Back up the database and the `data` volume: the database holds every user's school logins.
+- Search by meaning is optional: `docker compose --profile rag up -d` runs an embedder on the CPU (hours for the first pass), or `EMBED_URL` points at any OpenAI-compatible one, such as [TEI](https://github.com/huggingface/text-embeddings-inference) on a GPU or Mac. See `.env.example`.
 
 ## How it runs (galsever.com)
 
