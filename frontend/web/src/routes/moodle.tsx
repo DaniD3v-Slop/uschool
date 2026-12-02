@@ -160,7 +160,6 @@ export function CoursePage() {
   const id = Number(courseId)
   const navigate = useNavigate()
   const qc = useQueryClient()
-  const home = useQuery(moodleQ.home())
   const course = useQuery(moodleQ.course(id))
   const meta = useQuery(q.courses()).data?.items.find((c) => c.id === `moodle:${id}`)
   const { code, title } = courseTitle({ name: meta?.name || course.data?.name || '', short: meta?.short })
@@ -178,7 +177,6 @@ export function CoursePage() {
       history.back()
     } else go(tab ? { tab } : {})
   }
-  const due = (home.data?.due ?? []).filter((d) => d.courseId === id)
   const total = course.data?.total ?? meta?.grade
 
   return (
@@ -229,13 +227,6 @@ export function CoursePage() {
               <>
                 {course.isError && !course.data && <ErrorView error={course.error} retry={() => void course.refetch()} />}
                 {course.isPending && Array.from({ length: 8 }, (_, i) => <Skeleton key={i} className="mt-2 h-10 rounded-lg" />)}
-                {due.length > 0 && (
-                  <Card title="Open" fold={`moodle-due:${id}`}>
-                    {due.map((d) => (
-                      <DueRow key={d.url} d={d} />
-                    ))}
-                  </Card>
-                )}
                 {course.data && (
                   <Sections
                     course={course.data}
