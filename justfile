@@ -56,8 +56,10 @@ local_image := "localhost/slop-evaluate-uschool"
 backups := env("HOME") / "backups/uschool-local"
 stamp := `date +%Y%m%d-%H%M%S`
 
-# The TEI embedder the local instance searches with; without one it searches by words.
+# The OpenAI-compatible embedder the local instance searches with, as its base URL with `/v1`; without one it
+# searches by words.
 embed_url := env("EMBED_URL", "")
+embed_model := env("EMBED_MODEL", "perplexity-ai/pplx-embed-v1-0.6B")
 
 # Dumps the local instance's database and copies its data volume to ~/backups/uschool-local, keeping the last five of
 # each. They hold every school login, so the files are private.
@@ -86,4 +88,4 @@ local: (container local_image) local-services
     podman rm -f uschool-local uschool-local-extract
     podman network exists uschool-local-extract || podman network create --internal uschool-local-extract
     podman run -d --name uschool-local-extract --network uschool-local-extract --read-only --cap-drop ALL --security-opt no-new-privileges --memory 1g -e XBERG_API_TOKEN=local {{xberg}}
-    podman run -d --name uschool-local --network uschool-local,uschool-local-extract,uschool-local-rag --read-only --cap-drop ALL --security-opt no-new-privileges --memory 512m -p 127.0.0.1:8788:8000 -v school-local-data:/data -e APP_AUTH=none -e SECURE_COOKIES=0 -e PUBLIC_URL=http://127.0.0.1:8788 -e EXTRACT_URL=http://uschool-local-extract:8000 -e EXTRACT_TOKEN=local {{ if embed_url != "" { "-e EMBED_URL=" + embed_url } else { "" } }} -e DATABASE_URL=postgres://postgres@uschool-local-postgres/postgres {{local_image}}
+    podman run -d --name uschool-local --network uschool-local,uschool-local-extract,uschool-local-rag --read-only --cap-drop ALL --security-opt no-new-privileges --memory 512m -p 127.0.0.1:8788:8000 -v school-local-data:/data -e APP_AUTH=none -e SECURE_COOKIES=0 -e PUBLIC_URL=http://127.0.0.1:8788 -e EXTRACT_URL=http://uschool-local-extract:8000 -e EXTRACT_TOKEN=local {{ if embed_url != "" { "-e EMBED_URL=" + embed_url + " -e EMBED_MODEL=" + embed_model } else { "" } }} -e DATABASE_URL=postgres://postgres@uschool-local-postgres/postgres {{local_image}}

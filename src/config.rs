@@ -63,9 +63,18 @@ pub struct Config {
     #[arg(long, env = "EXTRACT_TOKEN", hide_env_values = true)]
     pub extract_token: Option<String>,
 
-    /// The text-embeddings-inference service for the search's vectors; without it, the search is full text only.
-    #[arg(long, env = "EMBED_URL")]
+    /// An OpenAI-compatible embedder for the search's vectors, as its base URL with `/v1`; without it, the search is
+    /// full text only.
+    #[arg(long, env = "EMBED_URL", requires = "embed_model")]
     pub embed_url: Option<Url>,
+
+    /// The embedder's model; vectors are kept per model, so a new one embeds everything again.
+    #[arg(long, env = "EMBED_MODEL")]
+    pub embed_model: Option<String>,
+
+    /// The embedder's API key, if it wants one.
+    #[arg(long, env = "EMBED_TOKEN", hide_env_values = true)]
+    pub embed_token: Option<String>,
 
     /// The Postgres with pgvector that keeps everything but files, as `postgres://user:password@host/db`.
     #[arg(long, env = "DATABASE_URL", hide_env_values = true)]

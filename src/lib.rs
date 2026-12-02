@@ -103,7 +103,12 @@ impl App {
                     .clone()
                     .map(|u| search::Extractor::new(u, config.extract_token.clone()))
                     .transpose()?,
-                config.embed_url.clone().map(search::Vectors::new).transpose()?,
+                config
+                    .embed_url
+                    .clone()
+                    .zip(config.embed_model.clone())
+                    .map(|(u, m)| search::Vectors::new(u, m, config.embed_token.clone()))
+                    .transpose()?,
             ),
             uploads,
             oauth: oauth::Oauth::new(&config, db.clone())?,

@@ -6,7 +6,10 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 use url::Url;
-use wiremock::{Mock, MockServer, Request, ResponseTemplate, matchers::path};
+use wiremock::{
+    Mock, MockServer, Request, ResponseTemplate,
+    matchers::{body_partial_json, header, method, path},
+};
 
 /// A vector along `axis`: texts about light point one way, all others another. The length tilts it a little, so no
 /// two texts tie.
@@ -18,17 +21,25 @@ fn vector(text: &str) -> Vec<f32> {
     v
 }
 
+/// An OpenAI-compatible embedder that answers only for the configured model and token, listing the vectors in reverse
+/// as the API allows.
 async fn embedder() -> MockServer {
     let mock = MockServer::start().await;
-    Mock::given(path("/info"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"model_id": "test/model"})))
-        .mount(&mock)
-        .await;
-    Mock::given(path("/embed"))
+    Mock::given(method("POST"))
+        .and(path("/v1/embeddings"))
+        .and(header("authorization", "Bearer et"))
+        .and(body_partial_json(json!({"model": "test/model"})))
         .respond_with(|r: &Request| {
             let body: Value = r.body_json().unwrap();
-            let out: Vec<_> = body["inputs"].as_array().unwrap().iter().map(|t| vector(t.as_str().unwrap())).collect();
-            ResponseTemplate::new(200).set_body_json(out)
+            let mut data: Vec<_> = body["input"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .enumerate()
+                .map(|(i, t)| json!({"object": "embedding", "index": i, "embedding": vector(t.as_str().unwrap())}))
+                .collect();
+            data.reverse();
+            ResponseTemplate::new(200).set_body_json(json!({"object": "list", "data": data, "model": "test/model"}))
         })
         .mount(&mock)
         .await;
@@ -36,7 +47,12 @@ async fn embedder() -> MockServer {
 }
 
 async fn server(embed: &str) -> common::Server {
-    common::server_with(&[], |c| c.embed_url = Some(Url::parse(embed).unwrap())).await
+    common::server_with(&[], |c| {
+        c.embed_url = Some(Url::parse(&format!("{embed}/v1")).unwrap());
+        c.embed_model = Some("test/model".into());
+        c.embed_token = Some("et".into());
+    })
+    .await
 }
 
 async fn file(s: &common::Server, id: &str, title: &str, text: &str) {

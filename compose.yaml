@@ -20,6 +20,7 @@ services:
       DATABASE_URL: postgres://postgres@db/postgres
       # Set with `--profile rag`, to also search by meaning.
       EMBED_URL: ${EMBED_URL:-}
+      EMBED_MODEL: ${EMBED_MODEL:-}
     depends_on: [db]
     networks: [default, extract, db, rag]
     ports:

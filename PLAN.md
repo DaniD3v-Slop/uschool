@@ -192,6 +192,9 @@ AI-written (fullslop mode).
   - Embedder (user, 2026-11-26): pplx-embed-v1-0.6B on TEI cpu-1.9. The comparison with Qwen3-Embedding runs only
     locally and stays out of the repository; changing the model drops the old vectors and embeds everything again.
     Texts are embedded whole (truncated by TEI), not yet with late chunking.
+  - The app speaks the OpenAI embeddings API (`EMBED_URL` with `/v1`, `EMBED_MODEL`, optional `EMBED_TOKEN`), not
+    TEI's own, so any compatible embedder works; TEI serves it too (user, 2026-12-02). Vectors stay keyed by
+    `EMBED_MODEL`. The API has no truncation switch: an embedder that refuses long texts fails their batch.
   - Hidden courses, tasks and books (user, 2026-11-26): searched too, ranked a bit lower and grayed out.
   - Xberg 1.5.2 (MIT): `pdf` is lopdf-based pure Rust, `office` and `excel` pull no C libraries; it releases several
     times a week, so it is pinned exactly and updated on purpose.

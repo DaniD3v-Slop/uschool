@@ -1,8 +1,8 @@
-//! The vector side of the search (AI-written): texts embedded by a text-embeddings-inference service and kept in
+//! The vector side of the search (AI-written): texts embedded by an OpenAI-compatible embedder and kept in
 //! Postgres with pgvector by the SHA-256 of the text, so equal text is embedded once for everyone. Vectors of other
 //! models and of texts gone stay: a switch back or a text coming back needs no new embedding.
 
-use std::{collections::HashMap, sync::Mutex, time::Duration};
+use std::{collections::HashMap, time::Duration};
 
 use pgvector::Vector;
 use serde::Deserialize;
@@ -51,21 +51,28 @@ async fn hash_texts(c: &deadpool_postgres::Object) -> Result<()> {
 pub struct Vectors {
     http: reqwest::Client,
     embedder: Url,
-    /// The embedder's model as the last pass read it; until then a query has no vectors.
-    model: Mutex<Option<String>>,
+    model: String,
+    token: Option<String>,
     wake: Notify,
 }
 
+/// The embedder's answer, in any order.
 #[derive(Deserialize)]
-struct Info {
-    model_id: String,
+struct Embeddings {
+    data: Vec<Embedding>,
+}
+
+#[derive(Deserialize)]
+struct Embedding {
+    index: usize,
+    embedding: Vec<f32>,
 }
 
 impl Vectors {
-    pub fn new(embedder: Url) -> reqwest::Result<Self> {
+    pub fn new(embedder: Url, model: String, token: Option<String>) -> reqwest::Result<Self> {
         // A batch of long texts takes a minute on a small CPU.
         let http = reqwest::Client::builder().connect_timeout(Duration::from_secs(5)).timeout(Duration::from_secs(600));
-        Ok(Self { http: http.build()?, embedder, model: Mutex::default(), wake: Notify::new() })
+        Ok(Self { http: http.build()?, embedder, model, token, wake: Notify::new() })
     }
 
     /// New text came in.
@@ -84,12 +91,9 @@ impl Vectors {
     }
 
     async fn fill(&self, db: &Db) -> Result<()> {
-        let info = self.http.get(join(&self.embedder, &["info"], None)).send().await?.error_for_status()?;
-        let model = info.json::<Info>().await?.model_id;
+        let model = &self.model;
         let c = db.conn().await?;
         hash_texts(&c).await?;
-
-        *self.model.lock().expect("lock") = Some(model.clone());
 
         // Shortest first: most texts are searchable soonest, and a batch of similar lengths pads little.
         let sql = format!(
@@ -118,12 +122,17 @@ impl Vectors {
 
     async fn embed(&self, texts: &[impl AsRef<str>], timeout: Option<Duration>) -> Result<Vec<Vector>> {
         let texts: Vec<&str> = texts.iter().map(AsRef::as_ref).collect();
-        let body = json!({"inputs": texts, "normalize": false, "truncate": true});
-        let mut req = self.http.post(join(&self.embedder, &["embed"], None)).json(&body);
+        let body = json!({"model": self.model, "input": texts});
+        let mut req = self.http.post(join(&self.embedder, &["embeddings"], None)).json(&body);
+        if let Some(token) = &self.token {
+            req = req.bearer_auth(token);
+        }
         if let Some(t) = timeout {
             req = req.timeout(t);
         }
-        let out: Vec<Vec<f32>> = req.send().await?.error_for_status()?.json().await?;
+        let mut data = req.send().await?.error_for_status()?.json::<Embeddings>().await?.data;
+        data.sort_by_key(|e| e.index);
+        let out: Vec<Vec<f32>> = data.into_iter().map(|e| e.embedding).collect();
         if out.len() != texts.len() || out.iter().any(|v| v.len() != DIMS) {
             return Err(Error::Upstream { service: None, status: 502, detail: "vectors of another shape".into() });
         }
@@ -132,7 +141,7 @@ impl Vectors {
 
     /// The hashes of the texts nearest to `q`, nearest first.
     pub async fn nearest(&self, db: &Db, q: &str) -> Result<Vec<Vec<u8>>> {
-        let Some(model) = self.model.lock().expect("lock").clone() else { return Ok(vec![]) };
+        let model = &self.model;
         // Behind a batch of a running pass it waits: then the words alone answer.
         let v = self.embed(&[q], Some(Duration::from_secs(2))).await?.remove(0);
         let mut c = db.conn().await?;
