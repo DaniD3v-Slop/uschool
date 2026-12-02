@@ -21,6 +21,7 @@ import {
   RotateCw,
 } from 'lucide-react'
 import { toast } from 'sonner'
+import { CourseSearch } from '@/components/CourseSearch'
 import { ErrorView } from '@/components/ErrorView'
 import { Lightbox } from '@/components/Lightbox'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -192,6 +193,7 @@ export function CoursePage() {
             <span className="hidden md:inline">{title}</span>
             {code && title !== code && <span className="ml-2 hidden text-sm font-normal text-muted-foreground md:inline">{code}</span>}
           </h1>
+          <CourseSearch course={`moodle:${id}`} />
           {(['Course', 'Grades'] as const).map((label) => {
             const on = (label === 'Grades') === (tab === 'grades')
             return (

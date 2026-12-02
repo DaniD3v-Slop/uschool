@@ -179,7 +179,13 @@ const bookRoute = createRoute({
 const searchRoute = createRoute({
   getParentRoute: () => shellRoute,
   path: '/search',
-  validateSearch: (s: Record<string, unknown>): { q?: string } => (typeof s.q === 'string' && s.q ? { q: s.q } : {}),
+  // course: only this course's hits, as `moodle:{id}` or `teams:{team}`
+  validateSearch: (s: Record<string, unknown>): { q?: string; course?: string } => {
+    const out: { q?: string; course?: string } = {}
+    if (typeof s.q === 'string' && s.q) out.q = s.q
+    if (typeof s.course === 'string' && /^(moodle|teams):./.test(s.course)) out.course = s.course
+    return out
+  },
   component: lazyRouteComponent(() => import('@/routes/search'), 'SearchPage'),
 })
 

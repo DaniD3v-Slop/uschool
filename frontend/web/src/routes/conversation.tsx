@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query'
 import { ArrowLeft, Check, ClipboardList, ExternalLink, FileText, Loader2, Pencil, SendHorizontal, Trash2, Video, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Avatar } from '@/components/Avatar'
+import { CourseSearch } from '@/components/CourseSearch'
 import { Lightbox } from '@/components/Lightbox'
 import { ErrorView } from '@/components/ErrorView'
 import { Button } from '@/components/ui/button'
@@ -185,6 +186,7 @@ function Conversation({
         </Link>
         {title && <Avatar name={title} kind={kind} className="size-8 text-xs" />}
         <h1 className="min-w-0 flex-1 truncate font-semibold">{title}</h1>
+        {channelTab?.teamId && <CourseSearch course={`teams:${channelTab.teamId}`} />}
         {channelTab?.teamId && (
           <button
             onClick={() => togglePanel(!panel)}

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
-import { BookOpen, ClipboardList, FileText, Loader2, Search } from 'lucide-react'
+import { BookOpen, ClipboardList, FileText, Loader2, Search, X } from 'lucide-react'
 import { ErrorView } from '@/components/ErrorView'
 import { Snippet } from '@/components/Snippet'
 import { Button } from '@/components/ui/button'
@@ -14,17 +14,18 @@ import { cn, useDebounced } from '@/lib/utils'
 
 type Hit = Schemas['search.Hit']
 
-/** One search over the files and assignments of all courses and the books. */
+/** One search over the files and assignments of all courses and the books, or of one course. */
 export function SearchPage() {
-  const { q: term = '' } = useSearch({ from: '/shell/search' })
+  const { q: term = '', course } = useSearch({ from: '/shell/search' })
   const navigate = useNavigate()
   const [text, setText] = useState(term)
   const typed = useDebounced(text, 250)
   useEffect(() => {
-    if (typed !== term) void navigate({ to: '/search', search: typed.trim() ? { q: typed } : {}, replace: true })
-  }, [typed, term, navigate])
+    if (typed !== term) void navigate({ to: '/search', search: { q: typed.trim() ? typed : undefined, course }, replace: true })
+  }, [typed, term, course, navigate])
+  const scope = useQuery({ ...q.courses(), enabled: !!course }).data?.items.find((c) => c.id === course)
 
-  const found = useInfiniteQuery(q.search(term))
+  const found = useInfiniteQuery(q.search(term, course))
   const pages = found.data?.pages ?? []
   const hits = pages.flatMap((p) => p.hits)
 
@@ -36,10 +37,22 @@ export function SearchPage() {
           autoFocus
           value={text}
           onChange={(e) => setText(e.target.value)}
-          placeholder="Search course files, assignments and books"
+          placeholder={course ? 'Search this course' : 'Search course files, assignments and books'}
           className="h-11 pl-9 text-base"
         />
       </div>
+      {course && (
+        <Link
+          to="/search"
+          search={{ q: term || undefined }}
+          replace
+          className="mt-2 flex w-fit max-w-full items-center gap-1.5 rounded-full bg-secondary py-1 pr-2 pl-3 text-sm hover:bg-secondary/70"
+          aria-label="Search everything"
+        >
+          <span className="truncate">{scope?.name ?? 'One course'}</span>
+          <X className="size-3.5 shrink-0" />
+        </Link>
+      )}
       <IndexStatus />
       {found.error ? (
         <ErrorView error={found.error} retry={() => void found.refetch()} />
