@@ -84,18 +84,11 @@ export function SearchPage() {
 function IndexStatus() {
   const { data: s } = useQuery(q.searchStatus())
   if (!s) return null
-  const embedding = s.texts != null && s.embedded != null && s.embedded < s.texts ? { done: s.embedded, of: s.texts } : null
-  if (!s.syncing && !embedding) {
-    return (
-      <p className="mt-3 text-sm text-muted-foreground">
-        {`${s.read} files searchable by text, ${s.names + s.empty} by name only${s.waiting ? `, ${s.waiting} wait for the next sync` : ''}`}
-      </p>
-    )
-  }
   return (
     <div className="mt-3 flex flex-col gap-2 text-sm text-muted-foreground">
-      {s.syncing && <Progress label="Reading course files" done={s.read + s.empty} of={s.read + s.empty + s.waiting} />}
-      {embedding && <Progress label="Indexing by meaning" {...embedding} />}
+      <Progress label="Files downloaded and read" done={s.read + s.empty} of={s.read + s.empty + s.waiting} />
+      {s.texts != null && s.embedded != null && <Progress label="Texts indexed by meaning" done={s.embedded} of={s.texts} />}
+      <p>{`${s.read} files searchable by text, ${s.names + s.empty} by name only${s.syncing ? ', syncing' : ''}`}</p>
     </div>
   )
 }
