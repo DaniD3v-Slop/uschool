@@ -53,7 +53,6 @@ export function SearchPage() {
           <X className="size-3.5 shrink-0" />
         </Link>
       )}
-      <IndexStatus />
       {found.error ? (
         <ErrorView error={found.error} retry={() => void found.refetch()} />
       ) : term.trim().length < 2 ? (
@@ -81,34 +80,6 @@ export function SearchPage() {
 }
 
 /** How many course files the search can read, or how far reading and embedding them are. */
-function IndexStatus() {
-  const { data: s } = useQuery(q.searchStatus())
-  if (!s) return null
-  return (
-    <div className="mt-3 flex flex-col gap-2 text-sm text-muted-foreground">
-      <Progress label="Files downloaded and read" done={s.read + s.empty} of={s.read + s.empty + s.waiting} />
-      {s.texts != null && s.embedded != null && <Progress label="Texts indexed by meaning" done={s.embedded} of={s.texts} />}
-      <p>{`${s.read} files searchable by text, ${s.names + s.empty} by name only${s.syncing ? ', syncing' : ''}`}</p>
-    </div>
-  )
-}
-
-function Progress({ label, done, of }: { label: string; done: number; of: number }) {
-  return (
-    <div>
-      <div className="flex justify-between gap-3">
-        <span>{label}</span>
-        <span className="tabular-nums">
-          {done} / {of}
-        </span>
-      </div>
-      <div role="progressbar" aria-label={label} aria-valuenow={done} aria-valuemax={of} className="mt-1 h-1.5 overflow-hidden rounded-full bg-secondary">
-        <div className="h-full rounded-full bg-primary transition-[width] duration-500" style={{ width: `${of ? (100 * done) / of : 0}%` }} />
-      </div>
-    </div>
-  )
-}
-
 function HitRow({ hit, term }: { hit: Hit; term: string }) {
   const book = hit.kind === 'book'
   const Icon = book ? BookOpen : hit.kind === 'task' ? ClipboardList : FileText

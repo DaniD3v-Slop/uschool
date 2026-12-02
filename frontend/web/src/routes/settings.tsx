@@ -33,6 +33,7 @@ export function SettingsPage() {
         ))}
       </Group>
       <ConnectedApps />
+      <SearchIndex />
       <Group title="This browser">
         <div className="flex items-center gap-3 p-4">
           <span className="min-w-0 flex-1">
@@ -48,6 +49,31 @@ export function SettingsPage() {
           )}
         </div>
       </Group>
+    </div>
+  )
+}
+
+/** What the search has taken in so far; the app shell keeps it current. */
+function SearchIndex() {
+  const s = useQuery(q.searchStatus()).data
+  if (!s) return null
+  return (
+    <Group title="Search">
+      <Count label="Files read" done={s.read + s.empty} of={s.read + s.empty + s.waiting} />
+      {s.texts != null && s.embedded != null && <Count label="Texts indexed by meaning" done={s.embedded} of={s.texts} />}
+      <div className="flex items-center gap-3 p-4">
+        <span className="flex-1 font-medium">Last sync</span>
+        <span className="text-sm text-muted-foreground">{s.syncing ? 'Running' : s.synced_at ? shortTime(new Date(s.synced_at * 1000).toISOString()) : 'Never'}</span>
+      </div>
+    </Group>
+  )
+}
+
+function Count({ label, done, of }: { label: string; done: number; of: number }) {
+  return (
+    <div className="flex items-center gap-3 p-4">
+      <span className="flex-1 font-medium">{label}</span>
+      <span className="text-sm text-muted-foreground tabular-nums">{done === of ? done : `${done} of ${of}`}</span>
     </div>
   )
 }
