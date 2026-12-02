@@ -30,15 +30,17 @@ test-db:
     podman start uschool-test-postgres 2>/dev/null || podman run -d --name uschool-test-postgres --network uschool-test -e POSTGRES_PASSWORD=test --tmpfs /var/lib/postgresql {{pg}}
     until podman exec uschool-test-postgres pg_isready -q -U postgres; do sleep 1; done
 
+test_db := "TEST_DATABASE_URL=host=uschool-test-postgres user=postgres password=test"
+
 test *args: test-db
-    nice -n 19 podman run --rm --network uschool-test {{cargo_volumes}} -e CARGO_NET_OFFLINE=true -e "TEST_DATABASE_URL=host=uschool-test-postgres user=postgres password=test" -v {{justfile_directory()}}:/src:ro,Z -w /src {{rust}} cargo test {{args}}
+    nice -n 19 podman run --rm --network uschool-test {{cargo_volumes}} -e CARGO_NET_OFFLINE=true -e "{{test_db}}" -v {{justfile_directory()}}:/src:ro,Z -w /src {{rust}} cargo test {{args}}
 
 check: (cargo "clippy" "--workspace" "--all-targets" "--" "-D" "warnings") (cargo "fmt" "--all" "--check") (test "--workspace")
 
 # Writes docs/openapi.json from the server and the website's types from it; the generator runs apart from the
 # website's packages, which pin a TypeScript it doesn't support yet.
-api-types:
-    nice -n 19 podman run --rm --network none {{cargo_volumes}} -e CARGO_NET_OFFLINE=true -e OPENAPI_WRITE=1 -v {{justfile_directory()}}:/src:Z -w /src {{rust}} cargo test --test openapi
+api-types: test-db
+    nice -n 19 podman run --rm --network uschool-test {{cargo_volumes}} -e CARGO_NET_OFFLINE=true -e "{{test_db}}" -e OPENAPI_WRITE=1 -v {{justfile_directory()}}:/src:Z -w /src {{rust}} cargo test --test openapi
     nice -n 19 podman run --rm -v {{justfile_directory()}}/docs:/docs:ro,Z -v {{justfile_directory()}}/frontend/web/src/lib:/out:Z {{node}} npx -y openapi-typescript@7.13.0 /docs/openapi.json -o /out/openapi.d.ts
 
 npm-ci:
