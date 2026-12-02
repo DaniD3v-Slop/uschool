@@ -1,8 +1,5 @@
 node_modules/
 frontend/web/dist/
-__pycache__/
-*.pyc
-.venv/
 .env
 *.local
 .local/
