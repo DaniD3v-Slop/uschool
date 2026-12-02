@@ -475,19 +475,15 @@ async fn a_website_refusal_is_remembered() {
     assert!(stored.is_none());
 }
 
-/// The website session: its cookie rides along through on-site redirects, an off-site one is refused.
-#[tokio::test]
-async fn the_website_session_keeps_its_cookie_on_the_site() {
-    use wiremock::matchers::header;
-
-    let (mock, s) = moodle().await;
-    accepts(&mock).await;
-    assert_eq!(connect(&s).await, 204);
+/// Connects Moodle and lets the website login set the `MoodleSession=abc` cookie.
+async fn website(mock: &MockServer, s: &common::Server) {
+    accepts(mock).await;
+    assert_eq!(connect(s).await, 204);
     let form = r#"<form><input name="logintoken" value="LT"></form>"#;
     Mock::given(method("GET"))
         .and(path("/login/index.php"))
         .respond_with(ResponseTemplate::new(200).set_body_string(form))
-        .mount(&mock)
+        .mount(mock)
         .await;
     let logged_in = ResponseTemplate::new(303)
         .insert_header("location", "/my/")
@@ -496,9 +492,18 @@ async fn the_website_session_keeps_its_cookie_on_the_site() {
         .and(path("/login/index.php"))
         .and(body_string_contains("logintoken=LT"))
         .respond_with(logged_in)
-        .mount(&mock)
+        .mount(mock)
         .await;
-    Mock::given(path("/my/")).respond_with(ResponseTemplate::new(200)).mount(&mock).await;
+    Mock::given(path("/my/")).respond_with(ResponseTemplate::new(200)).mount(mock).await;
+}
+
+/// The website session: its cookie rides along through on-site redirects, an off-site one is refused.
+#[tokio::test]
+async fn the_website_session_keeps_its_cookie_on_the_site() {
+    use wiremock::matchers::header;
+
+    let (mock, s) = moodle().await;
+    website(&mock, &s).await;
     let to_file = ResponseTemplate::new(302).insert_header("location", "/pluginfile.php/1/a.pdf");
     Mock::given(path("/mod/publication/view.php"))
         .and(header("cookie", "MoodleSession=abc"))
@@ -519,4 +524,34 @@ async fn the_website_session_keeps_its_cookie_on_the_site() {
     let away = ResponseTemplate::new(302).insert_header("location", "https://elsewhere.example/x");
     Mock::given(path("/mod/publication/view.php")).respond_with(away).with_priority(1).mount(&mock).await;
     assert_eq!(s.get(&FileId::href("moodle:pub:9:4")).await.status(), 502);
+}
+
+/// A published HTML file is a file: Moodle names it in `Content-Disposition`, which its error pages lack.
+#[tokio::test]
+async fn a_published_html_file_downloads() {
+    use wiremock::matchers::query_param;
+
+    let (mock, s) = moodle().await;
+    website(&mock, &s).await;
+    let file = ResponseTemplate::new(200)
+        .insert_header("content-disposition", "attachment; filename=\"notes.html\"")
+        .set_body_raw(b"<p>notes</p>".to_vec(), "text/html");
+    Mock::given(path("/mod/publication/view.php"))
+        .and(query_param("download", "3"))
+        .respond_with(file)
+        .mount(&mock)
+        .await;
+    let error = ResponseTemplate::new(200).set_body_raw(b"<p>error</p>".to_vec(), "text/html");
+    Mock::given(path("/mod/publication/view.php"))
+        .and(query_param("download", "4"))
+        .respond_with(error)
+        .mount(&mock)
+        .await;
+
+    let res = s.get(&FileId::href("moodle:pub:9:3")).await;
+    assert_eq!(res.status(), 200);
+    assert!(res.headers()["content-disposition"].to_str().unwrap().starts_with("attachment"));
+    assert_eq!(body(res).await, b"<p>notes</p>");
+
+    assert_eq!(s.get(&FileId::href("moodle:pub:9:4")).await.status(), 404);
 }

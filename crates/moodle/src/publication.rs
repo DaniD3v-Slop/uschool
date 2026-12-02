@@ -4,6 +4,7 @@
 use std::sync::LazyLock;
 
 use regex::Regex;
+use reqwest::header::CONTENT_DISPOSITION;
 use scraper::{CaseSensitivity, ElementRef, Html, Selector};
 use serde::Serialize;
 
@@ -233,7 +234,9 @@ impl WebSession {
 
     async fn download(&self, path: &str, fallback: &str, missing: &str) -> Result<File> {
         let res = self.get(path).await?;
-        if res.status() != 200 || mime(res.headers()) == "text/html" {
+        // Moodle's error and login pages are HTML too, but only a file comes with a name.
+        let page = mime(res.headers()) == "text/html" && !res.headers().contains_key(CONTENT_DISPOSITION);
+        if res.status() != 200 || page {
             return Err(Error::NotFound(missing.into()));
         }
         Ok(File::new(res, fallback))
