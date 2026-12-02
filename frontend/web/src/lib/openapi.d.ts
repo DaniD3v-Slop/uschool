@@ -870,6 +870,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/search/status/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The status as server-sent `status` events: one at once, then one after each change, at most one a second. The
+         *     stream ends when the status can't be read; the browser connects again.
+         */
+        get: operations["status_events"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/search/sync": {
         parameters: {
             query?: never;
@@ -1834,6 +1854,11 @@ export interface components {
         "search.Status": {
             /**
              * Format: int32
+             * @description Those with a vector already.
+             */
+            embedded?: number | null;
+            /**
+             * Format: int32
              * @description Files read without text: scans, broken files.
              */
             empty: number;
@@ -1854,6 +1879,11 @@ export interface components {
             synced_at?: number | null;
             /** @description A sync runs. */
             syncing: boolean;
+            /**
+             * Format: int32
+             * @description The texts of the user's files, tasks and books for the search by meaning; null without an embedder.
+             */
+            texts?: number | null;
             /**
              * Format: int32
              * @description Files a later sync reads, also those that failed and wait to be tried again.
@@ -3463,6 +3493,27 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["search.Status"];
+                };
+            };
+            default: components["responses"]["ErrorBody"];
+        };
+    };
+    status_events: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description `status` events, each a search.Status */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": unknown;
                 };
             };
             default: components["responses"]["ErrorBody"];

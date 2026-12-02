@@ -67,6 +67,7 @@ fn launch(app: &App, user: UserId, full: bool) -> bool {
     if !app.search.running.lock().expect("lock").insert(user) {
         return false;
     }
+    app.search.progressed();
     let app = app.clone();
     tokio::spawn(async move {
         let done = if full {
@@ -79,6 +80,7 @@ fn launch(app: &App, user: UserId, full: bool) -> bool {
             tracing::warn!("search sync of user {}: {e}", user.0);
         }
         app.search.running.lock().expect("lock").remove(&user);
+        app.search.progressed();
     });
     true
 }
@@ -422,7 +424,19 @@ pub async fn status(app: &App, user: UserId) -> Result<Status> {
         names: 0,
         syncing: app.search.syncing(user),
         synced_at: conn.query_opt(sql, &[&user]).await?.map(|r| r.get(0)),
+        texts: None,
+        embedded: None,
     };
+    if let Some(v) = &app.search.vectors {
+        let sql = "WITH t AS (SELECT coalesce(c.hash, sha256(convert_to(c.text, 'UTF8'))) AS hash
+                              FROM chunks c JOIN items i ON i.doc_id = c.doc_id WHERE i.user_id = $1 AND c.text <> ''
+                              UNION SELECT coalesce(hash, sha256(convert_to(text, 'UTF8'))) FROM book_pages
+                              WHERE user_id = $1 AND text <> '')
+                   SELECT count(*), count(*) FILTER (WHERE hash IN (SELECT hash FROM embeddings WHERE model = $2)) FROM t";
+        let r = conn.query_one(sql, &[&user, &v.model()]).await?;
+        status.texts = Some(r.get::<_, i64>(0) as u32);
+        status.embedded = Some(r.get::<_, i64>(1) as u32);
+    }
     for r in files {
         let (title, mime, size, stored, refused, text): (String, String, Option<i64>, bool, bool, bool) =
             (r.get(0), r.get(1), r.get(2), r.get(3), r.get(4), r.get(5));
@@ -447,6 +461,8 @@ async fn index(app: &App, user: UserId) -> Result<()> {
     let limit = app.config.rag_file_limit << 20;
     let todo = app.db.conn().await?.query(sql, &[&user, &(limit as i64), &now()]).await?;
     for r in todo {
+        // The file before this one is done.
+        app.search.progressed();
         let (id, version, title, mime): (String, String, String, String) = (r.get(0), r.get(1), r.get(2), r.get(3));
         let Some(listed) = how(app, &mime, &title) else { continue };
         let link = "UPDATE items SET doc_id = (SELECT doc_id FROM items WHERE ref = $2 AND version = $3 AND doc_id IS NOT NULL LIMIT 1)

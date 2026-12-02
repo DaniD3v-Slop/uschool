@@ -14,7 +14,7 @@ use std::{
 
 use postgres_types::ToSql;
 use serde::{Deserialize, Serialize};
-use tokio::sync::Semaphore;
+use tokio::sync::{Semaphore, watch};
 use utoipa::ToSchema;
 
 pub use extract::Extractor;
@@ -48,12 +48,14 @@ pub struct Search {
     running: Mutex<HashSet<UserId>>,
     extractor: Option<Extractor>,
     vectors: Option<Vectors>,
+    /// Bumped whenever a user's [`Status`] may have changed.
+    pub(super) progress: watch::Sender<()>,
 }
 
 /// Keeps the vectors up to date, when there are any.
 pub async fn embed(app: App) {
     if let Some(v) = &app.search.vectors {
-        v.run(&app.db).await;
+        v.run(&app.db, &app.search.progress).await;
     }
 }
 
@@ -119,6 +121,10 @@ pub struct Status {
     pub syncing: bool,
     /// When the last sync began, in Unix seconds; null before the first.
     pub synced_at: Option<i64>,
+    /// The texts of the user's files, tasks and books for the search by meaning; null without an embedder.
+    pub texts: Option<u32>,
+    /// Those with a vector already.
+    pub embedded: Option<u32>,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -137,7 +143,13 @@ type Row = (String, String, String, String, Option<String>, String, Option<i64>,
 impl Search {
     pub fn new(db: Arc<Db>, extractor: Option<Extractor>, vectors: Option<Vectors>) -> Self {
         let (syncs, queries) = (Semaphore::new(2), Semaphore::new(2));
-        Self { db, syncs, queries, running: Mutex::default(), extractor, vectors }
+        let progress = watch::Sender::new(());
+        Self { db, syncs, queries, running: Mutex::default(), extractor, vectors, progress }
+    }
+
+    /// Tells the status streams that a status may have changed.
+    pub(super) fn progressed(&self) {
+        self.progress.send_replace(());
     }
 
     pub fn syncing(&self, user: UserId) -> bool {

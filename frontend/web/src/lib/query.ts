@@ -41,16 +41,10 @@ export const q = {
       getNextPageParam: (last) => last.next ?? undefined,
       enabled: term.trim().length >= 2,
       staleTime: 60_000,
-      // While the first sync runs, more hits come in.
-      refetchInterval: (query) => (query.state.data?.pages.some((p) => p.syncing) ? 3_000 : false),
       placeholderData: (prev) => prev,
     }),
-  searchStatus: () =>
-    queryOptions({
-      queryKey: ['search-status'],
-      queryFn: api.searchStatus,
-      refetchInterval: (query) => (query.state.data?.syncing ? 3_000 : 60_000),
-    }),
+  // Kept current by useSearchStatusEvents.
+  searchStatus: () => queryOptions({ queryKey: ['search-status'], queryFn: api.searchStatus, staleTime: Infinity }),
   mailUnread: () => queryOptions({ queryKey: ['mail-unread'], queryFn: api.mailUnread, refetchInterval: 60_000 }),
   mailThread: (id: string) => queryOptions({ queryKey: ['mail-thread', id], queryFn: () => api.mailThread(id), staleTime: 5 * 60_000 }),
   courses: () => queryOptions({ queryKey: ['courses'], queryFn: api.courses, staleTime: 5 * 60_000 }),

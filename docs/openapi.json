@@ -2097,6 +2097,23 @@
         }
       }
     },
+    "/api/v1/search/status/events": {
+      "get": {
+        "summary": "The status as server-sent `status` events: one at once, then one after each change, at most one a second. The\nstream ends when the status can't be read; the browser connects again.",
+        "operationId": "status_events",
+        "responses": {
+          "200": {
+            "description": "`status` events, each a search.Status",
+            "content": {
+              "text/event-stream": {}
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ErrorBody"
+          }
+        }
+      }
+    },
     "/api/v1/search/sync": {
       "post": {
         "summary": "Syncs the user's files now, unless a sync ran in the last 10 minutes.",
@@ -5257,6 +5274,15 @@
           "syncing"
         ],
         "properties": {
+          "embedded": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Those with a vector already.",
+            "minimum": 0
+          },
           "empty": {
             "type": "integer",
             "format": "int32",
@@ -5286,6 +5312,15 @@
           "syncing": {
             "type": "boolean",
             "description": "A sync runs."
+          },
+          "texts": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "The texts of the user's files, tasks and books for the search by meaning; null without an embedder.",
+            "minimum": 0
           },
           "waiting": {
             "type": "integer",

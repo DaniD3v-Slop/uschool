@@ -169,3 +169,28 @@ async fn vectors_of_another_model_and_of_texts_gone_stay_out_of_the_search() {
         common::one(&s, "SELECT count(*) FROM embeddings WHERE model = 'old/model' OR hash = 'gone'", &[]).await;
     assert_eq!(kept, 2);
 }
+
+/// The next `status` event of a status stream, waiting at most two seconds.
+async fn next_status(events: &mut axum::body::BodyDataStream) -> Value {
+    use futures_util::StreamExt;
+
+    let frame = tokio::time::timeout(Duration::from_secs(2), events.next()).await.expect("an event").unwrap().unwrap();
+    let frame = String::from_utf8(frame.to_vec()).unwrap();
+    let data = frame.strip_prefix("event: status\ndata: ").expect("a status event");
+    serde_json::from_str(data.trim_end()).unwrap()
+}
+
+#[tokio::test]
+async fn the_status_stream_follows_the_embedding() {
+    let mock = embedder().await;
+    let s = server(&mock.uri()).await;
+    file(&s, "drive:b!d:f1", "eins.txt", "Das Chlorophyll fängt Licht.").await;
+    file(&s, "drive:b!d:f2", "zwei.txt", "Die Zelle teilt sich.").await;
+    let mut events = s.get("/api/v1/search/status/events").await.into_body().into_data_stream();
+    let status = next_status(&mut events).await;
+    assert_eq!((&status["texts"], &status["embedded"]), (&json!(2), &json!(0)));
+
+    tokio::spawn(uschool::search::embed(s.app.clone()));
+    let status = next_status(&mut events).await;
+    assert_eq!((&status["texts"], &status["embedded"]), (&json!(2), &json!(2)));
+}

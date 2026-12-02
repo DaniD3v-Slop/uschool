@@ -1,9 +1,10 @@
 import { useEffect, useRef } from 'react'
 import { Link, Outlet, useNavigate, useRouterState } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
-import { BookOpen, CalendarX, ClipboardList, GraduationCap, Mail, MessageSquare, Search, Settings } from 'lucide-react'
+import { BookOpen, CalendarX, ClipboardList, GraduationCap, Loader2, Mail, MessageSquare, Search, Settings } from 'lucide-react'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { q } from '@/lib/query'
+import { indexing, useSearchStatusEvents } from '@/lib/searchStatus'
 import type { Chat } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
@@ -24,7 +25,7 @@ type NavItem = (typeof nav)[number]
 const covers = (to: string, path: string) =>
   path === to || path.startsWith(`${to}/`) || (to === '/courses' && /^\/(teams|moodle)\//.test(path))
 
-function RailLink({ item, badge, active }: { item: NavItem; badge: number; active: boolean }) {
+function RailLink({ item, badge, active, busy }: { item: NavItem; badge: number; active: boolean; busy: boolean }) {
   const Icon = item.icon
   return (
     <Tooltip>
@@ -40,6 +41,7 @@ function RailLink({ item, badge, active }: { item: NavItem; badge: number; activ
           <span className={cn('absolute -left-2 h-5 w-1 rounded-r-full bg-primary opacity-0 transition-opacity', active && 'opacity-100')} />
           <Icon className="size-[22px]" strokeWidth={1.75} />
           {badge > 0 && <Badge n={badge} />}
+          {busy && <Busy />}
         </Link>
       </TooltipTrigger>
       <TooltipContent side="right">{item.label}</TooltipContent>
@@ -51,9 +53,12 @@ export function AppShell() {
   const chats = useQuery(q.chats())
   const unread = chats.data?.filter((c) => c.unread).length ?? 0
   const mailUnread = useQuery(q.mailUnread()).data?.count ?? 0
+  const searchStatus = useQuery(q.searchStatus()).data
   const badge = (to: string) => (to === '/chats' ? unread : to === '/mail' ? mailUnread : 0)
   useNotifications(chats.data)
   useSearchKey()
+  useSearchStatusEvents()
+  const busy = (to: string) => to === '/search' && indexing(searchStatus)
   useEffect(() => {
     document.title = unread ? `(${unread}) uschool` : 'uschool'
   }, [unread])
@@ -66,10 +71,10 @@ export function AppShell() {
       <nav className="hidden w-16 shrink-0 flex-col items-center gap-2 border-r border-sidebar-border bg-sidebar py-3 md:flex">
         <img src="/favicon.svg" alt="" className="mb-3 size-8" />
         {nav.slice(0, -1).map((item) => (
-          <RailLink key={item.to} item={item} badge={badge(item.to)} active={covers(item.to, path)} />
+          <RailLink key={item.to} item={item} badge={badge(item.to)} active={covers(item.to, path)} busy={busy(item.to)} />
         ))}
         <div className="flex-1" />
-        <RailLink item={nav[nav.length - 1]} badge={0} active={covers(nav[nav.length - 1].to, path)} />
+        <RailLink item={nav[nav.length - 1]} badge={0} active={covers(nav[nav.length - 1].to, path)} busy={false} />
       </nav>
       <main className="min-h-0 min-w-0 flex-1">
         <Outlet />
@@ -89,6 +94,7 @@ export function AppShell() {
             <Icon className="size-5" strokeWidth={1.75} />
             {label}
             {badge(to) > 0 && <Badge n={badge(to)} />}
+            {busy(to) && <Busy />}
           </Link>
         ))}
       </nav>
@@ -108,6 +114,11 @@ function useSearchKey() {
     window.addEventListener('keydown', open)
     return () => window.removeEventListener('keydown', open)
   }, [navigate])
+}
+
+/** The search is still reading files or embedding texts. */
+function Busy() {
+  return <Loader2 aria-label="Indexing" className="absolute right-0.5 bottom-0.5 size-3.5 animate-spin text-primary" />
 }
 
 function Badge({ n }: { n: number }) {

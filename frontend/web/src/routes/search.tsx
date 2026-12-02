@@ -80,18 +80,39 @@ export function SearchPage() {
   )
 }
 
-/** How many course files the search can read, and how far a running sync is. */
+/** How many course files the search can read, or how far reading and embedding them are. */
 function IndexStatus() {
   const { data: s } = useQuery(q.searchStatus())
   if (!s) return null
-  const readable = s.read + s.empty + s.waiting
+  const embedding = s.texts != null && s.embedded != null && s.embedded < s.texts ? { done: s.embedded, of: s.texts } : null
+  if (!s.syncing && !embedding) {
+    return (
+      <p className="mt-3 text-sm text-muted-foreground">
+        {`${s.read} files searchable by text, ${s.names + s.empty} by name only${s.waiting ? `, ${s.waiting} wait for the next sync` : ''}`}
+      </p>
+    )
+  }
   return (
-    <p className="mt-3 flex items-center gap-2 text-sm text-muted-foreground">
-      {s.syncing && <Loader2 className="size-4 shrink-0 animate-spin" />}
-      {s.syncing
-        ? `Reading course files: ${s.read + s.empty} of ${readable}, more hits may follow`
-        : `${s.read} files searchable by text, ${s.names + s.empty} by name only${s.waiting ? `, ${s.waiting} wait for the next sync` : ''}`}
-    </p>
+    <div className="mt-3 flex flex-col gap-2 text-sm text-muted-foreground">
+      {s.syncing && <Progress label="Reading course files" done={s.read + s.empty} of={s.read + s.empty + s.waiting} />}
+      {embedding && <Progress label="Indexing by meaning" {...embedding} />}
+    </div>
+  )
+}
+
+function Progress({ label, done, of }: { label: string; done: number; of: number }) {
+  return (
+    <div>
+      <div className="flex justify-between gap-3">
+        <span>{label}</span>
+        <span className="tabular-nums">
+          {done} / {of}
+        </span>
+      </div>
+      <div role="progressbar" aria-label={label} aria-valuenow={done} aria-valuemax={of} className="mt-1 h-1.5 overflow-hidden rounded-full bg-secondary">
+        <div className="h-full rounded-full bg-primary transition-[width] duration-500" style={{ width: `${of ? (100 * done) / of : 0}%` }} />
+      </div>
+    </div>
   )
 }
 

@@ -7,7 +7,7 @@ use std::{collections::HashMap, time::Duration};
 use pgvector::Vector;
 use serde::Deserialize;
 use serde_json::json;
-use tokio::sync::Notify;
+use tokio::sync::{Notify, watch};
 use url::Url;
 
 use crate::{
@@ -80,17 +80,22 @@ impl Vectors {
         self.wake.notify_one();
     }
 
-    /// Embeds the texts without a vector: at the start, after each change and every 10 minutes.
-    pub async fn run(&self, db: &Db) {
+    pub fn model(&self) -> &str {
+        &self.model
+    }
+
+    /// Embeds the texts without a vector: at the start, after each change and every 10 minutes; bumps `progress`
+    /// after each batch.
+    pub async fn run(&self, db: &Db, progress: &watch::Sender<()>) {
         loop {
-            if let Err(e) = self.fill(db).await {
+            if let Err(e) = self.fill(db, progress).await {
                 tracing::warn!("embedding: {e}");
             }
             let _ = tokio::time::timeout(Duration::from_secs(600), self.wake.notified()).await;
         }
     }
 
-    async fn fill(&self, db: &Db) -> Result<()> {
+    async fn fill(&self, db: &Db, progress: &watch::Sender<()>) -> Result<()> {
         let model = &self.model;
         let c = db.conn().await?;
         hash_texts(&c).await?;
@@ -116,6 +121,7 @@ impl Vectors {
             for ((hash, _), v) in batch.iter().zip(vectors) {
                 c.execute(&insert, &[&model, hash, &v]).await?;
             }
+            progress.send_replace(());
         }
         Ok(())
     }
