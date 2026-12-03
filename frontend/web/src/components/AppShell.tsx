@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { Link, Outlet, useNavigate, useRouterState } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
-import { BookOpen, CalendarX, ClipboardList, GraduationCap, Loader2, Mail, MessageSquare, Search, Settings } from 'lucide-react'
+import { BookOpen, CalendarClock, CalendarX, ClipboardList, GraduationCap, Loader2, Mail, MessageSquare, Search, Settings } from 'lucide-react'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { q } from '@/lib/query'
 import { indexing, useSearchStatusEvents } from '@/lib/searchStatus'
@@ -9,6 +9,7 @@ import type { Chat } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
 const nav = [
+  { to: '/today', label: 'Timetable', icon: CalendarClock },
   { to: '/search', label: 'Search', icon: Search },
   { to: '/chats', label: 'Chats', icon: MessageSquare },
   { to: '/courses', label: 'Courses', icon: GraduationCap },

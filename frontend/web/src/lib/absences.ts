@@ -14,6 +14,8 @@ export type RangeKey = 's1' | 's2' | 'year'
 export type SubjectGroup = Schemas['untis.Group']
 /** `range` is null until the first sync. */
 export type Attendance = Schemas['untis.Attendance']
+export type AgendaView = Schemas['untis.AgendaView']
+export type Slot = Schemas['untis.Slot']
 
 
 const enc = encodeURIComponent
@@ -21,6 +23,7 @@ const base = '/api/v1/untis/absences'
 
 export const absencesApi = {
   days: () => request<Absences>(base),
+  agenda: () => request<AgendaView>('/api/v1/untis/agenda'),
   sync: (force: boolean) => post<AbsenceSync>(`${base}/sync?force=${force}`),
   reason: (date: string, reason: string) =>
     request<void>(`${base}/${date}/reason`, {
@@ -52,6 +55,8 @@ export const absencesApi = {
 
 export const absencesQ = {
   days: () => queryOptions({ queryKey: ['absences'], queryFn: absencesApi.days, staleTime: 60_000 }),
+  /** Under `absences` so a sync refreshes it too. */
+  agenda: () => queryOptions({ queryKey: ['absences', 'agenda'], queryFn: absencesApi.agenda, staleTime: 60_000 }),
   attendance: (range?: RangeKey, from?: string, to?: string) =>
     queryOptions({
       queryKey: ['absences', 'attendance', range ?? '', from ?? '', to ?? ''],
@@ -71,7 +76,7 @@ export function dateText(iso: string): string {
 /** "2026-10-06" -> "Tuesday, 06.10.2026" */
 export const dayText = (iso: string) => `${weekdayFmt.format(new Date(iso + 'T12:00:00Z'))}, ${dateText(iso)}`
 
-const clock = (minutes: number) => `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`
+export const clock = (minutes: number) => `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`
 
 /** 530, 645 -> "08:50 - 10:45" */
 export const rangeText = (start: number, end: number) => `${clock(start)} - ${clock(end)}`

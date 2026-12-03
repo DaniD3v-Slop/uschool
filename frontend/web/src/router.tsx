@@ -31,8 +31,14 @@ const indexRoute = createRoute({
   getParentRoute: () => shellRoute,
   path: '/',
   beforeLoad: () => {
-    throw redirect({ to: '/chats', replace: true })
+    throw redirect({ to: '/today', replace: true })
   },
+})
+
+const todayRoute = createRoute({
+  getParentRoute: () => shellRoute,
+  path: '/today',
+  component: lazyRouteComponent(() => import('@/routes/today'), 'TodayPage'),
 })
 
 const chatsRoute = createRoute({
@@ -201,6 +207,7 @@ const routeTree = rootRoute.addChildren([
   consentRoute,
   shellRoute.addChildren([
     indexRoute,
+    todayRoute,
     searchRoute,
     chatsRoute.addChildren([chatsIndexRoute, chatRoute]),
     coursesRoute.addChildren([coursesIndexRoute, channelRoute, moodleCourseRoute]),

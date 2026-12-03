@@ -13,7 +13,7 @@ import { cn, tabClass } from '@/lib/utils'
 const STALE = 60 * 86_400_000
 
 /** Still worth doing: open, and not abandoned long ago. */
-const worthDoing = (t: Task) => isOpen(t) && (!t.due || Date.parse(t.due) > Date.now() - STALE)
+export const worthDoing = (t: Task) => isOpen(t) && (!t.due || Date.parse(t.due) > Date.now() - STALE)
 
 /** The due date, or a tick once handed in. */
 function DueMark({ t }: { t: Task }) {
@@ -27,7 +27,7 @@ function DueMark({ t }: { t: Task }) {
 }
 
 /** Each task opens in its own service's page; the menu's props go to the row. */
-function TaskRow({ t, ...menu }: { t: Task & { name: string } } & React.HTMLAttributes<HTMLElement>) {
+export function TaskRow({ t, ...menu }: { t: Task & { name: string } } & React.HTMLAttributes<HTMLElement>) {
   const props = { ...menu, className: 'px-3', lead: null, name: t.name, sub: t.course.name, end: <DueMark t={t} /> }
   if (t.source === 'moodle') {
     const { courseId, cmid } = moodleIds(t)

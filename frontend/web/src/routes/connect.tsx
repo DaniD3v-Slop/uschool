@@ -17,7 +17,7 @@ export function ConnectPage() {
   useEffect(() => {
     api
       .me()
-      .then(({ connections: { microsoft: ms } }) => (ms.connected ? void navigate({ to: '/chats', replace: true }) : setDevice(ms.device ?? null)))
+      .then(({ connections: { microsoft: ms } }) => (ms.connected ? void navigate({ to: '/today', replace: true }) : setDevice(ms.device ?? null)))
       .catch(() => {})
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -31,7 +31,7 @@ export function ConnectPage() {
         setDevice(d)
         if (d?.state === 'done') {
           await queryClient.invalidateQueries()
-          void navigate({ to: '/chats', replace: true })
+          void navigate({ to: '/today', replace: true })
         }
       } catch {
         /* keep polling */
