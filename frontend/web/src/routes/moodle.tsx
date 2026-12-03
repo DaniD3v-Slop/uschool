@@ -34,7 +34,6 @@ import {
   moodleQ,
   sizeText,
   type MoodleCourseContent,
-  type MoodleDue,
   type MoodleFile,
   type MoodleGrade,
   type MoodleModule,
@@ -69,30 +68,6 @@ export function ReloadButton() {
 
 /** A Moodle activity or file whose name matches a search. */
 export type Hit = { key: string; courseId: number; code: string; module: MoodleModule; file?: MoodleFile }
-
-/** Something still to do (timeline): an assignment opens next to its course, everything else opens in Moodle. */
-export function DueRow({ d, course }: { d: MoodleDue; course?: boolean }) {
-  const due = dueText(d.due)
-  const body = (
-    <>
-      <span className="min-w-0 flex-1">
-        <span className="block truncate text-sm font-medium">{d.name}</span>
-        {course && <span className="block truncate text-xs text-muted-foreground">{courseTitle({ name: d.course }).code}</span>}
-      </span>
-      <span className={cn('shrink-0 text-xs', due.late ? 'text-destructive' : due.soon ? 'text-amber-400' : 'text-muted-foreground')}>{due.text}</span>
-    </>
-  )
-  const cls = cn('flex items-center gap-3 rounded-lg py-2 transition-colors hover:bg-white/5', course ? 'px-3' : 'px-2')
-  return d.type === 'assign' && d.cmid != null && d.courseId != null ? (
-    <Link to="/moodle/$courseId" params={{ courseId: String(d.courseId) }} search={{ a: d.cmid }} className={cls}>
-      {body}
-    </Link>
-  ) : (
-    <a href={webHref(d.url)} target="_blank" rel="noopener noreferrer" className={cls}>
-      {body}
-    </a>
-  )
-}
 
 export function Heading({ children }: { children: React.ReactNode }) {
   return <h2 className="px-3 pt-4 pb-1 text-sm font-semibold text-muted-foreground">{children}</h2>

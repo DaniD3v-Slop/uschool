@@ -4,7 +4,6 @@ import { fresh, post, request } from './api'
 import type { Schemas } from './types'
 
 export type MoodleFile = Schemas['moodle.FileLink']
-export type MoodleDue = Schemas['moodle.Deadline']
 export type MoodleHome = Schemas['moodle.Home']
 export type MoodleModule = Schemas['moodle.Module']
 export type MoodleSection = Schemas['moodle.Section']
@@ -66,8 +65,6 @@ export function forgetMoodle() {
 const STALE = 60_000
 
 export const moodleQ = {
-  home: () =>
-    queryOptions({ queryKey: ['moodle', 'home'], queryFn: () => keep('home', moodleApi.home), staleTime: STALE, ...kept<MoodleHome>('home') }),
   course: (id: number) =>
     queryOptions({
       queryKey: ['moodle', 'course', id],

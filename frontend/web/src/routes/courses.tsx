@@ -12,7 +12,7 @@ import { courseTitle, moodleQ } from '@/lib/moodle'
 import { q } from '@/lib/query'
 import type { Channel, Course } from '@/lib/types'
 import { cn, mainChannel } from '@/lib/utils'
-import { DueRow, Heading, HitRow, ReloadButton, type Hit } from '@/routes/moodle'
+import { Heading, HitRow, ReloadButton, type Hit } from '@/routes/moodle'
 
 const detailPath = /^\/(teams|moodle)\/[^/]+/
 
@@ -66,7 +66,6 @@ const match = (x: Channel, t: string) => x.name.toLowerCase().includes(t) || x.o
 function CourseList({ path, className }: { path: string; className?: string }) {
   const courses = useQuery(q.courses())
   // Moodle's to-dos; without Moodle there are none
-  const home = useQuery(moodleQ.home())
   const chats = useQuery(q.chats())
   const items = useMemo(() => courses.data?.items ?? [], [courses.data])
   const moodle = items.filter((c) => c.source === 'moodle')
@@ -179,7 +178,6 @@ function CourseList({ path, className }: { path: string; className?: string }) {
       />
     )
 
-  const due = home.data?.due ?? []
   return (
     <aside className={cn('flex min-h-0 flex-col', className)}>
       <div className="flex h-14 shrink-0 items-center gap-2 px-4">
@@ -201,16 +199,6 @@ function CourseList({ path, className }: { path: string; className?: string }) {
               <Link to="/settings">Settings</Link>
             </Button>
           </div>
-        )}
-
-        {!t && due.length > 0 && (
-          <>
-            <Heading>Open</Heading>
-            {due.map((d) => (
-              <DueRow key={d.url} d={d} course />
-            ))}
-            <Heading>Courses</Heading>
-          </>
         )}
 
         <PrefList kind="course" items={found} order={items.map((c) => c.id)} openHidden={!!t} lead={lead} row={row} below={channels} />
