@@ -10,6 +10,8 @@ use jiff::{ToSpan, civil::Date};
 use serde::{Deserialize, Deserializer, Serialize};
 use utoipa::ToSchema;
 
+use super::agenda::{self, Agenda};
+
 /// Fields WebUntis sends as null or leaves out read as their default.
 fn or_default<'de, D: Deserializer<'de>, T: Default + Deserialize<'de>>(d: D) -> Result<T, D::Error> {
     Ok(Option::<T>::deserialize(d)?.unwrap_or_default())
@@ -65,6 +67,13 @@ pub struct Raw {
     pub absence_times: Option<Vec<Piece>>,
     #[serde(default)]
     pub lateness_times: Option<Vec<Piece>>,
+    /// The coming two weeks, homework and exams; null when not pulled.
+    #[serde(default)]
+    pub upcoming: serde_json::Value,
+    #[serde(default)]
+    pub homework: serde_json::Value,
+    #[serde(default)]
+    pub exams: serde_json::Value,
 }
 
 #[derive(Deserialize)]
@@ -189,6 +198,7 @@ pub struct Snapshot {
     pub parts: Vec<Part>,
     /// Newest day first, within a day by start.
     pub absences: Vec<Absence>,
+    pub agenda: Agenda,
 }
 
 pub struct Year {
@@ -459,6 +469,7 @@ pub fn build(raw: &Raw) -> Snapshot {
         units,
         parts,
         absences,
+        agenda: agenda::build(&raw.upcoming, &raw.homework, &raw.exams),
     }
 }
 

@@ -169,6 +169,7 @@ names the days), `400 login_refused` (detail says why: rejected, school not foun
 | Route | What |
 |---|---|
 | `GET /api/v1/untis/absences` | `{sync, name, klasse, days}`; a day has `date, status (excused, partial, open), reason, exportedAt, absences[]` |
+| `GET /api/v1/untis/agenda` | `{sync, agenda: {lessons, homework, exams}}` from the last sync: the lessons of this and next week (`date, start, end, subject, subjectLong, teachers, rooms, cancelled, changed, note`, times in minutes), homework given in the last two weeks (`id, subject, given, due, text, remark, completed`) and exams of the next 90 days (`id, date, start, end, subject, name, kind, rooms, text`); a part the school does not show students stays empty |
 | `POST /api/v1/untis/absences/sync?force=` | pulls WebUntis when the data is older than 30 min (force: now, at most once a minute); returns `sync` |
 | `PUT /api/v1/untis/absences/{date}/reason` | `{reason}`: the own reason of a day (goes into the letter), 204 |
 | `POST /api/v1/untis/absences/letter` | `{dates}` -> the Entschuldigung PDF; every day needs a reason; marks the days exported |

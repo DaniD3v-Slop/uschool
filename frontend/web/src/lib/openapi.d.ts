@@ -1077,6 +1077,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/untis/agenda": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** This and next week of lessons, homework and exams from the last sync. */
+        get: operations["agenda"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/untis/schools": {
         parameters: {
             query?: never;
@@ -1914,6 +1931,18 @@ export interface components {
             name: string;
             sync: components["schemas"]["untis.SyncStatus"];
         };
+        "untis.Agenda": {
+            /** @description By date. */
+            exams: components["schemas"]["untis.Exam"][];
+            /** @description By due date. */
+            homework: components["schemas"]["untis.Homework"][];
+            /** @description This and next week by date and start, cancelled ones included. */
+            lessons: components["schemas"]["untis.Slot"][];
+        };
+        "untis.AgendaView": {
+            agenda: components["schemas"]["untis.Agenda"];
+            sync: components["schemas"]["untis.SyncStatus"];
+        };
         "untis.Attendance": {
             allSubjects: string[];
             groups: components["schemas"]["untis.Group"][];
@@ -1941,9 +1970,37 @@ export interface components {
         };
         /** @enum {string} */
         "untis.DayStatus": "open" | "partial" | "excused";
+        "untis.Exam": {
+            /** Format: date */
+            date: string;
+            /** Format: int32 */
+            end: number;
+            /** Format: int64 */
+            id: number;
+            /** @description Such as Schularbeit or Test. */
+            kind: string;
+            name: string;
+            rooms: string[];
+            /** Format: int32 */
+            start: number;
+            subject: string;
+            text: string;
+        };
         "untis.Group": {
             name: string;
             subjects: string[];
+        };
+        "untis.Homework": {
+            completed: boolean;
+            /** Format: date */
+            due: string;
+            /** Format: date */
+            given: string;
+            /** Format: int64 */
+            id: number;
+            remark: string;
+            subject: string;
+            text: string;
         };
         "untis.LoginInfo": {
             connected: boolean;
@@ -1991,6 +2048,24 @@ export interface components {
             name: string;
             /** Format: date */
             start: string;
+        };
+        "untis.Slot": {
+            cancelled: boolean;
+            /** @description An event or substitution instead of the regular lesson. */
+            changed: boolean;
+            /** Format: date */
+            date: string;
+            /** Format: int32 */
+            end: number;
+            /** @description WebUntis' texts on the lesson, joined. */
+            note: string;
+            rooms: string[];
+            /** Format: int32 */
+            start: number;
+            /** @description Short name, empty for events without a subject. */
+            subject: string;
+            subjectLong: string;
+            teachers: string[];
         };
         "untis.Stats": {
             /** Format: int32 */
@@ -3776,6 +3851,26 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            default: components["responses"]["ErrorBody"];
+        };
+    };
+    agenda: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["untis.AgendaView"];
+                };
             };
             default: components["responses"]["ErrorBody"];
         };

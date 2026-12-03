@@ -211,6 +211,8 @@ impl<'a> Session<'a> {
                 "showLsText": true,
                 "klasseFields": ["id", "name", "longname"],
                 "subjectFields": ["id", "name", "longname"],
+                "teacherFields": ["id", "name", "longname"],
+                "roomFields": ["id", "name", "longname"],
             }});
             if let Value::Array(part) = self.rpc("getTimetable", options).await? {
                 lessons.extend(part);
@@ -246,6 +248,23 @@ impl<'a> Session<'a> {
         q.push(("excludeAbsences", lateness.to_string()));
         q.push(("excludeLateness", (!lateness).to_string()));
         Ok(data(self.rest("absencetimes", "api/classreg/absencetimes/student", &q, None).await?, "absenceTimes"))
+    }
+
+    /// The homework of the signed-in student's lessons given between two dates, with those lessons and teachers.
+    pub async fn homework(&mut self, start: Date, end: Date) -> Result<Value, Error> {
+        let span = [("startDate", date_number(start).to_string()), ("endDate", date_number(end).to_string())];
+        Ok(self.rest("homeworks", "api/homeworks/lessons", &span, None).await?["data"].take())
+    }
+
+    /// The exams of a class (-1: the signed-in student's) between two dates.
+    pub async fn exams(&mut self, klasse: i64, start: Date, end: Date) -> Result<Value, Error> {
+        let q = [
+            ("startDate", date_number(start).to_string()),
+            ("endDate", date_number(end).to_string()),
+            ("klasseId", klasse.to_string()),
+            ("withGrades", "false".to_owned()),
+        ];
+        Ok(data(self.rest("exams", "api/exams", &q, None).await?, "exams"))
     }
 
     /// The signed-in person's display name from the web UI's app data.

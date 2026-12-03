@@ -1,6 +1,6 @@
-//! The pull behind the absence pages (AI-written): everything they need, in WebUntis' own JSON.
+//! The pull behind the absence pages and the timetable (AI-written): everything they need, in WebUntis' own JSON.
 
-use jiff::civil::Date;
+use jiff::{ToSpan, civil::Date};
 use serde_json::{Value, json};
 use webuntis::{Error, Session};
 
@@ -28,6 +28,14 @@ pub async fn pull(s: &mut Session<'_>, today: Date, fetched_at: String) -> Resul
     }
     let display_name = s.display_name().await.unwrap_or_default();
 
+    // This and next week for the timetable, with homework and exams; each is left out when the school forbids it.
+    let monday =
+        today.checked_sub(i64::from(today.weekday().to_monday_zero_offset()).days()).expect("dates stay in range");
+    let ahead = monday.checked_add(13.days()).expect("dates stay in range").min(year.end_date.0);
+    let upcoming = if monday <= ahead { s.timetable(s.person_id, kind, monday, ahead).await.ok() } else { None };
+    let homework = s.homework(monday.checked_sub(14.days()).expect("dates stay in range"), ahead).await.ok();
+    let exams = s.exams(-1, monday, today.checked_add(90.days()).expect("dates stay in range")).await.ok();
+
     Ok(json!({
         "fetchedAt": fetched_at,
         "personId": s.person_id,
@@ -40,5 +48,8 @@ pub async fn pull(s: &mut Session<'_>, today: Date, fetched_at: String) -> Resul
         "absences": absences,
         "absenceTimes": absence_times,
         "latenessTimes": lateness_times,
+        "upcoming": upcoming,
+        "homework": homework,
+        "exams": exams,
     }))
 }

@@ -2,6 +2,7 @@
 //! The last raw pull is stored per user, not the model, so model fixes apply without a new pull. A refused login
 //! is never retried on its own: its hash blocks the sync until the user saves the login again.
 
+pub mod agenda;
 pub mod letter;
 pub mod model;
 mod pull;

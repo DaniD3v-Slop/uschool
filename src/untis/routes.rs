@@ -1,5 +1,5 @@
-//! HTTP routes of the absence pages under /api/v1/untis/absences and the school search (AI-written); shapes in
-//! docs/API.md.
+//! HTTP routes of the absence pages under /api/v1/untis/absences, the agenda and the school search (AI-written);
+//! shapes in docs/API.md.
 
 use std::sync::Arc;
 
@@ -14,7 +14,9 @@ use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::{router::OpenApiRouter, routes};
 
 use super::{
-    DayView, Range, Schools, SyncStatus, iso_date,
+    DayView, Range, Schools, SyncStatus,
+    agenda::Agenda,
+    iso_date,
     model::{Group, Semester, Stats},
     pick_range, today,
 };
@@ -29,6 +31,7 @@ use crate::{
 pub fn routes() -> OpenApiRouter<App> {
     OpenApiRouter::new()
         .routes(routes!(days))
+        .routes(routes!(agenda))
         .routes(routes!(sync))
         .routes(routes!(set_reason))
         .routes(routes!(letter))
@@ -70,6 +73,23 @@ async fn days(State(app): State<App>, user: UserId) -> Result<Response> {
     };
     let days = app.untis.day_views(user, &snap).await?;
     Ok(Json(Absences { sync, name: &snap.name, klasse: &snap.klasse, days }).into_response())
+}
+
+#[derive(Serialize, ToSchema)]
+#[schema(as = untis::AgendaView)]
+struct AgendaView<'a> {
+    sync: SyncStatus,
+    agenda: &'a Agenda,
+}
+
+/// This and next week of lessons, homework and exams from the last sync.
+#[utoipa::path(get, path = "/api/v1/untis/agenda", responses((status = 200, body = AgendaView)))]
+async fn agenda(State(app): State<App>, user: UserId) -> Result<Response> {
+    let sync = app.untis.status(user).await?;
+    let snap = app.untis.snapshot(user).await?;
+    let empty = Agenda::default();
+    let agenda = snap.as_ref().map_or(&empty, |s| &s.agenda);
+    Ok(Json(AgendaView { sync, agenda }).into_response())
 }
 
 #[derive(Deserialize, IntoParams)]

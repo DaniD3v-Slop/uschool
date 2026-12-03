@@ -2415,6 +2415,26 @@
         }
       }
     },
+    "/api/v1/untis/agenda": {
+      "get": {
+        "summary": "This and next week of lessons, homework and exams from the last sync.",
+        "operationId": "agenda",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/untis.AgendaView"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ErrorBody"
+          }
+        }
+      }
+    },
     "/api/v1/untis/schools": {
       "get": {
         "summary": "Finds a school for the WebUntis login.",
@@ -5414,6 +5434,52 @@
           }
         }
       },
+      "untis.Agenda": {
+        "type": "object",
+        "required": [
+          "lessons",
+          "homework",
+          "exams"
+        ],
+        "properties": {
+          "exams": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/untis.Exam"
+            },
+            "description": "By date."
+          },
+          "homework": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/untis.Homework"
+            },
+            "description": "By due date."
+          },
+          "lessons": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/untis.Slot"
+            },
+            "description": "This and next week by date and start, cancelled ones included."
+          }
+        }
+      },
+      "untis.AgendaView": {
+        "type": "object",
+        "required": [
+          "sync",
+          "agenda"
+        ],
+        "properties": {
+          "agenda": {
+            "$ref": "#/components/schemas/untis.Agenda"
+          },
+          "sync": {
+            "$ref": "#/components/schemas/untis.SyncStatus"
+          }
+        }
+      },
       "untis.Attendance": {
         "type": "object",
         "required": [
@@ -5535,6 +5601,57 @@
           "excused"
         ]
       },
+      "untis.Exam": {
+        "type": "object",
+        "required": [
+          "id",
+          "date",
+          "start",
+          "end",
+          "subject",
+          "name",
+          "kind",
+          "rooms",
+          "text"
+        ],
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "end": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "kind": {
+            "type": "string",
+            "description": "Such as Schularbeit or Test."
+          },
+          "name": {
+            "type": "string"
+          },
+          "rooms": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "start": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "subject": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          }
+        }
+      },
       "untis.Group": {
         "type": "object",
         "required": [
@@ -5550,6 +5667,44 @@
             "items": {
               "type": "string"
             }
+          }
+        }
+      },
+      "untis.Homework": {
+        "type": "object",
+        "required": [
+          "id",
+          "subject",
+          "given",
+          "due",
+          "text",
+          "remark",
+          "completed"
+        ],
+        "properties": {
+          "completed": {
+            "type": "boolean"
+          },
+          "due": {
+            "type": "string",
+            "format": "date"
+          },
+          "given": {
+            "type": "string",
+            "format": "date"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "remark": {
+            "type": "string"
+          },
+          "subject": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
           }
         }
       },
@@ -5700,6 +5855,65 @@
           "start": {
             "type": "string",
             "format": "date"
+          }
+        }
+      },
+      "untis.Slot": {
+        "type": "object",
+        "required": [
+          "date",
+          "start",
+          "end",
+          "subject",
+          "subjectLong",
+          "teachers",
+          "rooms",
+          "cancelled",
+          "changed",
+          "note"
+        ],
+        "properties": {
+          "cancelled": {
+            "type": "boolean"
+          },
+          "changed": {
+            "type": "boolean",
+            "description": "An event or substitution instead of the regular lesson."
+          },
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "end": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "note": {
+            "type": "string",
+            "description": "WebUntis' texts on the lesson, joined."
+          },
+          "rooms": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "start": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "subject": {
+            "type": "string",
+            "description": "Short name, empty for events without a subject."
+          },
+          "subjectLong": {
+            "type": "string"
+          },
+          "teachers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         }
       },
