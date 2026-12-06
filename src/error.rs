@@ -40,6 +40,18 @@ pub enum Service {
     Digi4school,
 }
 
+impl Service {
+    /// The name people know the service by.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Microsoft => "Microsoft",
+            Self::Untis => "WebUntis",
+            Self::Moodle => "Moodle",
+            Self::Digi4school => "digi4school",
+        }
+    }
+}
+
 /// The body of every error response.
 #[derive(Serialize, ToSchema, ToResponse)]
 #[response(description = "An error; `detail` is for people")]

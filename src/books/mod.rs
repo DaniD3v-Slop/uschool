@@ -12,7 +12,7 @@ pub mod place;
 pub mod routes;
 
 use std::{
-    collections::{HashMap, HashSet},
+    collections::HashSet,
     ffi::OsString,
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
@@ -29,12 +29,12 @@ use crate::{
     config::Config,
     db::{Db, UserId},
     error::{Code, Error, Result, Service, truncate},
+    login::{Cooldown, PerUser},
     prefs::{Kind, Prefs},
 };
 
 const SERVICE: &str = "digi4school";
 const SHELF_TTL: Duration = Duration::from_secs(300);
-const COOLDOWN: Duration = Duration::from_secs(60);
 /// Search snippets mark hits with these, since brackets occur in book text.
 pub(crate) const MARK_ON: char = '\u{2}';
 pub(crate) const MARK_OFF: char = '\u{3}';
@@ -65,7 +65,7 @@ struct UserState {
     shelf: Mutex<Option<(Instant, Arc<Vec<digi4school::Book>>)>>,
     /// Hashes of the logins digi4school rejected.
     rejected: Mutex<HashSet<[u8; 32]>>,
-    cooldown: Mutex<Option<Instant>>,
+    cooldown: Cooldown,
 }
 
 #[derive(Clone)]
@@ -73,7 +73,7 @@ pub struct Books {
     sites: digi4school::Sites,
     db: Arc<Db>,
     root: PathBuf,
-    users: Arc<Mutex<HashMap<UserId, Arc<UserState>>>>,
+    users: PerUser<UserState>,
     jobs: download::Jobs,
     /// Books downloading at once over all users; each holds a few pages in memory.
     downloads: Arc<tokio::sync::Semaphore>,
@@ -272,16 +272,12 @@ impl Books {
             sites: config.upstreams.books.clone(),
             root: config.data_dir.join("books"),
             db,
-            users: Arc::default(),
+            users: PerUser::default(),
             jobs: download::Jobs::default(),
             downloads: Arc::new(tokio::sync::Semaphore::new(2)),
             searches: Arc::new(tokio::sync::Semaphore::new(2)),
             quota: config.book_quota_gb << 30,
         }
-    }
-
-    fn state(&self, user: UserId) -> Arc<UserState> {
-        self.users.lock().expect("lock").entry(user).or_default().clone()
     }
 
     fn new_client(&self, session: Option<&str>) -> Result<digi4school::Client> {
@@ -310,22 +306,20 @@ impl Books {
         if email.is_empty() || input.password.is_empty() {
             return Err(fail("Email and password are needed"));
         }
-        let state = self.state(user);
+        let state = self.users.get(user);
         let _busy = state.busy.lock().await;
         let key: [u8; 32] = Sha256::digest([email, &input.password].join("\0")).into();
         if state.rejected.lock().expect("lock").contains(&key) {
             return Err(fail("digi4school already rejected this login"));
         }
-        if state.cooldown.lock().expect("lock").is_some_and(|until| Instant::now() < until) {
-            return Err(fail("digi4school just rejected a login, try again in a minute"));
-        }
+        state.cooldown.check(Service::Digi4school)?;
 
         let client = self.new_client(None)?;
         match client.login(email, &input.password).await {
             Ok(()) => {}
             Err(digi4school::Error::InvalidLogin) => {
                 state.rejected.lock().expect("lock").insert(key);
-                *state.cooldown.lock().expect("lock") = Some(Instant::now() + COOLDOWN);
+                state.cooldown.start();
                 return Err(fail("Wrong email or password"));
             }
             Err(e) => return Err(fail(&truncate(format!("Couldn't check the login at digi4school ({e})"), 300))),
@@ -338,7 +332,7 @@ impl Books {
 
     /// Drops the stored login and session; downloaded books stay.
     pub async fn forget(&self, user: UserId) -> Result<()> {
-        let state = self.state(user);
+        let state = self.users.get(user);
         let _busy = state.busy.lock().await;
         self.db.delete_login(user, SERVICE).await?;
         *state.client.lock().expect("lock") = None;
@@ -381,7 +375,7 @@ impl Books {
     }
 
     async fn remote_shelf(&self, user: UserId, refresh: bool) -> Result<Arc<Vec<digi4school::Book>>> {
-        let state = self.state(user);
+        let state = self.users.get(user);
         let asked = Instant::now();
         // A request that waited for the lock takes the shelf fetched meanwhile instead of fetching it again.
         let cached = || match &*state.shelf.lock().expect("lock") {
@@ -556,7 +550,7 @@ impl Books {
         if !current {
             let shelf = self.remote_shelf(user, false).await?;
             let book = shelf.iter().find(|b| b.id == id).ok_or_else(|| not_found("No such book on the shelf"))?;
-            let client = self.client(user, &self.state(user)).await?;
+            let client = self.client(user, &self.users.get(user)).await?;
             self.start(user, client, book.clone(), stored).await?;
         }
         self.book(user, id).await

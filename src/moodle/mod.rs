@@ -9,13 +9,12 @@ mod submit;
 pub mod views;
 
 use std::{
-    collections::HashMap,
     future::Future,
     sync::{
-        Arc, Mutex,
+        Arc,
         atomic::{AtomicU64, Ordering},
     },
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 use axum::http::StatusCode;
@@ -30,13 +29,13 @@ use crate::{
     config::Config,
     db::{Db, UserId},
     error::{Code, Error, Result, Service, truncate},
+    login::{Cooldown, PerUser},
     uploads::Uploads,
 };
 
 const SERVICE: &str = "moodle";
 const CACHE_TTL: Duration = Duration::from_secs(60);
 const CACHE_BYTES: u64 = 32 << 20;
-const COOLDOWN: Duration = Duration::from_secs(60);
 
 #[derive(Serialize, Deserialize, Clone)]
 struct Login {
@@ -73,7 +72,7 @@ struct UserState {
     /// Serializes logins, so parallel requests share one token instead of each logging in.
     busy: tokio::sync::Mutex<()>,
     /// Set when Moodle rejects a newly entered login, to slow down guessing.
-    cooldown: Mutex<Option<Instant>>,
+    cooldown: Cooldown,
     /// Bumping it makes every cached answer of the user stale.
     generation: AtomicU64,
     web: tokio::sync::Mutex<Option<Arc<WebSession>>>,
@@ -87,7 +86,7 @@ type CacheKey = (UserId, u64, String, String);
 pub struct Moodle {
     client: Client,
     db: Arc<Db>,
-    users: Arc<Mutex<HashMap<UserId, Arc<UserState>>>>,
+    users: PerUser<UserState>,
     /// Equal reads in flight share one request.
     cache: moka::future::Cache<CacheKey, Bytes>,
     html: Arc<html::Html>,
@@ -138,14 +137,10 @@ impl Moodle {
             uploads,
             client,
             db,
-            users: Arc::default(),
+            users: PerUser::default(),
             cache,
             stored,
         })
-    }
-
-    fn state(&self, user: UserId) -> Arc<UserState> {
-        self.users.lock().expect("lock").entry(user).or_default().clone()
     }
 
     /// The site address without the trailing slash, as users write it.
@@ -200,7 +195,7 @@ impl Moodle {
         if !url.is_empty() && url != self.site() {
             return Err(fail(&format!("This server connects to {} only", self.site())));
         }
-        let state = self.state(user);
+        let state = self.users.get(user);
         let _busy = state.busy.lock().await;
 
         let name = input.user.trim().to_owned();
@@ -214,13 +209,11 @@ impl Moodle {
         if self.token_row(user).await?.2.as_deref() == Some(key.as_str()) {
             return Err(fail("Moodle already rejected this login"));
         }
-        if state.cooldown.lock().expect("lock").is_some_and(|until| Instant::now() < until) {
-            return Err(fail("Moodle just rejected a login, try again in a minute"));
-        }
+        state.cooldown.check(Service::Moodle)?;
         let token = match self.client.login(&new.user, &new.password).await {
             Ok(token) => token,
             Err(moodle::Error::InvalidLogin(_)) => {
-                *state.cooldown.lock().expect("lock") = Some(Instant::now() + COOLDOWN);
+                state.cooldown.start();
                 return Err(fail("Wrong user or password"));
             }
             Err(e @ moodle::Error::Moodle { .. }) => return Err(fail(&truncate(e.to_string(), 300))),
@@ -236,7 +229,7 @@ impl Moodle {
 
     /// Drops the stored login and its token. A login Moodle rejected stays marked, so it isn't sent again.
     pub async fn forget(&self, user: UserId) -> Result<()> {
-        let state = self.state(user);
+        let state = self.users.get(user);
         let _busy = state.busy.lock().await;
         self.db.delete_login(user, SERVICE).await?;
         let sql = "UPDATE moodle_state SET token_key = NULL, token = NULL WHERE user_id = $1";
@@ -248,14 +241,14 @@ impl Moodle {
 
     /// Makes the next reads ask Moodle again.
     pub fn refresh(&self, user: UserId) {
-        self.state(user).generation.fetch_add(1, Ordering::Relaxed);
+        self.users.get(user).generation.fetch_add(1, Ordering::Relaxed);
     }
 
     /// Returns the stored token, or logs in once for a new one. `rejected` is a token Moodle just refused.
     async fn token(&self, user: UserId, rejected: Option<&str>) -> Result<String> {
         let login = self.login(user).await?.ok_or_else(|| not_connected("Moodle is not connected"))?;
         let key = self.key(&login);
-        let state = self.state(user);
+        let state = self.users.get(user);
         let _busy = state.busy.lock().await;
         let (token_key, token, blocked) = self.token_row(user).await?;
         if blocked.as_deref() == Some(key.as_str()) {
@@ -294,7 +287,7 @@ impl Moodle {
     /// Reads are cached for a minute, so switching tabs doesn't hit Moodle again.
     async fn get<F: Function>(&self, user: UserId, f: &F) -> Result<F::Output> {
         let key = format!("{}{}", F::NAME, serde_json::to_string(f).expect("parameters serialize"));
-        let generation = self.state(user).generation.load(Ordering::Relaxed);
+        let generation = self.users.get(user).generation.load(Ordering::Relaxed);
         let body = self
             .with_token(user, |token| {
                 let key = (user, generation, token.clone(), key.clone());
@@ -324,7 +317,7 @@ impl Moodle {
     where
         Fut: Future<Output = moodle::Result<T>>,
     {
-        let state = self.state(user);
+        let state = self.users.get(user);
         for _ in 0..2 {
             let session = self.web_session(user, &state).await?;
             match run(session.clone()).await {

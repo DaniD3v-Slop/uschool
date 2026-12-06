@@ -11,8 +11,8 @@ pub mod week;
 
 use std::{
     collections::HashMap,
-    sync::{Arc, LazyLock, Mutex},
-    time::{Duration, Instant},
+    sync::{Arc, LazyLock},
+    time::Duration,
 };
 
 use jiff::{Timestamp, ToSpan, civil::Date, tz::TimeZone};
@@ -28,6 +28,7 @@ use crate::{
     config::Upstreams,
     db::{Db, UserId, now},
     error::{Error, Result, Service, truncate},
+    login::{Cooldown, PerUser},
 };
 use model::{Absence, Group, Snapshot, Stats};
 use webuntis::{Error as UntisError, Session};
@@ -35,7 +36,6 @@ use webuntis::{Error as UntisError, Session};
 const SERVICE: &str = "untis";
 const STALE_AFTER: Duration = Duration::from_secs(30 * 60);
 const MIN_GAP: i64 = 60;
-const COOLDOWN: Duration = Duration::from_secs(60);
 
 static VIENNA: TimeZone = jiff::tz::get!("Europe/Vienna");
 
@@ -212,7 +212,7 @@ struct UserState {
     /// One WebUntis session per user at a time: sync and login checks.
     busy: Arc<tokio::sync::Mutex<()>>,
     /// After WebUntis rejected a new login, the next try waits: schools lock accounts after a few.
-    cooldown: Mutex<Option<Instant>>,
+    cooldown: Cooldown,
 }
 
 #[derive(Clone)]
@@ -221,7 +221,7 @@ pub struct Untis {
     http: reqwest::Client,
     up: Upstreams,
     db: Arc<Db>,
-    users: Arc<Mutex<HashMap<UserId, Arc<UserState>>>>,
+    users: PerUser<UserState>,
     /// The model of each user's last pull.
     models: moka::sync::Cache<UserId, Arc<Snapshot>>,
     /// School searches by query: schools rarely change, and typing must not reach WebUntis on every letter.
@@ -240,15 +240,11 @@ impl Untis {
             http,
             up,
             db,
-            users: Arc::default(),
+            users: PerUser::default(),
             models: moka::sync::Cache::builder().max_capacity(256).time_to_idle(Duration::from_secs(3600)).build(),
             schools: moka::future::Cache::builder().max_capacity(2000).time_to_live(Duration::from_secs(86400)).build(),
             cache,
         })
-    }
-
-    fn state(&self, user: UserId) -> Arc<UserState> {
-        self.users.lock().expect("lock").entry(user).or_default().clone()
     }
 
     fn base(&self, server: &str) -> Url {
@@ -314,7 +310,7 @@ impl Untis {
     /// Stores the login after one check at WebUntis (only when the account changed).
     pub async fn set_login(&self, user: UserId, input: LoginInput) -> Result<()> {
         let fail = |m: &str| Error::login_refused(Service::Untis, m);
-        let state = self.state(user);
+        let state = self.users.get(user);
         let _busy = state.busy.lock().await;
 
         let old = self.login(user).await?;
@@ -355,9 +351,7 @@ impl Untis {
         let blocked: Option<String> = self.db.conn().await?.query_opt(sql, &[&user]).await?.and_then(|r| r.get(0));
         let changed = !old.is_some_and(|o| o.same_account(&new) && blocked != Some(o.hash()));
         if changed {
-            if state.cooldown.lock().expect("lock").is_some_and(|until| Instant::now() < until) {
-                return Err(fail("WebUntis just rejected a login, try again in a minute"));
-            }
+            state.cooldown.check(Service::Untis)?;
             let mut checked = self.check(&new).await;
             // WebUntis wants the school's login name ("spengergasse"), people type its real name: look it up.
             // The first try ended before any password check, so this is not a second login attempt.
@@ -371,11 +365,11 @@ impl Untis {
             match checked {
                 Ok(()) => {}
                 Err(UntisError::Rejected(_)) => {
-                    *state.cooldown.lock().expect("lock") = Some(Instant::now() + COOLDOWN);
+                    state.cooldown.start();
                     return Err(fail("WebUntis rejects the user name or password"));
                 }
                 Err(UntisError::Refused(_, message)) => {
-                    *state.cooldown.lock().expect("lock") = Some(Instant::now() + COOLDOWN);
+                    state.cooldown.start();
                     return Err(fail(&format!("WebUntis refuses the login: {}", truncate(message, 200))));
                 }
                 Err(UntisError::UnknownSchool(_)) => {
@@ -401,7 +395,7 @@ impl Untis {
 
     /// Drops the stored login; the absences already pulled stay.
     pub async fn forget(&self, user: UserId) -> Result<()> {
-        let state = self.state(user);
+        let state = self.users.get(user);
         let _busy = state.busy.lock().await;
         self.db.delete_login(user, SERVICE).await?;
         self.models.invalidate(&user);
@@ -429,7 +423,7 @@ impl Untis {
 
     /// Pulls WebUntis when the data is older than 30 minutes (`force`: now), at most once a minute.
     pub async fn sync(&self, user: UserId, force: bool) -> Result<SyncStatus> {
-        let busy = self.state(user).busy.clone().lock_owned().await;
+        let busy = self.users.get(user).busy.clone().lock_owned().await;
         let status = self.status(user).await?;
         let sql = "SELECT last_attempt FROM untis_sync WHERE user_id = $1";
         let last_attempt: Option<i64> = self.db.conn().await?.query_opt(sql, &[&user]).await?.and_then(|r| r.get(0));
@@ -488,7 +482,7 @@ impl Untis {
 
     /// One live read in its own session, one at a time per user, never with a blocked login.
     async fn read(&self, user: UserId, what: week::Read) -> Result<serde_json::Value> {
-        let busy = self.state(user).busy.clone().lock_owned().await;
+        let busy = self.users.get(user).busy.clone().lock_owned().await;
         let login = match self.login(user).await? {
             Some(l) if !self.status(user).await?.blocked => l,
             _ => return Err(Error::not_connected(Service::Untis, "Connect WebUntis in Settings")),

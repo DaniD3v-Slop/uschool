@@ -12,6 +12,7 @@ pub mod error;
 pub mod extract;
 pub mod file;
 pub mod list;
+pub mod login;
 pub mod mcp;
 pub mod microsoft;
 pub mod moodle;
