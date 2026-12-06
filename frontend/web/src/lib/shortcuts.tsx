@@ -1,5 +1,5 @@
 // Keyboard shortcuts (AI-written): pages register what they offer, one listener runs them, and `?` lists the ones
-// the current page has. Keys are single keys (`n`), combos (`mod+k`, Ctrl or Cmd) or sequences (`g t`).
+// the current page has. Keys are single keys (`n`), combos (`mod+k`, Ctrl or Cmd; `alt+1`) or sequences (`g t`).
 import { useEffect, useRef, useSyncExternalStore } from 'react'
 import { cn } from './utils'
 
@@ -58,10 +58,13 @@ export function useShortcutKeys() {
     const find = (keys: string) => [...active.values()].findLast((s) => s.keys === keys)
 
     const onKey = (e: KeyboardEvent) => {
-      if (e.altKey || e.defaultPrevented || ['Shift', 'Control', 'Meta', 'Alt'].includes(e.key)) return
+      if (e.defaultPrevented || ['Shift', 'Control', 'Meta', 'Alt'].includes(e.key)) return
       const mod = e.ctrlKey || e.metaKey
-      if (!mod && typing(e.target)) return
-      const key = mod ? `mod+${e.key.toLowerCase()}` : e.key
+      if (!mod && !e.altKey && typing(e.target)) return
+      // Alt goes by the physical key: on a Mac, Option+1 types "¡"
+      const alt = e.altKey && !mod && /^(Digit|Key)(.)$/.exec(e.code)
+      if (e.altKey && !alt) return
+      const key = alt ? `alt+${alt[2].toLowerCase()}` : mod ? `mod+${e.key.toLowerCase()}` : e.key
       const sequence = pending && `${pending} ${key}`
       pending = ''
       clearTimeout(timer)
@@ -91,6 +94,7 @@ export function Kbd({ keys, className }: { keys: string; className?: string }) {
         <kbd key={i} className="min-w-5 rounded-sm border border-border bg-muted px-1 text-center font-mono text-[11px] leading-4 text-muted-foreground">
           {k
             .replace('mod+', mac ? '⌘' : 'Ctrl+')
+            .replace('alt+', mac ? '⌥' : 'Alt+')
             .replace(/^Escape$/, 'Esc')
             .replace(/^ArrowLeft$/, '←')
             .replace(/^ArrowRight$/, '→')}
