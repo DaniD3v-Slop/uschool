@@ -22,6 +22,7 @@ import {
   type SubjectStats,
 } from '@/lib/absences'
 import { errorText } from '@/lib/api'
+import { subjectTint, useSubjectIndex } from '@/lib/subjects'
 import { cn, tabClass } from '@/lib/utils'
 
 
@@ -325,8 +326,11 @@ function DateRange({ start, end, onChange }: { start: string; end: string; onCha
 
 function SubjectCard({ s, large = false }: { s: SubjectStats; large?: boolean }) {
   const share = (n: number) => `${s.held ? (n / s.held) * 100 : 0}%`
+  const index = useSubjectIndex()
+  // a row is a subject's name when its codes are merged, else a WebUntis code
+  const mark = subjectTint(index.list.find((x) => x.name === s.subject) ?? index.untis(s.subject))
   return (
-    <article className="rounded-xl bg-card p-4">
+    <article style={mark.style} className={cn('rounded-xl bg-card p-4', mark.className)}>
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <h2 className="truncate font-medium">{s.subject}</h2>

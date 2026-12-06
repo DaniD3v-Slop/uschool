@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { Link, Outlet, useRouterState } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
-import { BookOpen, CalendarClock, CalendarX, ClipboardList, GraduationCap, Loader2, Mail, MessageSquare, Search, Settings } from 'lucide-react'
+import { CalendarClock, CalendarX, ClipboardList, GraduationCap, Loader2, Mail, MessageSquare, Search, Settings } from 'lucide-react'
 import { NAV_KEYS, useGlobalShortcuts } from '@/components/Shortcuts'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { Kbd, useShortcutKeys } from '@/lib/shortcuts'
@@ -14,19 +14,18 @@ const nav = [
   { to: '/timetable', label: 'Timetable', icon: CalendarClock },
   { to: '/search', label: 'Search', icon: Search },
   { to: '/chats', label: 'Chats', icon: MessageSquare },
-  { to: '/courses', label: 'Courses', icon: GraduationCap },
+  { to: '/subjects', label: 'Subjects', icon: GraduationCap },
   { to: '/assignments', label: 'Assignments', icon: ClipboardList },
   { to: '/mail', label: 'Mail', icon: Mail },
   { to: '/absences', label: 'Absences', icon: CalendarX },
-  { to: '/books', label: 'Books', icon: BookOpen },
   { to: '/settings', label: 'Settings', icon: Settings },
 ] as const
 
 type NavItem = (typeof nav)[number]
 
-/** Courses also covers the channel and Moodle pages that open next to its list, and the subjects. */
+/** Subjects also covers the courses, books and the channel and Moodle pages, which open from a subject. */
 const covers = (to: string, path: string) =>
-  path === to || path.startsWith(`${to}/`) || (to === '/courses' && /^\/(teams|moodle|subjects)(\/|$)/.test(path))
+  path === to || path.startsWith(`${to}/`) || (to === '/subjects' && /^\/(courses|teams|moodle|books)(\/|$)/.test(path))
 
 function RailLink({ item, badge, active, busy }: { item: NavItem; badge: number; active: boolean; busy: boolean }) {
   const Icon = item.icon

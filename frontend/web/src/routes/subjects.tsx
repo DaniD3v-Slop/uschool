@@ -93,6 +93,12 @@ export function SubjectsPage() {
             <Sparkles /> Add {proposals.length} from WebUntis
           </Button>
         )}
+        <Button variant="ghost" size="sm" asChild>
+          <Link to="/courses">Courses</Link>
+        </Button>
+        <Button variant="ghost" size="sm" asChild>
+          <Link to="/books">Books</Link>
+        </Button>
         <Button size="sm" onClick={() => setOpen(true)}>
           <Plus /> New <Kbd keys="c" className="ml-1" />
         </Button>

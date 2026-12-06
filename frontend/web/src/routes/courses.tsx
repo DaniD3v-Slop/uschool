@@ -11,6 +11,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { courseTitle, moodleQ } from '@/lib/moodle'
 import { q } from '@/lib/query'
 import type { Channel, Course } from '@/lib/types'
+import { subjectTint, useSubjectIndex } from '@/lib/subjects'
 import { cn, mainChannel } from '@/lib/utils'
 import { Heading, HitRow, ReloadButton, type Hit } from '@/routes/moodle'
 
@@ -65,6 +66,7 @@ const match = (x: Channel, t: string) => x.name.toLowerCase().includes(t) || x.o
 
 function CourseList({ path, className }: { path: string; className?: string }) {
   const courses = useQuery(q.courses())
+  const index = useSubjectIndex()
   // Moodle's to-dos; without Moodle there are none
   const chats = useQuery(q.chats())
   const items = useMemo(() => courses.data?.items ?? [], [courses.data])
@@ -148,6 +150,7 @@ function CourseList({ path, className }: { path: string; className?: string }) {
   const row = (c: Course, lead: React.ReactNode) =>
     c.source === 'moodle' ? (
       <Row
+        {...subjectTint(index.course(c.id))}
         link={{ to: '/moodle/$courseId', params: { courseId: String(moodleId(c)) } }}
         lead={lead}
         name={courseTitle(c).title}
@@ -156,6 +159,7 @@ function CourseList({ path, className }: { path: string; className?: string }) {
       />
     ) : (
       <Row
+        {...subjectTint(index.course(c.id))}
         lead={lead}
         name={c.name}
         unread={!isOpen(c) && !!c.channels?.some((ch) => unread.has(ch.id))}

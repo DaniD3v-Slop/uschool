@@ -13,11 +13,10 @@ export const NAV_KEYS: Record<string, string> = {
   '/timetable': 'g t',
   '/search': 'mod+k',
   '/chats': 'g c',
-  '/courses': 'g o',
+  '/subjects': 'g s',
   '/assignments': 'g a',
   '/mail': 'g m',
   '/absences': 'g x',
-  '/books': 'g b',
   '/settings': 'g ,',
 }
 
@@ -64,7 +63,8 @@ export function useGlobalShortcuts(nav: readonly { to: string; label: string }[]
   useShortcutList(
     [
       { keys: '?', label: 'Show the shortcuts', run: () => setHelp((h) => !h) },
-      { keys: 'g s', label: 'Subjects', run: () => void navigate({ to: '/subjects' }) },
+      { keys: 'g o', label: 'Courses', run: () => void navigate({ to: '/courses' }) },
+      { keys: 'g b', label: 'Books', run: () => void navigate({ to: '/books' }) },
       { keys: 'g l', label: 'The current lesson’s subject', run: () => void lesson() },
       ...nav.map(({ to, label }) => ({ keys: NAV_KEYS[to], label, run: () => void navigate({ to }) })),
     ],

@@ -43,6 +43,13 @@ export function tint(hue: number) {
   } as React.CSSProperties
 }
 
+/** A row's subject color: a line on the left in the subject's hue, kept clear without a subject so rows line up. */
+export function subjectTint(s: Subject | undefined) {
+  return s
+    ? { style: tint(hueOf(s)), className: 'border-l-3 border-(--subject-line)', title: s.name }
+    : { className: 'border-l-3 border-transparent' }
+}
+
 /** Lookups from a WebUntis code, a course id or a book id to its subject. */
 export function useSubjectIndex() {
   const subjects = useQuery(subjectsQ.list())
