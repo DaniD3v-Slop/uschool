@@ -31,14 +31,27 @@ const indexRoute = createRoute({
   getParentRoute: () => shellRoute,
   path: '/',
   beforeLoad: () => {
-    throw redirect({ to: '/today', replace: true })
+    throw redirect({ to: '/timetable', replace: true })
   },
 })
 
-const todayRoute = createRoute({
+type TimetableSearch = { kind?: 'class' | 'teacher' | 'room'; id?: number; week?: string }
+
+const timetableSearch = (s: Record<string, unknown>): TimetableSearch => {
+  const out: TimetableSearch = {}
+  if ((s.kind === 'class' || s.kind === 'teacher' || s.kind === 'room') && Number(s.id) > 0) {
+    out.kind = s.kind
+    out.id = Number(s.id)
+  }
+  if (typeof s.week === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s.week)) out.week = s.week
+  return out
+}
+
+const timetableRoute = createRoute({
   getParentRoute: () => shellRoute,
-  path: '/today',
-  component: lazyRouteComponent(() => import('@/routes/today'), 'TodayPage'),
+  path: '/timetable',
+  validateSearch: timetableSearch,
+  component: lazyRouteComponent(() => import('@/routes/timetable'), 'TimetablePage'),
 })
 
 const chatsRoute = createRoute({
@@ -213,7 +226,7 @@ const routeTree = rootRoute.addChildren([
   consentRoute,
   shellRoute.addChildren([
     indexRoute,
-    todayRoute,
+    timetableRoute,
     searchRoute,
     subjectsRoute,
     chatsRoute.addChildren([chatsIndexRoute, chatRoute]),

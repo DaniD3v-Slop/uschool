@@ -9,7 +9,7 @@ import type { Chat } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
 const nav = [
-  { to: '/today', label: 'Timetable', icon: CalendarClock },
+  { to: '/timetable', label: 'Timetable', icon: CalendarClock },
   { to: '/search', label: 'Search', icon: Search },
   { to: '/chats', label: 'Chats', icon: MessageSquare },
   { to: '/courses', label: 'Courses', icon: GraduationCap },
