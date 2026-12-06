@@ -1,7 +1,8 @@
 import { useMemo, useRef, useState } from 'react'
+import { OpenOutside } from '@/components/OpenOutside'
 import { Link, useParams } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
-import { ArrowLeft, CalendarClock, ExternalLink, FileText, Link2, Loader2, Paperclip, Star, Undo2, X } from 'lucide-react'
+import { ArrowLeft, CalendarClock, FileText, Link2, Loader2, Paperclip, Star, Undo2, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { ErrorView } from '@/components/ErrorView'
 import { Button } from '@/components/ui/button'
@@ -61,15 +62,7 @@ export function AssignmentView({ classId, id, compact }: { classId: string; id: 
                 <h1 className={cn('font-semibold tracking-tight', compact ? 'text-lg' : 'mt-1 text-2xl')}>{a.data.title}</h1>
               </div>
               {a.data.webUrl && (
-                <a
-                  href={webHref(a.data.webUrl)}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  title="Open in Teams"
-                  className="mt-0.5 shrink-0 rounded-md p-1.5 text-muted-foreground hover:bg-white/10 hover:text-foreground"
-                >
-                  <ExternalLink className="size-4" />
-                </a>
+                <OpenOutside href={a.data.webUrl} label="Open in Teams" className="mt-0.5" />
               )}
             </div>
             <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">

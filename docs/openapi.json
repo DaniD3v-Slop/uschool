@@ -4704,6 +4704,7 @@
         "required": [
           "id",
           "name",
+          "url",
           "grades",
           "sections"
         ],
@@ -4733,6 +4734,10 @@
               "string",
               "null"
             ]
+          },
+          "url": {
+            "type": "string",
+            "description": "The course on the Moodle site."
           }
         }
       },

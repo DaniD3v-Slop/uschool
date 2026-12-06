@@ -155,6 +155,8 @@ pub struct ModuleDate {
 pub struct CourseDetail {
     pub id: i64,
     pub name: String,
+    /// The course on the Moodle site.
+    pub url: String,
     pub total: Option<String>,
     /// Graded items that no assignment in `sections` shows already.
     pub grades: Vec<GradeRow>,
@@ -538,6 +540,7 @@ impl Moodle {
         Ok(CourseDetail {
             id,
             name: enrolled.iter().find(|c| c.id == id).map(|c| plain(&c.fullname)).unwrap_or_default(),
+            url: format!("{}/course/view.php?id={id}", self.site()),
             total: graded.iter().find(|g| g.kind == "course").map(|g| g.grade.clone()),
             grades: graded
                 .into_iter()

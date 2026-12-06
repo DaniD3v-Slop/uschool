@@ -1711,6 +1711,8 @@ export interface components {
             name: string;
             sections: components["schemas"]["moodle.Section"][];
             total?: string | null;
+            /** @description The course on the Moodle site. */
+            url: string;
         };
         "moodle.Deadline": {
             action?: string | null;

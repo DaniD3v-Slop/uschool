@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { OpenOutside } from '@/components/OpenOutside'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, CalendarClock, ExternalLink, FileText, Loader2, Paperclip, Star, X } from 'lucide-react'
+import { ArrowLeft, CalendarClock, FileText, Loader2, Paperclip, Star, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { ErrorView } from '@/components/ErrorView'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Textarea } from '@/components/ui/textarea'
 import { api, errorText, fileUrl } from '@/lib/api'
-import { dueText, longTime, safeHtml, webHref } from '@/lib/format'
+import { dueText, longTime, safeHtml } from '@/lib/format'
 import { moodleApi, moodleQ, sizeText, type MoodleAssignment, type MoodleFile } from '@/lib/moodle'
 import { cn } from '@/lib/utils'
 
@@ -32,16 +33,7 @@ export function MoodleAssignmentView({ cmid, courseId, onClose }: { cmid: number
         </button>
         <span className="min-w-0 flex-1 truncate text-sm font-semibold">Assignment</span>
         {a.data && (
-          <a
-            href={webHref(a.data.url)}
-            target="_blank"
-            rel="noopener noreferrer"
-            title="Open in Moodle"
-            aria-label="Open in Moodle"
-            className="rounded-md p-1.5 text-muted-foreground hover:bg-white/10 hover:text-foreground"
-          >
-            <ExternalLink className="size-4" />
-          </a>
+          <OpenOutside href={a.data.url} label="Open in Moodle" />
         )}
         <button className="hidden rounded-md p-1.5 text-muted-foreground hover:bg-white/10 hover:text-foreground lg:block" onClick={onClose} aria-label="Close">
           <X className="size-4" />

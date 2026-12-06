@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { OpenOutside } from '@/components/OpenOutside'
 import { Link, useNavigate, useParams, useRouterState, useSearch } from '@tanstack/react-router'
 import { useIsFetching, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
@@ -180,16 +181,7 @@ export function CoursePage() {
               </button>
             )
           })}
-          <a
-            href={`https://moodle.spengergasse.at/course/view.php?id=${id}`}
-            target="_blank"
-            rel="noopener noreferrer"
-            title="Open in Moodle"
-            aria-label="Open in Moodle"
-            className="rounded-md p-1.5 text-muted-foreground hover:bg-white/10 hover:text-foreground"
-          >
-            <ExternalLink className="size-4" />
-          </a>
+          {course.data && <OpenOutside href={course.data.url} label="Open in Moodle" />}
         </header>
         <div className="tm-scroll min-h-0 flex-1 overflow-y-auto">
           <div className="mx-auto max-w-3xl px-2 py-4 pb-10 md:px-6">
