@@ -17,9 +17,9 @@ const nav = [
   { to: '/search', label: 'Search', icon: Search },
   { to: '/timetable', label: 'Timetable', icon: CalendarClock },
   { to: '/chats', label: 'Chats', icon: MessageSquare },
+  { to: '/mail', label: 'Mail', icon: Mail },
   { to: '/subjects', label: 'Subjects', icon: GraduationCap },
   { to: '/assignments', label: 'Assignments', icon: ClipboardList },
-  { to: '/mail', label: 'Mail', icon: Mail },
   { to: '/absences', label: 'Absences', icon: CalendarX },
   { to: '/settings', label: 'Settings', icon: Settings },
 ] as const
