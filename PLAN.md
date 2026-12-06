@@ -235,14 +235,27 @@ AI-written (fullslop mode).
     console.
   - Maybe unify mail and Teams chats, although mail is not chat; look at prior art first.
   - An overview of everything for one subject, and a shortcut that opens it for the current lesson.
+  - A subject is the one place for all its resources: its courses' contents and files, Teams files, books, and
+    links the user adds to it (2026-12-06).
+  - Every list of a kind looks and behaves the same everywhere, e.g. right click hides a task on a subject's page
+    too; one shared component per kind of row (2026-12-06).
   - Search bars wherever they make sense: people to write to, subjects, WebUntis classes, teachers and rooms, and
     so on.
 - Mail becomes chat: an Outlook thread (its conversation) is one chat; a message shows its recipient list only
   where it differs from the one before; replying lets the user pick the recipients (2026-12-06).
 - Where services merge, one generic component serves all of them, e.g. one assignment page for Moodle and Teams,
   one message view for mail and chats, so a change is made once (2026-12-06).
+- One cache for everything the school services give, in the server; the website's own caching matters less. How
+  long data counts as fresh depends on its kind: WebUntis changes often and refreshes often, teachers and names
+  rarely. Any page can be reloaded explicitly. Course contents are not cached, since a teacher often enables them
+  while the class looks; Moodle file addresses neither, since they carry the login (2026-12-06).
 
 ### Proposals (fullslop, not confirmed by the user)
+
+- Cache: table `cache (user_id, key, value jsonb, fetched)`. A read returns what is stored and refreshes it in the
+  background once it is older than its kind allows; with nothing stored it waits for the fetch. A request with
+  `Cache-Control: no-cache` fetches anew, which the website sends when the user reloads. Disconnecting a service
+  drops its entries. The background sync fills it ahead of use.
 
 - A subject is the user's own: a name, a color, one or more WebUntis subject codes, any Moodle courses, Teams
   classes and books. It replaces the absence page's subject groups, whose rows carry over. Each code and course
@@ -306,3 +319,4 @@ AI-written (fullslop mode).
     hovered, since every page takes a moment to load; the progress of embedding the user's texts in the website.
 19. Later (user, 2026-12-06): events over MCP through the new MCP extension for sending events, so a connected app
     can listen for new mail and similar. Find out which extension and its status first.
+20. Later (user, 2026-12-06): read the pages behind a subject's own links into the search index, like files.
