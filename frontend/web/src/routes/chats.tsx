@@ -98,14 +98,15 @@ function ChatList({ className }: { className?: string }) {
           lead={(c) => <Avatar name={c.name} kind={c.kind} />}
           row={(c, lead) => <ChatRow c={c} lead={lead} />}
         />
-        <People term={term} />
+        <People term={term} chats={all} />
       </div>
     </aside>
   )
 }
 
-/** People of the school matching the search: a click opens the chat with them, a new one when there is none. */
-function People({ term }: { term: string }) {
+/** People of the school matching the search: a click opens a new chat with them. Who already has a chat with the
+ * own one, named after them, is left out, since that chat is in the list above. */
+function People({ term, chats }: { term: string; chats: Chat[] }) {
   const typed = term.trim()
   const [search, setSearch] = useState(typed)
   useEffect(() => {
@@ -130,7 +131,9 @@ function People({ term }: { term: string }) {
     }
   }
 
-  const list = people.data ?? []
+  const named = new Set(chats.filter((c) => c.kind === 'chat').map((c) => c.original.toLowerCase()))
+  const list = (people.data ?? []).filter((p) => !named.has(p.name.toLowerCase()))
+  if (list.length === 0 && (people.data?.length ?? 0) > 0) return null
 
   return (
     <section className="mt-3">
