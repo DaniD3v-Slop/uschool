@@ -14,7 +14,7 @@ import { fold } from '@/lib/books'
 import { q } from '@/lib/query'
 import { hueOf, tint, useSubjectIndex, type Subject } from '@/lib/subjects'
 import { moodleIds, teamsIds } from '@/lib/tasks'
-import { timetableQ, type Element, type Kind, type Lesson } from '@/lib/timetable'
+import { merged, names, timetableQ, type Element, type Kind, type Lesson } from '@/lib/timetable'
 import type { Schemas, Task } from '@/lib/types'
 import { cn, tabClass } from '@/lib/utils'
 import { worthDoing } from './assignments'
@@ -54,26 +54,6 @@ function span(min: number) {
   if (min < 24 * 60) return `${Math.floor(min / 60)} h${min % 60 ? ` ${min % 60} min` : ''}`
   const days = Math.round(min / (24 * 60))
   return days === 1 ? '1 day' : `${days} days`
-}
-
-const names = (refs: { name: string }[]) => refs.map((r) => r.name).join(', ')
-
-/** Double lessons and other back-to-back units of the same subject, rooms, teachers and classes as one block, also
- * when a parallel group's lesson sits between them. */
-function merged(lessons: Lesson[]): Lesson[] {
-  const same = (a: Lesson, b: Lesson) =>
-    a.subject === b.subject &&
-    a.state === b.state &&
-    names(a.rooms) === names(b.rooms) &&
-    names(a.teachers) === names(b.teachers) &&
-    names(a.classes) === names(b.classes)
-  const out: Lesson[] = []
-  for (const s of lessons) {
-    const i = out.findLastIndex((o) => o.date === s.date && same(o, s) && s.start >= o.end && s.start - o.end <= 15)
-    if (i >= 0) out[i] = { ...out[i], end: Math.max(out[i].end, s.end), note: out[i].note || s.note }
-    else out.push(s)
-  }
-  return out
 }
 
 /** Lessons of one day side by side where they overlap, as column index and count. */
@@ -341,7 +321,7 @@ function Details({
       {s.subject && (
         <p className="mt-5 border-t pt-3 text-sm">
           {subject ? (
-            <Link to="/subjects" className="text-(--subject-text) underline-offset-4 hover:underline">
+            <Link to="/subjects/$id" params={{ id: String(subject.id) }} className="text-(--subject-text) underline-offset-4 hover:underline">
               {subject.name}
             </Link>
           ) : (

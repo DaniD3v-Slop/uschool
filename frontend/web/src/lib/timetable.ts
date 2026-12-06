@@ -27,3 +27,23 @@ export const timetableQ = {
       placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[1] === kind && prevQuery.queryKey[2] === id ? prev : undefined),
     }),
 }
+
+export const names = (refs: { name: string }[]) => refs.map((r) => r.name).join(', ')
+
+/** Double lessons and other back-to-back units of the same subject, rooms, teachers and classes as one block, also
+ * when a parallel group's lesson sits between them. */
+export function merged(lessons: Lesson[]): Lesson[] {
+  const same = (a: Lesson, b: Lesson) =>
+    a.subject === b.subject &&
+    a.state === b.state &&
+    names(a.rooms) === names(b.rooms) &&
+    names(a.teachers) === names(b.teachers) &&
+    names(a.classes) === names(b.classes)
+  const out: Lesson[] = []
+  for (const s of lessons) {
+    const i = out.findLastIndex((o) => o.date === s.date && same(o, s) && s.start >= o.end && s.start - o.end <= 15)
+    if (i >= 0) out[i] = { ...out[i], end: Math.max(out[i].end, s.end), note: out[i].note || s.note }
+    else out.push(s)
+  }
+  return out
+}

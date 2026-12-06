@@ -36,7 +36,7 @@ const LAST = 'course:last'
 const moodleId = (c: Course) => Number(c.id.slice('moodle:'.length))
 
 /** Where a course opens: a team at its main channel, a Moodle course at its page. */
-function link(c: Course) {
+export function courseLink(c: Course) {
   if (c.source === 'moodle') return { to: '/moodle/$courseId', params: { courseId: String(moodleId(c)) } } as const
   const main = mainChannel(c.channels ?? [])
   return main ? ({ to: '/teams/$id', params: { id: main.id } } as const) : null
@@ -48,9 +48,9 @@ export function NoCourse() {
   const navigate = useNavigate()
   const items = courses.data?.items ?? []
   const last = localStorage.getItem(LAST)
-  const first = items.find((c) => c.id === last && link(c)) ?? items.find((c) => !c.hidden && link(c))
+  const first = items.find((c) => c.id === last && courseLink(c)) ?? items.find((c) => !c.hidden && courseLink(c))
   useEffect(() => {
-    const to = first && link(first)
+    const to = first && courseLink(first)
     if (to && matchMedia('(min-width: 768px)').matches) void navigate({ ...to, replace: true })
   }, [first, navigate])
   return (

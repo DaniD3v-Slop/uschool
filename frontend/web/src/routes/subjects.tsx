@@ -1,3 +1,4 @@
+import { Link } from '@tanstack/react-router'
 import { useMemo, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Plus, Search, Sparkles } from 'lucide-react'
@@ -23,7 +24,7 @@ const KINDS = [
 ] as const
 
 /** Every code, course and book there is, for picking and for showing a subject's parts by name. */
-function useParts() {
+export function useParts() {
   const subjects = useQuery(subjectsQ.list())
   const courses = useQuery(q.courses())
   const books = useQuery(booksQ.shelf())
@@ -42,15 +43,13 @@ function useParts() {
   }, [subjects.data, courses.data, books.data])
 }
 
-const input = (s: Subject): SubjectInput => ({ name: s.name, hue: s.hue, untis: s.untis, courses: s.courses, books: s.books })
-
 /** The user's subjects: each puts WebUntis codes, courses and books under one name and color. */
 export function SubjectsPage() {
   const subjects = useQuery(subjectsQ.list())
   const { parts, courses, books } = useParts()
   const qc = useQueryClient()
   const [term, setTerm] = useState('')
-  const [open, setOpen] = useState<number | 'new' | null>(null)
+  const [open, setOpen] = useState(false)
   const t = fold(term.trim())
   const list = subjects.data?.subjects ?? []
 
@@ -68,7 +67,7 @@ export function SubjectsPage() {
   const run = async (action: () => Promise<unknown>) => {
     try {
       await action()
-      setOpen(null)
+      setOpen(false)
       await qc.invalidateQueries({ queryKey: ['subjects'] })
       await qc.invalidateQueries({ queryKey: ['absences', 'attendance'] })
     } catch (e) {
@@ -88,7 +87,7 @@ export function SubjectsPage() {
             <Sparkles /> Add {proposals.length} from WebUntis
           </Button>
         )}
-        <Button size="sm" onClick={() => setOpen('new')}>
+        <Button size="sm" onClick={() => setOpen(true)}>
           <Plus /> New
         </Button>
       </div>
@@ -100,49 +99,37 @@ export function SubjectsPage() {
       {subjects.isError && <ErrorView error={subjects.error} retry={() => void subjects.refetch()} />}
       {subjects.isPending && Array.from({ length: 5 }, (_, i) => <Skeleton key={i} className="mb-2 h-14 rounded-lg" />)}
 
-      {open === 'new' && (
+      {open && (
         <Editor
           value={{ name: '', hue: null, untis: [], courses: [], books: [] }}
           parts={parts}
           owner={(p) => list.find((s) => s[p.kind].includes(p.key))}
           onSave={(v) => run(() => subjectsApi.create(v))}
-          onCancel={() => setOpen(null)}
+          onCancel={() => setOpen(false)}
         />
       )}
 
       <ul className="space-y-1.5">
-        {found.map((s) =>
-          open === s.id ? (
-            <li key={s.id}>
-              <Editor
-                value={input(s)}
-                parts={parts}
-                owner={(p) => list.find((o) => o.id !== s.id && o[p.kind].includes(p.key))}
-                onSave={(v) => run(() => subjectsApi.update(s.id, v))}
-                onDelete={() => run(() => subjectsApi.remove(s.id))}
-                onCancel={() => setOpen(null)}
-              />
-            </li>
-          ) : (
-            <li key={s.id}>
-              <button
-                onClick={() => setOpen(s.id)}
-                style={tint(hueOf(s))}
-                className="flex w-full items-center gap-3 rounded-lg border-l-4 border-(--subject-line) bg-(--subject-bg) px-3 py-2.5 text-left"
-              >
-                <span className="w-40 shrink-0 truncate font-medium text-(--subject-text)">{s.name}</span>
-                <span className="min-w-0 flex-1 truncate text-sm text-muted-foreground">
-                  {partsOf(s)
-                    .map((p) => p.label)
-                    .join(' · ') || 'Nothing linked'}
-                </span>
-              </button>
-            </li>
-          ),
-        )}
+        {found.map((s) => (
+          <li key={s.id}>
+            <Link
+              to="/subjects/$id"
+              params={{ id: String(s.id) }}
+              style={tint(hueOf(s))}
+              className="flex w-full items-center gap-3 rounded-lg border-l-4 border-(--subject-line) bg-(--subject-bg) px-3 py-2.5 text-left"
+            >
+              <span className="w-40 shrink-0 truncate font-medium text-(--subject-text)">{s.name}</span>
+              <span className="min-w-0 flex-1 truncate text-sm text-muted-foreground">
+                {partsOf(s)
+                  .map((p) => p.label)
+                  .join(' · ') || 'Nothing linked'}
+              </span>
+            </Link>
+          </li>
+        ))}
       </ul>
 
-      {subjects.data && !list.length && open !== 'new' && (
+      {subjects.data && !list.length && !open && (
         <p className="p-10 text-center text-muted-foreground">
           {proposals.length ? 'Add your subjects from WebUntis, or make one yourself' : 'Make a subject to give its lessons, courses and books one name and color'}
         </p>
@@ -152,7 +139,7 @@ export function SubjectsPage() {
   )
 }
 
-function Editor({
+export function Editor({
   value,
   parts,
   owner,
