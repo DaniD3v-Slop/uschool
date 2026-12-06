@@ -239,14 +239,17 @@ AI-written (fullslop mode).
     so on.
 - Mail becomes chat: an Outlook thread (its conversation) is one chat; a message shows its recipient list only
   where it differs from the one before; replying lets the user pick the recipients (2026-12-06).
+- Where services merge, one generic component serves all of them, e.g. one assignment page for Moodle and Teams,
+  one message view for mail and chats, so a change is made once (2026-12-06).
 
 ### Proposals (fullslop, not confirmed by the user)
 
 - A subject is the user's own: a name, a color, one or more WebUntis subject codes, any Moodle courses, Teams
   classes and books. It replaces the absence page's subject groups, whose rows carry over. Each code and course
   belongs to one subject at most. A setup table prefilled by name matching links them once.
-- Table `subjects (id, user_id, name, color, untis text[], courses text[], books text[], position)` in a new
-  migration that copies `subject_groups`.
+- Table `subjects (id, user_id, name, hue, untis text[], courses text[], books text[], position)` in a new
+  migration that copies `subject_groups`. The color is an OKLCH hue; without one the website picks it from the
+  name.
 - Navigation: Timetable, Subjects (replaces Courses), Assignments, Chats, Mail, Absences, Settings. Search moves
   into Ctrl+K only, books into each subject's materials. `/` opens the timetable.
 - Timetable: any week, the own timetable or a class, teacher or room picked by search; lessons in their subject's
