@@ -201,17 +201,19 @@ function Thread({ id }: { id: string }) {
     void queryClient.invalidateQueries({ queryKey: ['mail-unread'] })
   }, [t.data]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  const replyAll = last && recipients('replyAll', last, me)
+  const canAll = !!replyAll && replyAll.to.length + replyAll.cc.length > recipients('reply', last, me).to.length
+  // like a chat, a reply goes to everyone in it; the editor's chips take people out
+  const reply = canAll ? 'replyAll' : 'reply'
+
   useShortcutList(
     [
-      { keys: 'r', label: 'Reply', run: () => setDraft('reply') },
-      { keys: 'a', label: 'Reply all', run: () => setDraft('replyAll') },
+      { keys: 'r', label: 'Reply', run: () => setDraft(reply) },
+      ...(canAll ? [{ keys: 'o', label: 'Reply to the sender only', run: () => setDraft('reply') }] : []),
       { keys: 'f', label: 'Forward', run: () => setDraft('forward') },
     ],
     { group: 'Mail', enabled: !draft && !!last },
   )
-
-  const replyAll = last && recipients('replyAll', last, me)
-  const canAll = !!replyAll && replyAll.to.length + replyAll.cc.length > recipients('reply', last, me).to.length
 
   return (
     <div className="flex h-full flex-col">
@@ -236,7 +238,13 @@ function Thread({ id }: { id: string }) {
               {(i === 0 || new Date(m.time ?? 0).toDateString() !== new Date(msgs[i - 1].time ?? 0).toDateString()) && (
                 <div className="mt-1 text-center text-xs text-muted-foreground">{dayLabel(m.time)}</div>
               )}
-              <Bubble mail={m} own={same(m.from.address, me)} images={images} onImages={() => setImages(true)} />
+              <Bubble
+                mail={m}
+                own={same(m.from.address, me)}
+                recipients={i === 0 || people(m) !== people(msgs[i - 1])}
+                images={images}
+                onImages={() => setImages(true)}
+              />
             </Fragment>
           ))}
           {draft && last && (
@@ -257,15 +265,15 @@ function Thread({ id }: { id: string }) {
           <div className="mx-auto flex w-full max-w-4xl items-center gap-2">
             <button
               className="flex h-10 flex-1 items-center gap-2 rounded-full border bg-card px-4 text-left text-sm text-muted-foreground hover:bg-accent"
-              onClick={() => setDraft('reply')}
+              onClick={() => setDraft(reply)}
             >
-              <Reply className="size-4" /> Reply
+              <Reply className="size-4" /> {canAll ? 'Reply to everyone' : 'Reply'}
               <Kbd keys="r" className="ml-auto" />
             </button>
             {canAll && (
-              <Tip label="Reply all" keys="a">
-                <Button variant="secondary" size="icon" className="size-10 rounded-full" onClick={() => setDraft('replyAll')} aria-label="Reply all">
-                  <ReplyAll />
+              <Tip label={`Only to ${same(last.from.address, me) ? 'the recipients' : last.from.name}`} keys="o">
+                <Button variant="secondary" size="icon" className="size-10 rounded-full" onClick={() => setDraft('reply')} aria-label="Reply to the sender only">
+                  <Reply />
                 </Button>
               </Tip>
             )}
@@ -293,7 +301,28 @@ function Tip({ label, keys, children }: { label: string; keys?: string; children
   )
 }
 
-function Bubble({ mail, own, images, onImages }: { mail: Mail; own: boolean; images: boolean; onImages: () => void }) {
+/** Everyone on a mail, to see where a thread's people change. */
+const people = (m: Mail) =>
+  [m.from, ...m.to, ...m.cc]
+    .map((r) => r.address.toLowerCase())
+    .sort()
+    .filter((a, i, l) => a !== l[i - 1])
+    .join(' ')
+
+/** One mail as a chat message; its recipients show where they differ from the mail before, or on a click. */
+function Bubble({
+  mail,
+  own,
+  recipients,
+  images,
+  onImages,
+}: {
+  mail: Mail
+  own: boolean
+  recipients: boolean
+  images: boolean
+  onImages: () => void
+}) {
   const [quoted, setQuoted] = useState(false)
   const [details, setDetails] = useState(false)
   const [light, setLight] = useState(false)
@@ -312,10 +341,12 @@ function Bubble({ mail, own, images, onImages }: { mail: Mail; own: boolean; ima
           <button className="min-w-0 flex-1 text-left" onClick={() => setDetails(!details)} aria-expanded={details}>
             <span className="font-semibold">{mail.from.name}</span>
             {details && <span className="ml-2 break-all text-muted-foreground">{mail.from.address}</span>}
-            <span className={cn('block text-xs text-muted-foreground', details ? 'break-words' : 'truncate')}>
-              To {names(mail.to)}
-              {mail.cc.length > 0 && (details ? <span className="block">Cc {names(mail.cc)}</span> : ` · Cc ${names(mail.cc)}`)}
-            </span>
+            {(recipients || details) && (
+              <span className={cn('block text-xs text-muted-foreground', details ? 'break-words' : 'truncate')}>
+                To {names(mail.to)}
+                {mail.cc.length > 0 && (details ? <span className="block">Cc {names(mail.cc)}</span> : ` · Cc ${names(mail.cc)}`)}
+              </span>
+            )}
           </button>
           <Tip label={light ? 'Dark' : 'Original colors'}>
             <button
