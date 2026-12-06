@@ -28,6 +28,16 @@ export const timetableQ = {
     }),
 }
 
+const pad = (n: number) => String(n).padStart(2, '0')
+export const isoDay = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+
+/** The Monday `weeks` weeks from this one. */
+export function mondayIn(weeks: number) {
+  const d = new Date()
+  d.setDate(d.getDate() - ((d.getDay() + 6) % 7) + 7 * weeks)
+  return isoDay(d)
+}
+
 export const names = (refs: { name: string }[]) => refs.map((r) => r.name).join(', ')
 
 /** Double lessons and other back-to-back units of the same subject, rooms, teachers and classes as one block, also

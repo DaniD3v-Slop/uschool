@@ -7,13 +7,10 @@ import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Kbd, useShortcut, useShortcutList, useShortcuts } from '@/lib/shortcuts'
 import { subjectsQ } from '@/lib/subjects'
-import { timetableQ } from '@/lib/timetable'
+import { isoDay, timetableQ } from '@/lib/timetable'
 
 /** The sidebar's pages go by their place in it: `alt+1` is the first. */
 export const navKey = (i: number) => `alt+${i + 1}`
-
-const pad = (n: number) => String(n).padStart(2, '0')
-const isoDay = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
 
 /** The subject of the lesson running now, else of the next one this week. */
 function useLessonSubject() {

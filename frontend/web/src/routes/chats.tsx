@@ -11,7 +11,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { api, errorText } from '@/lib/api'
 import { shortTime } from '@/lib/format'
 import { q, queryClient } from '@/lib/query'
-import type { Chat, Person } from '@/lib/types'
+import type { Chat } from '@/lib/types'
 import { cn, tabClass } from '@/lib/utils'
 
 const FILTERS = [
@@ -101,6 +101,25 @@ function ChatList({ className }: { className?: string }) {
   )
 }
 
+/** Opens the one-to-one chat with a school account, starting it when there is none yet. */
+export function useOpenChat() {
+  const navigate = useNavigate()
+  const [opening, setOpening] = useState<string | null>(null)
+  const open = async (person: string) => {
+    setOpening(person)
+    try {
+      const { id } = await api.openChat([person])
+      await queryClient.invalidateQueries({ queryKey: ['chats'] })
+      await navigate({ to: '/chats/$id', params: { id } })
+    } catch (e) {
+      toast.error(errorText(e))
+    } finally {
+      setOpening(null)
+    }
+  }
+  return { open, opening }
+}
+
 /** People of the school matching the search: a click opens a new chat with them. Who already has a chat with the
  * own one, named after them, is left out, since that chat is in the list above. */
 function People({ term, chats }: { term: string; chats: Chat[] }) {
@@ -111,22 +130,8 @@ function People({ term, chats }: { term: string; chats: Chat[] }) {
     return () => clearTimeout(t)
   }, [typed])
   const people = useQuery({ ...q.people(search), enabled: search.length >= 2, select: (l) => l.filter((p) => p.user) })
-  const navigate = useNavigate()
-  const [opening, setOpening] = useState<string | null>(null)
+  const { open, opening } = useOpenChat()
   if (typed.length < 2) return null
-
-  const open = async (p: Person) => {
-    setOpening(p.id)
-    try {
-      const { id } = await api.openChat([p.id])
-      await queryClient.invalidateQueries({ queryKey: ['chats'] })
-      await navigate({ to: '/chats/$id', params: { id } })
-    } catch (e) {
-      toast.error(errorText(e))
-    } finally {
-      setOpening(null)
-    }
-  }
 
   const named = new Set(chats.filter((c) => c.kind === 'chat').map((c) => c.original.toLowerCase()))
   const list = (people.data ?? []).filter((p) => !named.has(p.name.toLowerCase()))
@@ -148,7 +153,7 @@ function People({ term, chats }: { term: string; chats: Chat[] }) {
             sub={p.address}
             end={opening === p.id && <Loader2 className="size-4 shrink-0 animate-spin text-muted-foreground" />}
             disabled={!!opening}
-            onClick={() => void open(p)}
+            onClick={() => void open(p.id)}
           />
         )}
       />

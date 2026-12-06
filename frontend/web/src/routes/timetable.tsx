@@ -15,7 +15,8 @@ import { fold } from '@/lib/books'
 import { q } from '@/lib/query'
 import { hueOf, subjectTint, tint, useSubjectIndex, type Subject } from '@/lib/subjects'
 import { moodleIds, teamsIds } from '@/lib/tasks'
-import { merged, names, timetableQ, type Element, type Kind, type Lesson } from '@/lib/timetable'
+import { taught, useTeachers } from '@/lib/teachers'
+import { isoDay, merged, names, timetableQ, type Element, type Kind, type Lesson } from '@/lib/timetable'
 import type { Schemas, Task } from '@/lib/types'
 import { useShortcutList } from '@/lib/shortcuts'
 import { cn, tabClass } from '@/lib/utils'
@@ -24,8 +25,6 @@ import { worthDoing } from './assignments'
 type Exam = Schemas['untis.Exam']
 type Homework = Schemas['untis.Homework']
 
-const pad = (n: number) => String(n).padStart(2, '0')
-const isoDay = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
 const addDays = (iso: string, n: number) => {
   const d = new Date(`${iso}T12:00`)
   d.setDate(d.getDate() + n)
@@ -192,6 +191,7 @@ function Cell({
 /** Finds a timetable to open: the own one, a class, a teacher or a room. */
 function Picker({ current, onPick }: { current: string; onPick: (kind: Kind, e?: Element) => void }) {
   const elements = useQuery(timetableQ.elements())
+  const teachers = useTeachers()
   const [term, setTerm] = useState('')
   const [open, setOpen] = useState(false)
   const [at, setAt] = useState(0)
@@ -246,7 +246,9 @@ function Picker({ current, onPick }: { current: string; onPick: (kind: Kind, e?:
                 onClick={() => pick(h)}
                 className={cn('flex w-full items-baseline gap-2 rounded-sm px-2 py-1.5 text-left text-sm', i === at && 'bg-accent')}
               >
-                <span className="font-medium">{h.e ? h.e.name : 'My timetable'}</span>
+                <span className="font-medium" {...(h.kind === 'teacher' && h.e && taught(teachers.subject(h.e.name)))}>
+                  {h.e ? h.e.name : 'My timetable'}
+                </span>
                 {h.e && h.e.long !== h.e.name && <span className="truncate text-muted-foreground">{h.e.long}</span>}
                 {h.kind !== 'me' && <span className="ml-auto shrink-0 text-xs text-muted-foreground">{KIND_NAME[h.kind]}</span>}
               </button>
@@ -278,6 +280,7 @@ function Details({
   due: Homework[]
   onClose: () => void
 }) {
+  const teachers = useTeachers()
   const people = [
     ['class', 'Classes', s.classes],
     ['teacher', 'Teachers', s.teachers],
@@ -316,7 +319,13 @@ function Details({
                 <dd className="flex min-w-0 flex-wrap gap-x-3 gap-y-1">
                   {refs.map((r) => (
                     <span key={r.id}>
-                      <Link to="/timetable" search={{ kind, id: r.id, week }} className="underline-offset-4 hover:underline" title={r.long}>
+                      <Link
+                        to="/timetable"
+                        search={{ kind, id: r.id, week }}
+                        className="underline-offset-4 hover:underline"
+                        title={r.long}
+                        {...(kind === 'teacher' && taught(teachers.subject(r.name)))}
+                      >
                         {r.name}
                       </Link>
                       {r.was && <span className="ml-1 text-muted-foreground line-through">{r.was}</span>}

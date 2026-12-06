@@ -14,18 +14,12 @@ import { courseTitle } from '@/lib/moodle'
 import { q } from '@/lib/query'
 import { Kbd, useShortcutList } from '@/lib/shortcuts'
 import { hueOf, subjectsApi, subjectsQ, tint, type Subject } from '@/lib/subjects'
-import { merged, timetableQ, type Lesson } from '@/lib/timetable'
+import { isoDay, merged, mondayIn, timetableQ, type Lesson } from '@/lib/timetable'
 import { TaskRow, worthDoing } from './assignments'
 import { courseLink } from './courses'
 import { Editor, useParts } from './subjects'
+import { Teachers } from '@/components/Teachers'
 
-const pad = (n: number) => String(n).padStart(2, '0')
-const isoDay = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
-const mondayIn = (weeks: number) => {
-  const d = new Date()
-  d.setDate(d.getDate() - ((d.getDay() + 6) % 7) + 7 * weeks)
-  return isoDay(d)
-}
 const when = new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })
 const day = (iso: string) => when.format(new Date(`${iso}T12:00`))
 
@@ -143,6 +137,11 @@ export function SubjectPage() {
       {s.untis.length > 0 && (
         <Section title="Lessons">
           <Lessons s={s} />
+        </Section>
+      )}
+      {s.untis.length > 0 && (
+        <Section title="Teachers">
+          <Teachers subject={s} />
         </Section>
       )}
 
