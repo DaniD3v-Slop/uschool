@@ -1,8 +1,10 @@
 import { useEffect, useRef } from 'react'
-import { Link, Outlet, useNavigate, useRouterState } from '@tanstack/react-router'
+import { Link, Outlet, useRouterState } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
 import { BookOpen, CalendarClock, CalendarX, ClipboardList, GraduationCap, Loader2, Mail, MessageSquare, Search, Settings } from 'lucide-react'
+import { NAV_KEYS, useGlobalShortcuts } from '@/components/Shortcuts'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { Kbd, useShortcutKeys } from '@/lib/shortcuts'
 import { q } from '@/lib/query'
 import { indexing, useSearchStatusEvents } from '@/lib/searchStatus'
 import type { Chat } from '@/lib/types'
@@ -45,7 +47,9 @@ function RailLink({ item, badge, active, busy }: { item: NavItem; badge: number;
           {busy && <Busy />}
         </Link>
       </TooltipTrigger>
-      <TooltipContent side="right">{item.label}</TooltipContent>
+      <TooltipContent side="right" className="flex items-center gap-2">
+        {item.label} <Kbd keys={NAV_KEYS[item.to]} />
+      </TooltipContent>
     </Tooltip>
   )
 }
@@ -57,7 +61,8 @@ export function AppShell() {
   const searchStatus = useQuery(q.searchStatus()).data
   const badge = (to: string) => (to === '/chats' ? unread : to === '/mail' ? mailUnread : 0)
   useNotifications(chats.data)
-  useSearchKey()
+  useShortcutKeys()
+  const help = useGlobalShortcuts(nav)
   useSearchStatusEvents()
   const busy = (to: string) => to === '/search' && indexing(searchStatus)
   useEffect(() => {
@@ -80,6 +85,7 @@ export function AppShell() {
       <main className="min-h-0 min-w-0 flex-1">
         <Outlet />
       </main>
+      {help}
       <nav
         className={cn(
           'flex shrink-0 border-t border-sidebar-border bg-sidebar pb-[env(safe-area-inset-bottom)] md:hidden',
@@ -102,20 +108,6 @@ export function AppShell() {
       </nav>
     </div>
   )
-}
-
-/** Ctrl+K or Cmd+K opens the search from anywhere. */
-function useSearchKey() {
-  const navigate = useNavigate()
-  useEffect(() => {
-    const open = (e: KeyboardEvent) => {
-      if (e.key !== 'k' || !(e.ctrlKey || e.metaKey)) return
-      e.preventDefault()
-      void navigate({ to: '/search' })
-    }
-    window.addEventListener('keydown', open)
-    return () => window.removeEventListener('keydown', open)
-  }, [navigate])
 }
 
 /** The search is still reading files or embedding texts. */

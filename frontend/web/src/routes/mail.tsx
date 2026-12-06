@@ -36,6 +36,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { api, errorText } from '@/lib/api'
 import { dayLabel, fileSize, longTime, mailHtml, shortTime, webHref } from '@/lib/format'
 import { q, queryClient } from '@/lib/query'
+import { Kbd, useShortcutList } from '@/lib/shortcuts'
 import type { Mail, MailAddress, MailFolder, MailMode, MailPage as MailListPage } from '@/lib/types'
 import { cn, tabClass } from '@/lib/utils'
 
@@ -166,8 +167,6 @@ const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/
 const FORWARD = /^\s*(fwd?|wg|tr)\s*:/i
 const clock = new Intl.DateTimeFormat('de-AT', { hour: '2-digit', minute: '2-digit' })
 const same = (a?: string, b?: string) => !!a && !!b && a.toLowerCase() === b.toLowerCase()
-const typing = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))
-
 /** Who a reply goes to. A reply to an own sent mail goes to its recipients, like in Outlook. */
 function recipients(mode: MailMode, m: Mail, me: string): { to: MailAddress[]; cc: MailAddress[] } {
   if (mode === 'forward' || mode === 'new') return { to: [], cc: [] }
@@ -202,17 +201,14 @@ function Thread({ id }: { id: string }) {
     void queryClient.invalidateQueries({ queryKey: ['mail-unread'] })
   }, [t.data]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // r reply, a reply all, f forward
-  useEffect(() => {
-    const keys: Record<string, MailMode> = { r: 'reply', a: 'replyAll', f: 'forward' }
-    const onKey = (e: KeyboardEvent) => {
-      if (draft || !last || e.ctrlKey || e.metaKey || e.altKey || typing(e.target) || !keys[e.key]) return
-      e.preventDefault()
-      setDraft(keys[e.key])
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [draft, last])
+  useShortcutList(
+    [
+      { keys: 'r', label: 'Reply', run: () => setDraft('reply') },
+      { keys: 'a', label: 'Reply all', run: () => setDraft('replyAll') },
+      { keys: 'f', label: 'Forward', run: () => setDraft('forward') },
+    ],
+    { group: 'Mail', enabled: !draft && !!last },
+  )
 
   const replyAll = last && recipients('replyAll', last, me)
   const canAll = !!replyAll && replyAll.to.length + replyAll.cc.length > recipients('reply', last, me).to.length
@@ -264,15 +260,16 @@ function Thread({ id }: { id: string }) {
               onClick={() => setDraft('reply')}
             >
               <Reply className="size-4" /> Reply
+              <Kbd keys="r" className="ml-auto" />
             </button>
             {canAll && (
-              <Tip label="Reply all">
+              <Tip label="Reply all" keys="a">
                 <Button variant="secondary" size="icon" className="size-10 rounded-full" onClick={() => setDraft('replyAll')} aria-label="Reply all">
                   <ReplyAll />
                 </Button>
               </Tip>
             )}
-            <Tip label="Forward">
+            <Tip label="Forward" keys="f">
               <Button variant="secondary" size="icon" className="size-10 rounded-full" onClick={() => setDraft('forward')} aria-label="Forward">
                 <Forward />
               </Button>
@@ -284,11 +281,14 @@ function Thread({ id }: { id: string }) {
   )
 }
 
-function Tip({ label, children }: { label: string; children: React.ReactNode }) {
+function Tip({ label, keys, children }: { label: string; keys?: string; children: React.ReactNode }) {
   return (
     <Tooltip>
       <TooltipTrigger asChild>{children}</TooltipTrigger>
-      <TooltipContent>{label}</TooltipContent>
+      <TooltipContent className="flex items-center gap-2">
+        {label}
+        {keys && <Kbd keys={keys} />}
+      </TooltipContent>
     </Tooltip>
   )
 }

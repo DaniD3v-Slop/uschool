@@ -12,6 +12,7 @@ import { errorText } from '@/lib/api'
 import { booksQ } from '@/lib/books'
 import { courseTitle } from '@/lib/moodle'
 import { q } from '@/lib/query'
+import { Kbd, useShortcutList } from '@/lib/shortcuts'
 import { hueOf, subjectsApi, subjectsQ, tint, type Subject } from '@/lib/subjects'
 import { merged, timetableQ, type Lesson } from '@/lib/timetable'
 import { TaskRow, worthDoing } from './assignments'
@@ -79,6 +80,10 @@ export function SubjectPage() {
   const qc = useQueryClient()
   const navigate = useNavigate()
   const [editing, setEditing] = useState(false)
+  useShortcutList([
+    { keys: 'e', label: 'Edit the subject', run: () => setEditing((x) => !x) },
+    { keys: 'u', label: 'All subjects', run: () => void navigate({ to: '/subjects' }) },
+  ])
 
   const list = subjects.data?.subjects ?? []
   const s = list.find((x) => String(x.id) === id)
@@ -117,7 +122,7 @@ export function SubjectPage() {
         <h1 className="flex-1 truncate text-xl font-semibold text-(--subject-text)">{s.name}</h1>
         <span className="truncate font-mono text-sm text-muted-foreground">{s.untis.join(' ')}</span>
         <Button variant="ghost" size="sm" onClick={() => setEditing(!editing)}>
-          <Pencil /> Edit
+          <Pencil /> Edit <Kbd keys="e" className="ml-1" />
         </Button>
       </div>
       <div className="h-1 rounded-full bg-(--subject-line)" />

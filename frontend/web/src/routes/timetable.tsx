@@ -16,6 +16,7 @@ import { hueOf, tint, useSubjectIndex, type Subject } from '@/lib/subjects'
 import { moodleIds, teamsIds } from '@/lib/tasks'
 import { merged, names, timetableQ, type Element, type Kind, type Lesson } from '@/lib/timetable'
 import type { Schemas, Task } from '@/lib/types'
+import { Kbd, useShortcutList } from '@/lib/shortcuts'
 import { cn, tabClass } from '@/lib/utils'
 import { worthDoing } from './assignments'
 
@@ -165,6 +166,8 @@ function Cell({
 
 /** Finds a timetable to open: the own one, a class, a teacher or a room. */
 function Picker({ current, onPick }: { current: string; onPick: (kind: Kind, e?: Element) => void }) {
+  const field = useRef<HTMLInputElement>(null)
+  useShortcutList([{ keys: '/', label: 'Open a timetable', run: () => field.current?.focus() }])
   const elements = useQuery(timetableQ.elements())
   const [term, setTerm] = useState('')
   const [open, setOpen] = useState(false)
@@ -192,7 +195,8 @@ function Picker({ current, onPick }: { current: string; onPick: (kind: Kind, e?:
     <div className="relative w-full max-w-xs">
       <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
       <Input
-        className="pl-8"
+        ref={field}
+        className="pl-8 pr-8"
         placeholder={current}
         aria-label="Open a timetable"
         value={term}
@@ -212,6 +216,7 @@ function Picker({ current, onPick }: { current: string; onPick: (kind: Kind, e?:
           e.preventDefault()
         }}
       />
+      {!term && <Kbd keys="/" className="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2" />}
       {open && (
         <ul className="absolute top-full z-30 mt-1 max-h-80 w-full overflow-y-auto rounded-md border bg-popover p-1 shadow-lg">
           {hits.map((h, i) => (
@@ -392,6 +397,14 @@ export function TimetablePage() {
   const open = (k: Kind, e?: Element) =>
     void navigate({ search: (s) => (k === 'me' || !e ? { week: s.week } : { kind: k, id: e.id, week: s.week }) })
 
+  useShortcutList([
+    { keys: 'p', label: 'Week before', run: () => go(addDays(monday, -7)) },
+    { keys: 'n', label: 'Week after', run: () => go(addDays(monday, 7)) },
+    { keys: 'w', label: 'This week', run: () => go(thisWeek) },
+    { keys: 'm', label: 'My timetable', run: () => open('me') },
+  ])
+  useShortcutList([{ keys: 'Escape', label: 'Close the lesson', run: () => setOpenKey(undefined) }], { enabled: !!opened })
+
   const notConnected = week.error instanceof ApiError && week.error.status === 409
   return (
     <div className="flex h-full">
@@ -399,13 +412,13 @@ export function TimetablePage() {
         <header className="flex flex-wrap items-center gap-x-3 gap-y-2 pb-3">
           <h1 className="truncate text-xl font-semibold">{heading}</h1>
           <div className="flex items-center gap-1">
-            <Button variant="ghost" size="icon-sm" onClick={() => go(addDays(monday, -7))} aria-label="Week before">
+            <Button variant="ghost" size="icon-sm" onClick={() => go(addDays(monday, -7))} aria-label="Week before" title="Week before (p)">
               <ChevronLeft />
             </Button>
-            <button onClick={() => go(thisWeek)} className="font-mono text-sm whitespace-nowrap hover:text-primary" title="This week">
+            <button onClick={() => go(thisWeek)} className="font-mono text-sm whitespace-nowrap hover:text-primary" title="This week (w)">
               {dayMonth(days[0])}–{dayMonth(days.at(-1)!)}
             </button>
-            <Button variant="ghost" size="icon-sm" onClick={() => go(addDays(monday, 7))} aria-label="Week after">
+            <Button variant="ghost" size="icon-sm" onClick={() => go(addDays(monday, 7))} aria-label="Week after" title="Week after (n)">
               <ChevronRight />
             </Button>
           </div>

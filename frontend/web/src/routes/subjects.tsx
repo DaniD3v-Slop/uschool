@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router'
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Plus, Search, Sparkles } from 'lucide-react'
 import { toast } from 'sonner'
@@ -12,6 +12,7 @@ import { booksQ, fold } from '@/lib/books'
 import { courseTitle } from '@/lib/moodle'
 import { q } from '@/lib/query'
 import { HUES, hueOf, subjectsApi, subjectsQ, suggest, tint, type Subject, type SubjectInput } from '@/lib/subjects'
+import { Kbd, useShortcutList } from '@/lib/shortcuts'
 import { cn } from '@/lib/utils'
 
 /** Something a subject can hold: a WebUntis code, a course or a book, under one key as the server stores it. */
@@ -50,6 +51,11 @@ export function SubjectsPage() {
   const qc = useQueryClient()
   const [term, setTerm] = useState('')
   const [open, setOpen] = useState(false)
+  const field = useRef<HTMLInputElement>(null)
+  useShortcutList([
+    { keys: '/', label: 'Search subjects', run: () => field.current?.focus() },
+    { keys: 'c', label: 'New subject', run: () => setOpen(true) },
+  ])
   const t = fold(term.trim())
   const list = subjects.data?.subjects ?? []
 
@@ -88,12 +94,12 @@ export function SubjectsPage() {
           </Button>
         )}
         <Button size="sm" onClick={() => setOpen(true)}>
-          <Plus /> New
+          <Plus /> New <Kbd keys="c" className="ml-1" />
         </Button>
       </div>
       <div className="relative mb-3">
         <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-        <Input className="pl-8" placeholder="Search subjects, codes, courses, books" aria-label="Search" value={term} onChange={(e) => setTerm(e.target.value)} />
+        <Input ref={field} className="pl-8" placeholder="Search subjects, codes, courses, books" aria-label="Search" value={term} onChange={(e) => setTerm(e.target.value)} />
       </div>
 
       {subjects.isError && <ErrorView error={subjects.error} retry={() => void subjects.refetch()} />}
