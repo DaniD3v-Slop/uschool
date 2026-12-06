@@ -46,7 +46,7 @@ export const q = {
       staleTime: 60_000,
       placeholderData: (prev) => prev,
     }),
-  // Kept current by useSearchStatusEvents.
+  // Kept current by useServerEvents.
   searchStatus: () => queryOptions({ queryKey: ['search-status'], queryFn: api.searchStatus, staleTime: Infinity }),
   mailUnread: () => queryOptions({ queryKey: ['mail-unread'], queryFn: api.mailUnread, refetchInterval: 60_000 }),
   mailThread: (id: string) => queryOptions({ queryKey: ['mail-thread', id], queryFn: () => api.mailThread(id), staleTime: 5 * 60_000 }),

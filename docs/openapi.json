@@ -256,23 +256,6 @@
         }
       }
     },
-    "/api/v1/cache/events": {
-      "get": {
-        "summary": "A `changed` event with the kind, such as `microsoft:mail`, whenever a background fetch brought the user a new\nanswer. The stream ends when it falls behind; the browser connects again.",
-        "operationId": "changes",
-        "responses": {
-          "200": {
-            "description": "`changed` events, each a kind",
-            "content": {
-              "text/event-stream": {}
-            }
-          },
-          "default": {
-            "$ref": "#/components/responses/ErrorBody"
-          }
-        }
-      }
-    },
     "/api/v1/connections/microsoft/device": {
       "post": {
         "summary": "Starts a Microsoft device login; `/api/v1/me` shows how it goes.",
@@ -375,6 +358,23 @@
                   "$ref": "#/components/schemas/Page_Course"
                 }
               }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ErrorBody"
+          }
+        }
+      }
+    },
+    "/api/v1/events": {
+      "get": {
+        "summary": "`changed` events with a cache kind such as `microsoft:mail` when a background fetch brought a new answer, and\n`search` events with the search.Status: one at once, then after each change. The stream ends when it falls\nbehind; the browser connects again.",
+        "operationId": "events",
+        "responses": {
+          "200": {
+            "description": "`changed` and `search` events",
+            "content": {
+              "text/event-stream": {}
             }
           },
           "default": {
@@ -2106,23 +2106,6 @@
                   "$ref": "#/components/schemas/search.Status"
                 }
               }
-            }
-          },
-          "default": {
-            "$ref": "#/components/responses/ErrorBody"
-          }
-        }
-      }
-    },
-    "/api/v1/search/status/events": {
-      "get": {
-        "summary": "The status as server-sent `status` events: one at once, then one after each change, at most one a second. The\nstream ends when the status can't be read; the browser connects again.",
-        "operationId": "status_events",
-        "responses": {
-          "200": {
-            "description": "`status` events, each a search.Status",
-            "content": {
-              "text/event-stream": {}
             }
           },
           "default": {

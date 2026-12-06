@@ -3,7 +3,7 @@
 //! through the extractor, and of the instructions; books are searched in their own pages.
 
 mod extract;
-mod routes;
+pub mod routes;
 mod sync;
 mod vectors;
 

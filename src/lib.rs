@@ -9,6 +9,7 @@ pub mod connections;
 pub mod courses;
 pub mod db;
 pub mod error;
+pub mod events;
 pub mod extract;
 pub mod file;
 pub mod list;
@@ -142,7 +143,7 @@ pub fn router(app: App) -> Router {
         .merge(file::routes())
         .merge(uploads::routes())
         .merge(oauth::api_routes())
-        .merge(cache::routes())
+        .merge(events::routes())
         .split_for_parts();
     let api = Bytes::from(openapi::finish(api).to_pretty_json().expect("the API description serializes"));
     let guarded = guarded

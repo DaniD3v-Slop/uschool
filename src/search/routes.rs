@@ -1,13 +1,8 @@
 //! The search API (AI-written). docs/API.md has the shapes.
 
-use std::{convert::Infallible, time::Duration};
+use std::time::Duration;
 
-use axum::{
-    Json,
-    extract::State,
-    http::StatusCode,
-    response::sse::{Event, KeepAlive, Sse},
-};
+use axum::{Json, extract::State, http::StatusCode, response::sse::Event};
 use futures_util::{Stream, stream};
 use serde::Deserialize;
 use utoipa::IntoParams;
@@ -17,11 +12,7 @@ use super::{Found, Kind, Query as Find, Status, sync};
 use crate::{App, db::UserId, error::Result, extract::Query};
 
 pub fn routes() -> OpenApiRouter<App> {
-    OpenApiRouter::new()
-        .routes(routes!(search))
-        .routes(routes!(resync))
-        .routes(routes!(status))
-        .routes(routes!(status_events))
+    OpenApiRouter::new().routes(routes!(search)).routes(routes!(resync)).routes(routes!(status))
 }
 
 #[derive(Deserialize, IntoParams)]
@@ -70,23 +61,17 @@ async fn status(State(app): State<App>, user: UserId) -> Result<Json<Status>> {
     Ok(Json(sync::status(&app, user).await?))
 }
 
-/// The status as server-sent `status` events: one at once, then one after each change, at most one a second. The
-/// stream ends when the status can't be read; the browser connects again.
-#[utoipa::path(
-    get,
-    path = "/api/v1/search/status/events",
-    responses((status = 200, description = "`status` events, each a search.Status", content_type = "text/event-stream"))
-)]
-async fn status_events(State(app): State<App>, user: UserId) -> Sse<impl Stream<Item = Result<Event, Infallible>>> {
+/// `search` events with the status: one at once, then one after each change, at most one a second. Ends when the
+/// status can't be read.
+pub fn status_events(app: App, user: UserId) -> impl Stream<Item = Event> {
     let changes = app.search.progress.subscribe();
-    let events = stream::unfold((app, changes, true), move |(app, mut changes, first)| async move {
+    stream::unfold((app, changes, true), move |(app, mut changes, first)| async move {
         if !first {
             tokio::time::sleep(Duration::from_secs(1)).await;
             changes.changed().await.ok()?;
         }
         changes.mark_unchanged();
-        let event = Event::default().event("status").json_data(sync::status(&app, user).await.ok()?).ok()?;
-        Some((Ok(event), (app, changes, false)))
-    });
-    Sse::new(events).keep_alive(KeepAlive::default())
+        let event = Event::default().event("search").json_data(sync::status(&app, user).await.ok()?).ok()?;
+        Some((event, (app, changes, false)))
+    })
 }

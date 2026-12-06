@@ -1,61 +1,41 @@
 //! One cache for what the school services answer (AI-written). A read returns the stored answer at once and fetches
 //! a new one in the background once the stored one is older than its kind allows; when that one differs, the user's
-//! pages hear of it at `/api/v1/cache/events`. With nothing stored a read waits for the fetch, and a request sent
+//! pages hear of it at `/api/v1/events`. With nothing stored a read waits for the fetch, and a request sent
 //! with `Cache-Control: no-cache` waits for a new answer.
 
 use std::{
     collections::HashMap,
-    convert::Infallible,
     future::Future,
     sync::{Arc, Mutex, Weak},
     time::Duration,
 };
 
 use axum::{
-    extract::{Request, State},
+    extract::Request,
     http::header,
     middleware::Next,
-    response::{
-        Response,
-        sse::{Event, KeepAlive, Sse},
-    },
+    response::{Response, sse::Event},
 };
 use futures_util::{Stream, stream};
 use serde::{Serialize, de::DeserializeOwned};
 use tokio::sync::broadcast;
 
-use utoipa_axum::{router::OpenApiRouter, routes};
-
 use crate::{
-    App,
     db::{Db, UserId},
     error::Result,
 };
 
-pub fn routes() -> OpenApiRouter<App> {
-    OpenApiRouter::new().routes(routes!(changes))
-}
-
 /// A `changed` event with the kind, such as `microsoft:mail`, whenever a background fetch brought the user a new
-/// answer. The stream ends when it falls behind; the browser connects again.
-#[utoipa::path(
-    get,
-    path = "/api/v1/cache/events",
-    responses((status = 200, description = "`changed` events, each a kind", content_type = "text/event-stream"))
-)]
-async fn changes(
-    State(app): State<App>,
-    user: UserId,
-) -> Sse<impl Stream<Item = std::result::Result<Event, Infallible>>> {
-    let events = stream::unfold(app.cache.changes(), move |mut changes| async move {
+/// answer. Ends when it falls behind.
+pub fn changed_events(cache: &Cache, user: UserId) -> impl Stream<Item = Event> + use<> {
+    stream::unfold(cache.changed.subscribe(), move |mut changes| async move {
         loop {
             let (owner, kind) = changes.recv().await.ok()?;
             if owner == user {
-                return Some((Ok(Event::default().event("changed").data(kind)), changes));
+                return Some((Event::default().event("changed").data(kind), changes));
             }
         }
-    });
-    Sse::new(events).keep_alive(KeepAlive::default())
+    })
 }
 
 /// A kind of data and how long an answer of it counts as fresh.
@@ -116,10 +96,6 @@ pub struct Cache {
 impl Cache {
     pub fn new(db: Arc<Db>) -> Self {
         Self { db, fetching: Arc::default(), changed: broadcast::Sender::new(64) }
-    }
-
-    pub fn changes(&self) -> broadcast::Receiver<(UserId, String)> {
-        self.changed.subscribe()
     }
 
     /// The answer stored under `key` of `kind`, from `fetch` when there is none or the request asks for a new one.

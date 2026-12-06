@@ -170,13 +170,13 @@ async fn vectors_of_another_model_and_of_texts_gone_stay_out_of_the_search() {
     assert_eq!(kept, 2);
 }
 
-/// The next `status` event of a status stream, waiting at most two seconds.
+/// The next `search` event of the event stream, waiting at most two seconds.
 async fn next_status(events: &mut axum::body::BodyDataStream) -> Value {
     use futures_util::StreamExt;
 
     let frame = tokio::time::timeout(Duration::from_secs(2), events.next()).await.expect("an event").unwrap().unwrap();
     let frame = String::from_utf8(frame.to_vec()).unwrap();
-    let data = frame.strip_prefix("event: status\ndata: ").expect("a status event");
+    let data = frame.strip_prefix("event: search\ndata: ").expect("a search event");
     serde_json::from_str(data.trim_end()).unwrap()
 }
 
@@ -186,7 +186,7 @@ async fn the_status_stream_follows_the_embedding() {
     let s = server(&mock.uri()).await;
     file(&s, "drive:b!d:f1", "eins.txt", "Das Chlorophyll fängt Licht.").await;
     file(&s, "drive:b!d:f2", "zwei.txt", "Die Zelle teilt sich.").await;
-    let mut events = s.get("/api/v1/search/status/events").await.into_body().into_data_stream();
+    let mut events = s.get("/api/v1/events").await.into_body().into_data_stream();
     let status = next_status(&mut events).await;
     assert_eq!((&status["texts"], &status["embedded"]), (&json!(2), &json!(0)));
 

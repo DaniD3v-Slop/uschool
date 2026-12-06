@@ -9,8 +9,8 @@ import { navKey, useGlobalShortcuts } from '@/components/Shortcuts'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { Kbd, useShortcutKeys } from '@/lib/shortcuts'
 import { q, reload } from '@/lib/query'
-import { useCacheEvents } from '@/lib/cacheEvents'
-import { indexing, useSearchStatusEvents } from '@/lib/searchStatus'
+import { indexing } from '@/lib/searchStatus'
+import { useServerEvents } from '@/lib/serverEvents'
 import type { Chat } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
@@ -118,8 +118,7 @@ export function AppShell() {
     ids.splice(pages.findIndex((p) => p.to === over.id), 0, String(active.id))
     save(ids)
   }
-  useSearchStatusEvents()
-  useCacheEvents()
+  useServerEvents()
   const busy = (to: string) => to === '/search' && indexing(searchStatus)
   useEffect(() => {
     document.title = unread ? `(${unread}) uschool` : 'uschool'

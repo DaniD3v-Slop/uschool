@@ -122,26 +122,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/cache/events": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * A `changed` event with the kind, such as `microsoft:mail`, whenever a background fetch brought the user a new
-         *     answer. The stream ends when it falls behind; the browser connects again.
-         */
-        get: operations["changes"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/connections/microsoft/device": {
         parameters: {
             query?: never;
@@ -186,6 +166,27 @@ export interface paths {
         };
         /** Teams and Moodle courses in the own order; without one Moodle's by last use, then the teams by name. */
         get: operations["courses"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * `changed` events with a cache kind such as `microsoft:mail` when a background fetch brought a new answer, and
+         *     `search` events with the search.Status: one at once, then after each change. The stream ends when it falls
+         *     behind; the browser connects again.
+         */
+        get: operations["events"];
         put?: never;
         post?: never;
         delete?: never;
@@ -882,26 +883,6 @@ export interface paths {
         };
         /** How far the index of the user's files is. */
         get: operations["status"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/search/status/events": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * The status as server-sent `status` events: one at once, then one after each change, at most one a second. The
-         *     stream ends when the status can't be read; the browser connects again.
-         */
-        get: operations["status_events"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2481,27 +2462,6 @@ export interface operations {
             default: components["responses"]["ErrorBody"];
         };
     };
-    changes: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description `changed` events, each a kind */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "text/event-stream": unknown;
-                };
-            };
-            default: components["responses"]["ErrorBody"];
-        };
-    };
     start_device: {
         parameters: {
             query?: never;
@@ -2583,6 +2543,27 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Page_Course"];
+                };
+            };
+            default: components["responses"]["ErrorBody"];
+        };
+    };
+    events: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description `changed` and `search` events */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": unknown;
                 };
             };
             default: components["responses"]["ErrorBody"];
@@ -3769,27 +3750,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["search.Status"];
-                };
-            };
-            default: components["responses"]["ErrorBody"];
-        };
-    };
-    status_events: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description `status` events, each a search.Status */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "text/event-stream": unknown;
                 };
             };
             default: components["responses"]["ErrorBody"];
