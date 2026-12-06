@@ -63,10 +63,24 @@ export function setAuthHandler(h: AuthHandler) {
   authHandler = h
 }
 
+// While above zero, requests ask the server to fetch anew instead of answering from its cache.
+let anew = 0
+
+export async function fetchAnew<T>(run: () => Promise<T>): Promise<T> {
+  anew++
+  try {
+    return await run()
+  } finally {
+    anew--
+  }
+}
+
 export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let res: Response
+  const headers = new Headers(init?.headers)
+  if (anew) headers.set('Cache-Control', 'no-cache')
   try {
-    res = await fetch(path, { credentials: 'same-origin', ...init })
+    res = await fetch(path, { credentials: 'same-origin', ...init, headers })
   } catch (e) {
     if (e instanceof DOMException && e.name === 'AbortError') throw e
     throw new ApiError(0, 'network', 'Offline')

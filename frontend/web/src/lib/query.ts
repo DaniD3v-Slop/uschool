@@ -1,5 +1,5 @@
 import { QueryClient, infiniteQueryOptions, queryOptions } from '@tanstack/react-query'
-import { api, ApiError } from './api'
+import { api, ApiError, fetchAnew } from './api'
 
 export const queryClient = new QueryClient({
   defaultOptions: {
@@ -9,6 +9,9 @@ export const queryClient = new QueryClient({
     },
   },
 })
+
+/** Fetches what is on screen again from the school's services, past the server's cache. */
+export const reload = () => fetchAnew(() => queryClient.refetchQueries({ type: 'active' }))
 
 export const q = {
   me: () => queryOptions({ queryKey: ['me'], queryFn: api.me, staleTime: 5 * 60_000 }),

@@ -7,6 +7,7 @@ import { useState } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Kbd, useShortcut, useShortcutList, useShortcuts } from '@/lib/shortcuts'
+import { reload } from '@/lib/query'
 import { subjectsQ } from '@/lib/subjects'
 import { isoDay, timetableQ } from '@/lib/timetable'
 
@@ -57,6 +58,7 @@ export function useGlobalShortcuts(nav: readonly { to: string; label: string }[]
       { keys: 'g u', label: 'Subjects', run: () => void navigate({ to: '/subjects' }) },
       { keys: 'g l', label: 'The current lesson’s subject', run: () => void lesson() },
       { keys: 'mod+k', label: 'Jump to search', run: () => void navigate({ to: '/search' }) },
+      { keys: 'g r', label: 'Reload from school', run: () => void reload() },
       ...nav.map(({ to, label }, i) => ({ keys: navKey(i), label, run: () => void navigate({ to }) })),
     ],
     { group },

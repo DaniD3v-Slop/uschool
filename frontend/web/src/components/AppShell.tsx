@@ -3,12 +3,13 @@ import { closestCenter, DndContext, MouseSensor, useSensor, useSensors, type Dra
 import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { Link, Outlet, useRouterState } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
-import { CalendarClock, CalendarX, ClipboardList, GraduationCap, Keyboard, Loader2, Mail, MessageSquare, Search, Settings } from 'lucide-react'
+import { CalendarClock, CalendarX, ClipboardList, GraduationCap, Keyboard, Loader2, Mail, MessageSquare, RefreshCw, Search, Settings } from 'lucide-react'
 import { blockClick } from '@/components/PrefList'
 import { navKey, useGlobalShortcuts } from '@/components/Shortcuts'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { Kbd, useShortcutKeys } from '@/lib/shortcuts'
-import { q } from '@/lib/query'
+import { q, reload } from '@/lib/query'
+import { useCacheEvents } from '@/lib/cacheEvents'
 import { indexing, useSearchStatusEvents } from '@/lib/searchStatus'
 import type { Chat } from '@/lib/types'
 import { cn } from '@/lib/utils'
@@ -102,6 +103,7 @@ export function AppShell() {
   const badge = (to: string) => (to === '/chats' ? unread : to === '/mail' ? mailUnread : 0)
   useNotifications(chats.data)
   useShortcutKeys()
+  const [reloading, setReloading] = useState(false)
   const { items, save } = useNav()
   const { help, toggle } = useGlobalShortcuts(items)
   const sensors = useSensors(useSensor(MouseSensor, { activationConstraint: { distance: 6 } }))
@@ -116,6 +118,7 @@ export function AppShell() {
     save(ids)
   }
   useSearchStatusEvents()
+  useCacheEvents()
   const busy = (to: string) => to === '/search' && indexing(searchStatus)
   useEffect(() => {
     document.title = unread ? `(${unread}) uschool` : 'uschool'
@@ -144,6 +147,23 @@ export function AppShell() {
           </SortableContext>
         </DndContext>
         <div className="flex-1" />
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button
+              onClick={() => {
+                setReloading(true)
+                void reload().finally(() => setReloading(false))
+              }}
+              aria-label="Reload from school"
+              className="flex h-11 w-full items-center justify-center text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <RefreshCw className={cn('size-[22px]', reloading && 'animate-spin')} strokeWidth={1.75} />
+            </button>
+          </TooltipTrigger>
+          <TooltipContent side="right" className="flex items-center gap-2">
+            Reload from school <Kbd keys="g r" />
+          </TooltipContent>
+        </Tooltip>
         <Tooltip>
           <TooltipTrigger asChild>
             <button
