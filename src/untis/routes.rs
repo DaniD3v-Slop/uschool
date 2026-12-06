@@ -23,7 +23,7 @@ use super::{
 use crate::{
     App,
     db::UserId,
-    error::{Error, Result, truncate},
+    error::{Error, Result},
     extract::{Json as Payload, Path, Query},
     file,
 };
@@ -36,8 +36,6 @@ pub fn routes() -> OpenApiRouter<App> {
         .routes(routes!(set_reason))
         .routes(routes!(letter))
         .routes(routes!(attendance))
-        .routes(routes!(save_group))
-        .routes(routes!(delete_group))
         .routes(routes!(schools))
 }
 
@@ -218,37 +216,4 @@ async fn attendance(State(app): State<App>, user: UserId, Query(q): Query<RangeQ
         all_subjects: all,
     })
     .into_response())
-}
-
-/// Saves a subject group, replacing one of the same name.
-#[utoipa::path(
-    post,
-    path = "/api/v1/untis/absences/groups",
-    request_body = Group,
-    responses((status = 204, description = "Saved"))
-)]
-async fn save_group(State(app): State<App>, user: UserId, Payload(group): Payload<Group>) -> Result<StatusCode> {
-    let name = truncate(group.name.trim().to_owned(), 40);
-    let mut subjects: Vec<String> = vec![];
-    for s in group.subjects {
-        if !subjects.contains(&s) {
-            subjects.push(s);
-        }
-    }
-    if name.is_empty() || subjects.len() < 2 {
-        return Err(Error::bad("A group needs a name and two subjects"));
-    }
-    app.untis.save_group(user, Group { name, subjects }).await?;
-    Ok(StatusCode::NO_CONTENT)
-}
-
-#[utoipa::path(
-    delete,
-    path = "/api/v1/untis/absences/groups/{name}",
-    params(("name" = String, Path)),
-    responses((status = 204, description = "Deleted"))
-)]
-async fn delete_group(State(app): State<App>, user: UserId, Path(name): Path<String>) -> Result<StatusCode> {
-    app.untis.delete_group(user, &name).await?;
-    Ok(StatusCode::NO_CONTENT)
 }

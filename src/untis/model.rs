@@ -201,6 +201,23 @@ pub struct Snapshot {
     pub agenda: Agenda,
 }
 
+impl Snapshot {
+    /// Every subject code of the year's lessons with its long name, by code.
+    pub fn subjects(&self) -> Vec<(String, String)> {
+        let mut codes: Vec<(String, String)> = self
+            .lessons
+            .iter()
+            .filter(|l| !l.subject.is_empty())
+            .map(|l| {
+                (l.subject.clone(), if l.subject_long.is_empty() { l.subject.clone() } else { l.subject_long.clone() })
+            })
+            .collect();
+        codes.sort();
+        codes.dedup_by(|a, b| a.0 == b.0);
+        codes
+    }
+}
+
 pub struct Year {
     pub start: Date,
     pub end: Date,

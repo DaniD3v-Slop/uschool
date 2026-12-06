@@ -297,10 +297,20 @@ async fn the_pages_show_the_synced_days_and_attendance() {
     assert_eq!(bad.status(), StatusCode::BAD_REQUEST);
     assert_eq!(body_json(s.get("/api/v1/untis/absences").await).await["days"][0]["reason"], "Bus");
 
-    let group = json!({"name": " Deutsch+AM ", "subjects": ["D", "AM", "D"]});
-    assert_eq!(s.send(json("POST", "/api/v1/untis/absences/groups", group)).await.status(), StatusCode::NO_CONTENT);
-    let lonely = json!({"name": "x", "subjects": ["D"]});
-    assert_eq!(s.send(json("POST", "/api/v1/untis/absences/groups", lonely)).await.status(), StatusCode::BAD_REQUEST);
+    let subject = json!({"name": " Deutsch+AM ", "untis": ["D", "AM"], "courses": ["moodle:7"]});
+    let res = s.send(json("POST", "/api/v1/subjects", subject)).await;
+    assert_eq!(res.status(), StatusCode::CREATED);
+    let id = body_json(res).await;
+    let other = json!({"name": "Mathe", "untis": ["AM"], "courses": ["moodle:7", "teams:t1"]});
+    let other = body_json(s.send(json("POST", "/api/v1/subjects", other)).await).await;
+    let list = body_json(s.get("/api/v1/subjects").await).await;
+    assert_eq!(list["subjects"][0]["untis"], json!(["D"]), "a code and a course move to the subject saved last");
+    assert_eq!(list["subjects"][0]["courses"], json!([]));
+    assert_eq!(list["untis"][0]["code"], "AM");
+    assert_eq!(s.send(json("POST", "/api/v1/subjects", json!({"name": " "}))).await.status(), StatusCode::BAD_REQUEST);
+    s.send(json("DELETE", &format!("/api/v1/subjects/{other}"), json!({}))).await;
+    let back = json!({"name": "Deutsch+AM", "hue": 40, "untis": ["D", "AM"]});
+    assert_eq!(s.send(json("PUT", &format!("/api/v1/subjects/{id}"), back)).await.status(), StatusCode::NO_CONTENT);
 
     let att = body_json(s.get("/api/v1/untis/absences/attendance?range=year").await).await;
     assert_eq!(att["range"]["key"], "year");
@@ -310,7 +320,7 @@ async fn the_pages_show_the_synced_days_and_attendance() {
     assert_eq!((&att["total"]["held"], &att["total"]["excused"]), (&json!(3), &json!(2)));
 
     assert_eq!(
-        s.send(json("DELETE", "/api/v1/untis/absences/groups/Deutsch+AM", json!({}))).await.status(),
+        s.send(json("DELETE", &format!("/api/v1/subjects/{id}"), json!({}))).await.status(),
         StatusCode::NO_CONTENT
     );
     assert_eq!(body_json(s.get("/api/v1/untis/absences/attendance").await).await["groups"], json!([]));

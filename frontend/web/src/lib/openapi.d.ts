@@ -942,6 +942,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/subjects": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The subjects and the WebUntis codes to link. */
+        get: operations["list"];
+        /** The given subjects get positions in the given order. */
+        put: operations["set_order"];
+        /** Adds a subject at the end. */
+        post: operations["create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/subjects/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Replaces a subject's name, color and parts. */
+        put: operations["update"];
+        post?: never;
+        /** Deletes a subject; its courses and books stay as they are. */
+        delete: operations["delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tasks": {
         parameters: {
             query?: never;
@@ -988,39 +1025,6 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/untis/absences/groups": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Saves a subject group, replacing one of the same name. */
-        post: operations["save_group"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/untis/absences/groups/{name}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        delete: operations["delete_group"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1906,6 +1910,44 @@ export interface components {
              * @description Files a later sync reads, also those that failed and wait to be tried again.
              */
             waiting: number;
+        };
+        "subjects.Code": {
+            code: string;
+            /** @description WebUntis' long name, else the code. */
+            name: string;
+        };
+        "subjects.Order": {
+            order: number[];
+        };
+        "subjects.Subject": {
+            /** @description Book ids as in `/api/v1/books`. */
+            books: string[];
+            /** @description `moodle:{course}` and `teams:{team}` ids as in `/api/v1/courses`. */
+            courses: string[];
+            /**
+             * Format: int32
+             * @description An OKLCH hue in degrees; null when the website picks one from the name.
+             */
+            hue?: number | null;
+            /** Format: int64 */
+            id: number;
+            name: string;
+            /** @description WebUntis subject codes such as `POS1`. */
+            untis: string[];
+        };
+        "subjects.SubjectInput": {
+            books?: string[];
+            courses?: string[];
+            /** Format: int32 */
+            hue?: number | null;
+            name: string;
+            untis?: string[];
+        };
+        "subjects.Subjects": {
+            /** @description In the own order. */
+            subjects: components["schemas"]["subjects.Subject"][];
+            /** @description Every WebUntis subject of this school year's timetable, by code. */
+            untis: components["schemas"]["subjects.Code"][];
         };
         "untis.Absence": {
             /** Format: date */
@@ -3673,6 +3715,119 @@ export interface operations {
             default: components["responses"]["ErrorBody"];
         };
     };
+    list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["subjects.Subjects"];
+                };
+            };
+            default: components["responses"]["ErrorBody"];
+        };
+    };
+    set_order: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["subjects.Order"];
+            };
+        };
+        responses: {
+            /** @description Saved */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["ErrorBody"];
+        };
+    };
+    create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["subjects.SubjectInput"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": number;
+                };
+            };
+            default: components["responses"]["ErrorBody"];
+        };
+    };
+    update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["subjects.SubjectInput"];
+            };
+        };
+        responses: {
+            /** @description Saved */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["ErrorBody"];
+        };
+    };
+    delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["ErrorBody"];
+        };
+    };
     tasks: {
         parameters: {
             query?: never;
@@ -3734,50 +3889,6 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["untis.Attendance"];
                 };
-            };
-            default: components["responses"]["ErrorBody"];
-        };
-    };
-    save_group: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["untis.Group"];
-            };
-        };
-        responses: {
-            /** @description Saved */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            default: components["responses"]["ErrorBody"];
-        };
-    };
-    delete_group: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                name: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Deleted */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
             };
             default: components["responses"]["ErrorBody"];
         };

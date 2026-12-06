@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import { useNavigate, useSearch } from '@tanstack/react-router'
+import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ChevronDown, RefreshCw } from 'lucide-react'
+import { RefreshCw } from 'lucide-react'
 import { toast } from 'sonner'
 import { ErrorView } from '@/components/ErrorView'
 import { Button } from '@/components/ui/button'
@@ -18,7 +18,6 @@ import {
   toneClass,
   unitsText,
   type AbsenceDay,
-  type Attendance,
   type RangeKey,
   type SubjectStats,
 } from '@/lib/absences'
@@ -302,7 +301,7 @@ function AttendanceTab() {
           ))}
         </div>
       )}
-      <Groups data={att.data} />
+      <Groups />
     </>
   )
 }
@@ -362,61 +361,14 @@ function SubjectCard({ s, large = false }: { s: SubjectStats; large?: boolean })
   )
 }
 
-/** Subjects counted as one, e.g. BWM = BWM1 + BWM2. */
-function Groups({ data }: { data: Attendance }) {
-  const qc = useQueryClient()
-  const [open, setOpen] = useState(false)
-  const [picked, setPicked] = useState<string[]>([])
-  const [name, setName] = useState('')
-
-  const run = async (action: Promise<unknown>) => {
-    try {
-      await action
-      setPicked([])
-      setName('')
-      await qc.invalidateQueries({ queryKey: ['absences', 'attendance'] })
-    } catch (e) {
-      toast.error(errorText(e))
-    }
-  }
-
+/** Codes of one subject count as one row, e.g. BWM = BWM1 + BWM2. */
+function Groups() {
   return (
-    <section className="mt-3 rounded-xl bg-card p-4 text-sm">
-      <button onClick={() => setOpen(!open)} aria-expanded={open} className="flex w-full items-center justify-between font-medium">
-        Group subjects
-        <ChevronDown className={cn('size-4 text-muted-foreground transition-transform', open && 'rotate-180')} />
-      </button>
-      {open && (
-        <div className="mt-3 space-y-3">
-          {data.groups.map((g) => (
-            <div key={g.name} className="flex items-center gap-3">
-              <span className="min-w-0 flex-1 truncate">
-                <span className="font-medium">{g.name}</span> <span className="text-muted-foreground">{g.subjects.join(' + ')}</span>
-              </span>
-              <Button variant="ghost" size="xs" onClick={() => void run(absencesApi.deleteGroup(g.name))}>
-                Remove
-              </Button>
-            </div>
-          ))}
-          <div className="flex flex-wrap gap-x-4 gap-y-1">
-            {data.allSubjects.map((s) => (
-              <button
-                key={s}
-                onClick={() => setPicked((prev) => (prev.includes(s) ? prev.filter((x) => x !== s) : [...prev, s]))}
-                className={tabClass(picked.includes(s))}
-              >
-                {s}
-              </button>
-            ))}
-          </div>
-          <div className="flex gap-2">
-            <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={40} placeholder="Name" />
-            <Button disabled={!name.trim() || picked.length < 2} onClick={() => void run(absencesApi.saveGroup(name.trim(), picked))}>
-              Group
-            </Button>
-          </div>
-        </div>
-      )}
-    </section>
+    <p className="mt-3 text-sm text-muted-foreground">
+      Codes in one subject count together.{' '}
+      <Link to="/subjects" className="text-foreground underline-offset-4 hover:underline">
+        Edit subjects
+      </Link>
+    </p>
   )
 }

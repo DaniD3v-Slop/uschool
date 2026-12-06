@@ -19,6 +19,7 @@ pub mod openapi;
 pub mod prefs;
 pub mod search;
 pub mod store;
+pub mod subjects;
 pub mod tasks;
 pub mod untis;
 pub mod uploads;
@@ -130,6 +131,7 @@ pub fn router(app: App) -> Router {
         .merge(search::routes())
         .merge(tasks::routes())
         .merge(courses::routes())
+        .merge(subjects::routes())
         .merge(file::routes())
         .merge(uploads::routes())
         .merge(oauth::api_routes())

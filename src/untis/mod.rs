@@ -561,43 +561,11 @@ impl Untis {
         Ok(())
     }
 
+    /// Subjects with several WebUntis codes, whose absences count as one.
     pub async fn groups(&self, user: UserId) -> Result<Vec<Group>> {
-        let sql = "SELECT name, subjects FROM subject_groups WHERE user_id = $1 ORDER BY id";
-        let rows = self.db.conn().await?.query(sql, &[&user]).await?;
-        let groups =
-            rows.iter().map(|r| Group { name: r.get(0), subjects: serde_json::from_str(r.get(1)).unwrap_or_default() });
-        Ok(groups.collect())
-    }
-
-    /// Creates or replaces a group; its subjects leave any other group, and groups left with one subject go.
-    pub async fn save_group(&self, user: UserId, group: Group) -> Result<()> {
-        let mut groups: Vec<Group> = self
-            .groups(user)
-            .await?
-            .into_iter()
-            .filter(|g| g.name != group.name)
-            .map(|mut g| {
-                g.subjects.retain(|s| !group.subjects.contains(s));
-                g
-            })
-            .filter(|g| g.subjects.len() >= 2)
-            .collect();
-        groups.push(group);
-        let mut c = self.db.conn().await?;
-        let tx = c.transaction().await?;
-        tx.execute("DELETE FROM subject_groups WHERE user_id = $1", &[&user]).await?;
-        for g in &groups {
-            let subjects = serde_json::to_string(&g.subjects).expect("strings serialize");
-            let sql = "INSERT INTO subject_groups (user_id, name, subjects) VALUES ($1, $2, $3)";
-            tx.execute(sql, &[&user, &g.name, &subjects]).await?;
-        }
-        Ok(tx.commit().await?)
-    }
-
-    pub async fn delete_group(&self, user: UserId, name: &str) -> Result<()> {
-        let sql = "DELETE FROM subject_groups WHERE user_id = $1 AND name = $2";
-        self.db.conn().await?.execute(sql, &[&user, &name]).await?;
-        Ok(())
+        let subjects = crate::subjects::load(&self.db, user).await?;
+        let groups = subjects.into_iter().filter(|s| s.untis.len() >= 2);
+        Ok(groups.map(|s| Group { name: s.name, subjects: s.untis }).collect())
     }
 
     /// The total and the rows per subject (groups merged) in `range`.

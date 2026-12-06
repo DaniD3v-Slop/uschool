@@ -97,7 +97,7 @@ Per user in the database:
 |---|---|
 | `untis_sync` | `raw` (the last pull as JSON), `fetched_at`, `last_sync`, `last_attempt`, `last_error`, `blocked_login` |
 | `absence_notes` | per date: `reason`, `updated_at`, `exported_at` (in a PDF), `asked_at` (the assistant asked for the reason) |
-| `subject_groups` | `name`, `subjects` (JSON array), in creation order |
+| `subjects` | the own subjects (`name`, `hue`, `untis` codes, `courses`, `books`); several codes in one count as one row |
 
 ## MCP tools
 

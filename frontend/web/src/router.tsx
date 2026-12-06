@@ -195,6 +195,12 @@ const searchRoute = createRoute({
   component: lazyRouteComponent(() => import('@/routes/search'), 'SearchPage'),
 })
 
+const subjectsRoute = createRoute({
+  getParentRoute: () => shellRoute,
+  path: '/subjects',
+  component: lazyRouteComponent(() => import('@/routes/subjects'), 'SubjectsPage'),
+})
+
 const settingsRoute = createRoute({
   getParentRoute: () => shellRoute,
   path: '/settings',
@@ -209,6 +215,7 @@ const routeTree = rootRoute.addChildren([
     indexRoute,
     todayRoute,
     searchRoute,
+    subjectsRoute,
     chatsRoute.addChildren([chatsIndexRoute, chatRoute]),
     coursesRoute.addChildren([coursesIndexRoute, channelRoute, moodleCourseRoute]),
     teamsRoute,

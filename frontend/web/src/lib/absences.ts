@@ -18,7 +18,6 @@ export type AgendaView = Schemas['untis.AgendaView']
 export type Slot = Schemas['untis.Slot']
 
 
-const enc = encodeURIComponent
 const base = '/api/v1/untis/absences'
 
 export const absencesApi = {
@@ -33,8 +32,6 @@ export const absencesApi = {
     }),
   attendance: (range?: RangeKey, from?: string, to?: string) =>
     request<Attendance>(`${base}/attendance?range=${range ?? ''}${from && to ? `&from=${from}&to=${to}` : ''}`),
-  saveGroup: (name: string, subjects: string[]) => post(`${base}/groups`, { name, subjects }),
-  deleteGroup: (name: string) => request<void>(`${base}/groups/${enc(name)}`, { method: 'DELETE' }),
   /** The Entschuldigung PDF for these days; the server marks them as exported. */
   letter: async (dates: string[]): Promise<{ blob: Blob; name: string }> => {
     const res = await fetch(`${base}/letter`, {

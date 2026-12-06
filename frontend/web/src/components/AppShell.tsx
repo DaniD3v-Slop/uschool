@@ -22,9 +22,9 @@ const nav = [
 
 type NavItem = (typeof nav)[number]
 
-/** Courses also covers the channel and Moodle pages that open next to its list. */
+/** Courses also covers the channel and Moodle pages that open next to its list, and the subjects. */
 const covers = (to: string, path: string) =>
-  path === to || path.startsWith(`${to}/`) || (to === '/courses' && /^\/(teams|moodle)\//.test(path))
+  path === to || path.startsWith(`${to}/`) || (to === '/courses' && /^\/(teams|moodle|subjects)(\/|$)/.test(path))
 
 function RailLink({ item, badge, active, busy }: { item: NavItem; badge: number; active: boolean; busy: boolean }) {
   const Icon = item.icon

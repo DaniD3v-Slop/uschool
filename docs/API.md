@@ -67,6 +67,24 @@ that isn't connected is left out and one that fails lands in `failed`.
 (`[{id, name, original, hidden}]` in the own order) a team's. A team opens with its channels' chat routes, a Moodle
 course with `/api/v1/moodle/courses/{courseId}`.
 
+## Subjects
+
+The user's own subjects: a name and color over WebUntis subject codes, Moodle courses, Teams classes and books. A code,
+course or book is in one subject at most: saving a subject takes its parts out of the others. The absence statistics
+count the codes of one subject as one row.
+
+| Method | Route | |
+|---|---|---|
+| GET | `/api/v1/subjects` | `{subjects: Subject[], untis: [{code, name}]}`: the subjects in the own order and every WebUntis subject of the year's timetable |
+| POST | `/api/v1/subjects` | `SubjectInput` -> 201 with the new id; at most 200 subjects |
+| PUT | `/api/v1/subjects/{id}` | `SubjectInput`, 204 |
+| DELETE | `/api/v1/subjects/{id}` | 204; the courses and books stay |
+| PUT | `/api/v1/subjects` | `{order: [id]}`, 204 |
+
+`Subject` = `{id, name, hue, untis, courses, books}`; `SubjectInput` is the same without `id`. `hue` is an OKLCH hue
+from 0 to 359, or null to let the website pick one from the name; `untis` holds codes such as `POS1`, `courses` ids
+from `/api/v1/courses`, `books` ids from `/api/v1/books`, up to 50 each.
+
 ## Files
 
 Every file of every service opens at one route by its file id, which listings carry and which names its source:
@@ -174,7 +192,6 @@ names the days), `400 login_refused` (detail says why: rejected, school not foun
 | `PUT /api/v1/untis/absences/{date}/reason` | `{reason}`: the own reason of a day (goes into the letter), 204 |
 | `POST /api/v1/untis/absences/letter` | `{dates}` -> the Entschuldigung PDF; every day needs a reason; marks the days exported |
 | `GET /api/v1/untis/absences/attendance?range=s1,s2,year` or `from=&to=` | `{range, total, subjects, groups, allSubjects}`, per subject `held, present, excused, unexcused, percent` |
-| `POST /api/v1/untis/absences/groups`, `DELETE /api/v1/untis/absences/groups/{name}` | subjects counted as one (`{name, subjects}`), 204 |
 | `GET /api/v1/untis/schools?q=` | WebUntis' public school search by name or place (3 to 100 letters): `{schools: [{name, address, server, school}], tooMany}`, `school` being the login name; each query is kept for a day; `502 upstream` when the search does not answer |
 | `PUT /api/v1/connections/untis` | WebUntis login `{server, school, user, password, place}`; empty password keeps it; `server` may be a pasted login URL; `school` is the login name, the real name or empty is looked up; one login at WebUntis when the login changed |
 

@@ -2188,6 +2188,135 @@
         }
       }
     },
+    "/api/v1/subjects": {
+      "get": {
+        "summary": "The subjects and the WebUntis codes to link.",
+        "operationId": "list",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/subjects.Subjects"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ErrorBody"
+          }
+        }
+      },
+      "put": {
+        "summary": "The given subjects get positions in the given order.",
+        "operationId": "set_order",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/subjects.Order"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Saved"
+          },
+          "default": {
+            "$ref": "#/components/responses/ErrorBody"
+          }
+        }
+      },
+      "post": {
+        "summary": "Adds a subject at the end.",
+        "operationId": "create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/subjects.SubjectInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "integer",
+                  "format": "int64"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ErrorBody"
+          }
+        }
+      }
+    },
+    "/api/v1/subjects/{id}": {
+      "put": {
+        "summary": "Replaces a subject's name, color and parts.",
+        "operationId": "update",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/subjects.SubjectInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Saved"
+          },
+          "default": {
+            "$ref": "#/components/responses/ErrorBody"
+          }
+        }
+      },
+      "delete": {
+        "summary": "Deletes a subject; its courses and books stay as they are.",
+        "operationId": "delete",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "default": {
+            "$ref": "#/components/responses/ErrorBody"
+          }
+        }
+      }
+    },
     "/api/v1/tasks": {
       "get": {
         "summary": "Teams and Moodle assignments by due date, undated last.",
@@ -2268,53 +2397,6 @@
                 }
               }
             }
-          },
-          "default": {
-            "$ref": "#/components/responses/ErrorBody"
-          }
-        }
-      }
-    },
-    "/api/v1/untis/absences/groups": {
-      "post": {
-        "summary": "Saves a subject group, replacing one of the same name.",
-        "operationId": "save_group",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/untis.Group"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "204": {
-            "description": "Saved"
-          },
-          "default": {
-            "$ref": "#/components/responses/ErrorBody"
-          }
-        }
-      }
-    },
-    "/api/v1/untis/absences/groups/{name}": {
-      "delete": {
-        "operationId": "delete_group",
-        "parameters": [
-          {
-            "name": "name",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Deleted"
           },
           "default": {
             "$ref": "#/components/responses/ErrorBody"
@@ -5347,6 +5429,144 @@
             "format": "int32",
             "description": "Files a later sync reads, also those that failed and wait to be tried again.",
             "minimum": 0
+          }
+        }
+      },
+      "subjects.Code": {
+        "type": "object",
+        "required": [
+          "code",
+          "name"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "description": "WebUntis' long name, else the code."
+          }
+        }
+      },
+      "subjects.Order": {
+        "type": "object",
+        "required": [
+          "order"
+        ],
+        "properties": {
+          "order": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        }
+      },
+      "subjects.Subject": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "untis",
+          "courses",
+          "books"
+        ],
+        "properties": {
+          "books": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Book ids as in `/api/v1/books`."
+          },
+          "courses": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "`moodle:{course}` and `teams:{team}` ids as in `/api/v1/courses`."
+          },
+          "hue": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "An OKLCH hue in degrees; null when the website picks one from the name."
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          },
+          "untis": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "WebUntis subject codes such as `POS1`."
+          }
+        }
+      },
+      "subjects.SubjectInput": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "books": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "courses": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "hue": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "name": {
+            "type": "string"
+          },
+          "untis": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "subjects.Subjects": {
+        "type": "object",
+        "required": [
+          "subjects",
+          "untis"
+        ],
+        "properties": {
+          "subjects": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/subjects.Subject"
+            },
+            "description": "In the own order."
+          },
+          "untis": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/subjects.Code"
+            },
+            "description": "Every WebUntis subject of this school year's timetable, by code."
           }
         }
       },

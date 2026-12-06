@@ -182,6 +182,9 @@ function CourseList({ path, className }: { path: string; className?: string }) {
     <aside className={cn('flex min-h-0 flex-col', className)}>
       <div className="flex h-14 shrink-0 items-center gap-2 px-4">
         <h1 className="flex-1 text-xl font-semibold">Courses</h1>
+        <Button variant="ghost" size="sm" asChild>
+          <Link to="/subjects">Subjects</Link>
+        </Button>
         {moodle.length > 0 && <ReloadButton />}
       </div>
       <div className="relative mx-3 mb-2">
