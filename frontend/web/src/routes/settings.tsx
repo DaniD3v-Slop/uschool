@@ -4,9 +4,10 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ChevronRight } from 'lucide-react'
 import { toast } from 'sonner'
 import { Avatar } from '@/components/Avatar'
+import { ScopePicker } from '@/components/ScopePicker'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { api, errorText, SCOPE_TEXT, SCOPES, WRITE_SCOPES, type Scope, type Service } from '@/lib/api'
+import { api, errorText, SCOPES, type Scope, type Service } from '@/lib/api'
 import { shortTime } from '@/lib/format'
 import { forgetMoodle } from '@/lib/moodle'
 import { q, queryClient } from '@/lib/query'
@@ -433,9 +434,6 @@ function ConnectedApps() {
     }
   }
 
-  const toggle = (id: number, scopes: Scope[], scope: Scope) =>
-    change(() => api.changeGrant(id, scopes.includes(scope) ? scopes.filter((s) => s !== scope) : [...scopes, scope]))
-
   return (
     <Group title="Connected apps">
       <div className="flex items-center gap-3 p-4">
@@ -464,32 +462,11 @@ function ConnectedApps() {
           </button>
           {open === g.id && (
             <div className="space-y-3 px-4 pb-4">
-              {[false, true].map((write) => (
-                <div key={String(write)}>
-                  <span className="mb-1.5 block text-xs text-muted-foreground">{write ? 'Change' : 'Read'}</span>
-                  <div className="flex flex-wrap gap-1.5">
-                    {SCOPES.filter((s) => WRITE_SCOPES.has(s) === write).map((s) => {
-                      const on = g.scopes.includes(s)
-                      return (
-                        <button
-                          key={s}
-                          type="button"
-                          title={SCOPE_TEXT[s]}
-                          aria-pressed={on}
-                          disabled={on && g.scopes.length === 1}
-                          onClick={() => void toggle(g.id, g.scopes, s)}
-                          className={cn(
-                            'rounded-full px-2.5 py-0.5 text-xs font-medium transition-colors disabled:cursor-not-allowed',
-                            on ? 'bg-primary text-primary-foreground' : 'bg-secondary text-muted-foreground hover:bg-accent',
-                          )}
-                        >
-                          {SCOPE_SHORT[s]}
-                        </button>
-                      )
-                    })}
-                  </div>
-                </div>
-              ))}
+              <ScopePicker
+                offered={SCOPES}
+                picked={g.scopes}
+                onChange={(next) => (next.length ? void change(() => api.changeGrant(g.id, next)) : toast('Disconnect the app to take everything away'))}
+              />
               <Button variant="ghost" size="sm" className="-ml-3 text-destructive" onClick={() => void change(() => api.endGrant(g.id))}>
                 Disconnect
               </Button>
