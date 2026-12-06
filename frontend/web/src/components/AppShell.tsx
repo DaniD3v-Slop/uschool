@@ -3,7 +3,7 @@ import { closestCenter, DndContext, MouseSensor, useSensor, useSensors, type Dra
 import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { Link, Outlet, useRouterState } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
-import { CalendarClock, CalendarX, ClipboardList, GraduationCap, Keyboard, Loader2, Mail, MessageSquare, RefreshCw, Search, Settings } from 'lucide-react'
+import { CalendarClock, CalendarX, ClipboardList, GraduationCap, Keyboard, Layers, Loader2, Mail, MessageSquare, RefreshCw, Search, Settings } from 'lucide-react'
 import { blockClick } from '@/components/PrefList'
 import { navKey, useGlobalShortcuts } from '@/components/Shortcuts'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
@@ -17,6 +17,7 @@ import { cn } from '@/lib/utils'
 const nav = [
   { to: '/search', label: 'Search', icon: Search },
   { to: '/timetable', label: 'Timetable', icon: CalendarClock },
+  { to: '/subjects', label: 'Subjects', icon: Layers },
   { to: '/chats', label: 'Chats', icon: MessageSquare },
   { to: '/mail', label: 'Mail', icon: Mail },
   { to: '/courses', label: 'Courses', icon: GraduationCap },
@@ -65,9 +66,9 @@ function Draggable({ id, children }: { id: string; children: React.ReactNode }) 
   )
 }
 
-/** Subjects also covers the courses, books and the channel and Moodle pages, which open from a subject. */
+/** Courses also covers the books and the channel and Moodle pages, which open from a course. */
 const covers = (to: string, path: string) =>
-  path === to || path.startsWith(`${to}/`) || (to === '/courses' && /^\/(subjects|teams|moodle|books)(\/|$)/.test(path))
+  path === to || path.startsWith(`${to}/`) || (to === '/courses' && /^\/(teams|moodle|books)(\/|$)/.test(path))
 
 function RailLink({ item, keys, badge, active, busy }: { item: NavItem; keys: string; badge: number; active: boolean; busy: boolean }) {
   const Icon = item.icon
