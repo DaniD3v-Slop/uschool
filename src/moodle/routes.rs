@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::{router::OpenApiRouter, routes};
 
-use super::views::{Assignment, Choice, CourseDetail, GradeRow, Home, Publication};
+use super::views::{Assignment, Choice, CourseDetail, GradeRow, Publication};
 use crate::{
     App,
     db::UserId,
@@ -22,7 +22,6 @@ use crate::{
 
 pub fn routes(app: &App) -> OpenApiRouter<App> {
     OpenApiRouter::new()
-        .routes(routes!(home))
         .routes(routes!(course))
         .routes(routes!(grades))
         .routes(routes!(assignment))
@@ -43,12 +42,6 @@ async fn fresh(State(app): State<App>, req: Request, next: Next) -> Response {
         app.moodle.refresh(user);
     }
     next.run(req).await
-}
-
-/// Upcoming deadlines over all courses.
-#[utoipa::path(get, path = "/api/v1/moodle", responses((status = 200, body = Home)))]
-async fn home(State(app): State<App>, user: UserId) -> Result<Json<Home>> {
-    Ok(Json(app.moodle.home(user).await?))
 }
 
 #[utoipa::path(

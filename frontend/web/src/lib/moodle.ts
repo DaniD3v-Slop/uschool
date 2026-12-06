@@ -1,10 +1,9 @@
 // Moodle tab: API shapes (docs/API.md), calls and queries.
 import { queryOptions } from '@tanstack/react-query'
-import { fresh, post, request } from './api'
+import { post, request } from './api'
 import type { Schemas } from './types'
 
 export type MoodleFile = Schemas['moodle.FileLink']
-export type MoodleHome = Schemas['moodle.Home']
 export type MoodleModule = Schemas['moodle.Module']
 export type MoodleSection = Schemas['moodle.Section']
 export type MoodleGrade = Schemas['moodle.GradeRow']
@@ -18,7 +17,6 @@ const enc = encodeURIComponent
 const base = '/api/v1/moodle'
 
 export const moodleApi = {
-  home: (reload = false) => request<MoodleHome>(base, reload ? fresh : undefined),
   course: (id: number) => request<MoodleCourseContent>(`${base}/courses/${id}`),
   grades: (id: number) => request<MoodleGrade[]>(`${base}/courses/${id}/grades`),
   assignment: (cmid: number, course: number) => request<MoodleAssignment>(`${base}/assignments/${cmid}?course=${course}`),

@@ -600,23 +600,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/moodle": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Upcoming deadlines over all courses. */
-        get: operations["home"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/moodle/assignments/{cmid}": {
         parameters: {
             query?: never;
@@ -1715,19 +1698,6 @@ export interface components {
             /** @description The course on the Moodle site. */
             url: string;
         };
-        "moodle.Deadline": {
-            action?: string | null;
-            /** Format: int64 */
-            cmid?: number | null;
-            course: string;
-            /** Format: int64 */
-            courseId?: number | null;
-            due?: string | null;
-            name: string;
-            overdue: boolean;
-            type: string;
-            url: string;
-        };
         "moodle.Feedback": {
             comments: string;
             files: components["schemas"]["moodle.FileLink"][];
@@ -1755,9 +1725,6 @@ export interface components {
             total: boolean;
             type: string;
             weight: string;
-        };
-        "moodle.Home": {
-            due: components["schemas"]["moodle.Deadline"][];
         };
         "moodle.LoginInput": {
             /** @description Left empty, the stored password stays, provided the user name is unchanged. */
@@ -3227,26 +3194,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["microsoft.ChannelFolder"];
-                };
-            };
-            default: components["responses"]["ErrorBody"];
-        };
-    };
-    home: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["moodle.Home"];
                 };
             };
             default: components["responses"]["ErrorBody"];

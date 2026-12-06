@@ -83,28 +83,6 @@ fn links<'a>(html: &Html, files: impl IntoIterator<Item = &'a FileInfo>) -> Vec<
 }
 
 #[derive(Serialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-#[schema(as = moodle::Deadline)]
-pub struct Deadline {
-    cmid: Option<i64>,
-    name: String,
-    course: String,
-    course_id: Option<i64>,
-    #[serde(rename = "type")]
-    kind: String,
-    due: Option<String>,
-    overdue: bool,
-    action: Option<String>,
-    url: String,
-}
-
-#[derive(Serialize, ToSchema)]
-#[schema(as = moodle::Home)]
-pub struct Home {
-    due: Vec<Deadline>,
-}
-
-#[derive(Serialize, ToSchema)]
 #[schema(as = moodle::Section)]
 pub struct Section {
     pub id: i64,
@@ -300,54 +278,6 @@ impl Moodle {
     async fn enrolled(&self, user: UserId) -> Result<Vec<ws::Course>> {
         let userid = self.userid(user).await?;
         self.get(user, &ws::UsersCourses { userid }).await
-    }
-
-    /// Timeline events from `overdue_days` ago to `days` ahead. Moodle drops an event once it's submitted.
-    async fn deadlines(&self, user: UserId, days: i64, overdue_days: i64) -> Result<Vec<Deadline>> {
-        // Rounding to the hour keeps the cache key stable between page loads.
-        let hour = now() / 3600 * 3600;
-        let q = ws::ActionEvents {
-            timesortfrom: hour - overdue_days * 86400,
-            timesortto: hour + 3600 + days.clamp(1, 180) * 86400,
-            limitnum: 50,
-            limittononsuspendedevents: true,
-        };
-        let out = self.get(user, &q).await?;
-        Ok(out
-            .events
-            .iter()
-            .map(|e| {
-                let course = e.course.clone().unwrap_or_default();
-                let action = e.action.clone().unwrap_or_default();
-                // Moodle 5 doesn't say which id `instance` holds, but the view address always ends in the cmid.
-                let cmid = url::Url::parse(&e.url)
-                    .ok()
-                    .and_then(|u| u.query_pairs().find(|(k, _)| k == "id").and_then(|(_, v)| v.parse().ok()));
-                Deadline {
-                    cmid,
-                    name: plain(if e.activityname.is_empty() { &e.name } else { &e.activityname }),
-                    course: plain(&course.fullname),
-                    course_id: course.id,
-                    kind: e.modulename.0.clone(),
-                    due: iso(e.timesort),
-                    overdue: e.overdue.0,
-                    action: action.actionable.0.then(|| action.name.0.clone()),
-                    url: e.url.0.clone(),
-                }
-            })
-            .collect())
-    }
-
-    /// What's due in the next half year or overdue by up to a month.
-    pub async fn home(&self, user: UserId) -> Result<Home> {
-        let mut due = self.deadlines(user, 180, 30).await?;
-        let prefs = Prefs::load(&self.db, user).await?;
-        for d in &mut due {
-            if let Some(id) = d.course_id {
-                d.course = prefs.name(Kind::Course, &format!("moodle:{id}"), &d.course);
-            }
-        }
-        Ok(Home { due })
     }
 
     /// Current courses, most recently used first.

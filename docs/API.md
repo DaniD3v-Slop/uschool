@@ -209,7 +209,6 @@ Errors: 409 `not_connected` (no login, or Moodle rejects it); `bad_request`, `no
 
 | Route | What |
 |---|---|
-| `GET /api/v1/moodle` | `{due}`: open to-dos of the timeline, due within 180 days or overdue for 30 (`cmid, name, course, courseId, type, due, overdue, url`). The courses are in `/api/v1/courses` |
 | `GET /api/v1/moodle/courses/{id}` | `{id, name, total, grades, sections}`; a section has `modules[]` with `cmid, name, type, url, description (HTML), files[], link, done, restricted, dates[]`, assignments also `status` (none, draft, submitted, reopened) and `grade`. `total` = course total when graded, `grades` = graded items that are not an assignment row |
 | `GET /api/v1/moodle/courses/{id}/grades` | every grade item, graded or not (the website uses `grades` of the course instead): `name, type, total, cmid, grade, range, percentage, weight, feedback, gradedAt` |
 | `GET /api/v1/moodle/assignments/{cmid}?course=` | the assignment: `description (HTML), attachments, due, cutoff, files, maxFiles, maxBytes, onlineText, submitButton, submission {status, canEdit, needsSubmit, files, text}, feedback` |

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { OpenOutside } from '@/components/OpenOutside'
 import { Link, useNavigate, useParams, useRouterState, useSearch } from '@tanstack/react-router'
-import { useIsFetching, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   ArrowLeft,
   CheckCircle2,
@@ -19,19 +19,16 @@ import {
   ListChecks,
   Lock,
   Presentation,
-  RotateCw,
 } from 'lucide-react'
-import { toast } from 'sonner'
 import { CourseSearch } from '@/components/CourseSearch'
 import { ErrorView } from '@/components/ErrorView'
 import { Lightbox } from '@/components/Lightbox'
 import { Skeleton } from '@/components/ui/skeleton'
-import { errorText, fileUrl } from '@/lib/api'
+import { fileUrl } from '@/lib/api'
 import { dueText, safeHtml, webHref } from '@/lib/format'
 import { q } from '@/lib/query'
 import {
   courseTitle,
-  moodleApi,
   moodleQ,
   sizeText,
   type MoodleCourseContent,
@@ -42,30 +39,6 @@ import {
 import { ChoiceBody, PublicationBody } from '@/routes/moodle-choice'
 import { cn, tabClass, useStoredOpen } from '@/lib/utils'
 import { MoodleAssignmentView } from '@/routes/moodle-assignment'
-
-/** Reload: a fresh read of Moodle's home empties the server cache, then everything on screen is read again. */
-export function ReloadButton() {
-  const qc = useQueryClient()
-  const fetching = useIsFetching({ queryKey: ['moodle'] }) > 0
-  const reload = async () => {
-    try {
-      await moodleApi.home(true)
-      await Promise.all([qc.invalidateQueries({ queryKey: ['moodle'] }), qc.invalidateQueries({ queryKey: ['courses'] })])
-    } catch (e) {
-      toast.error(errorText(e))
-    }
-  }
-  return (
-    <button
-      className="rounded-md p-1.5 text-muted-foreground hover:bg-white/10 hover:text-foreground"
-      onClick={() => void reload()}
-      aria-label="Reload"
-      title="Reload"
-    >
-      <RotateCw className={cn('size-4', fetching && 'animate-spin')} />
-    </button>
-  )
-}
 
 /** A Moodle activity or file whose name matches a search. */
 export type Hit = { key: string; courseId: number; code: string; module: MoodleModule; file?: MoodleFile }

@@ -15,7 +15,7 @@ import { q } from '@/lib/query'
 import type { Channel, Course } from '@/lib/types'
 import { subjectTint, useSubjectIndex } from '@/lib/subjects'
 import { cn, mainChannel } from '@/lib/utils'
-import { Heading, HitRow, ReloadButton, type Hit } from '@/routes/moodle'
+import { Heading, HitRow, type Hit } from '@/routes/moodle'
 
 const detailPath = /^\/(teams|moodle)\/[^/]+/
 
@@ -188,7 +188,6 @@ function CourseList({ path, className }: { path: string; className?: string }) {
     <aside className={cn('flex min-h-0 flex-col', className)}>
       <div className="flex h-14 shrink-0 items-center gap-2 px-4">
         <h1 className="flex-1 text-xl font-semibold">Courses</h1>
-        {moodle.length > 0 && <ReloadButton />}
       </div>
       <SearchField className="mx-3 mb-2" value={term} onChange={setTerm} />
       <div className="tm-scroll min-h-0 flex-1 overflow-y-auto px-1.5 pb-3">

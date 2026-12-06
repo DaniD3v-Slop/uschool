@@ -1319,26 +1319,6 @@
         }
       }
     },
-    "/api/v1/moodle": {
-      "get": {
-        "summary": "Upcoming deadlines over all courses.",
-        "operationId": "home",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/moodle.Home"
-                }
-              }
-            }
-          },
-          "default": {
-            "$ref": "#/components/responses/ErrorBody"
-          }
-        }
-      }
-    },
     "/api/v1/moodle/assignments/{cmid}": {
       "get": {
         "operationId": "assignment",
@@ -4741,59 +4721,6 @@
           }
         }
       },
-      "moodle.Deadline": {
-        "type": "object",
-        "required": [
-          "name",
-          "course",
-          "type",
-          "overdue",
-          "url"
-        ],
-        "properties": {
-          "action": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "cmid": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int64"
-          },
-          "course": {
-            "type": "string"
-          },
-          "courseId": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int64"
-          },
-          "due": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "name": {
-            "type": "string"
-          },
-          "overdue": {
-            "type": "boolean"
-          },
-          "type": {
-            "type": "string"
-          },
-          "url": {
-            "type": "string"
-          }
-        }
-      },
       "moodle.Feedback": {
         "type": "object",
         "required": [
@@ -4903,20 +4830,6 @@
           },
           "weight": {
             "type": "string"
-          }
-        }
-      },
-      "moodle.Home": {
-        "type": "object",
-        "required": [
-          "due"
-        ],
-        "properties": {
-          "due": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/moodle.Deadline"
-            }
           }
         }
       },

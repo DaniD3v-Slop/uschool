@@ -13,6 +13,9 @@ use wiremock::{
 
 const WS: &str = "/webservice/rest/server.php";
 
+/// A read that asks Moodle, for the login and token tests.
+const GRADES: &str = "/api/v1/moodle/courses/3/grades";
+
 async fn moodle() -> (MockServer, common::Server) {
     let mock = MockServer::start().await;
     let site = Url::parse(&format!("{}/", mock.uri())).unwrap();
@@ -57,7 +60,7 @@ async fn connect(s: &common::Server) -> u16 {
 #[tokio::test]
 async fn login_is_kept_only_once_moodle_accepts_it() {
     let (mock, s) = moodle().await;
-    assert_eq!(s.get("/api/v1/moodle").await.status(), 409);
+    assert_eq!(s.get(GRADES).await.status(), 409);
 
     tokens(&mock, json!({"error": "Invalid login", "errorcode": "invalidlogin"})).await;
     assert_eq!(connect(&s).await, 400);
@@ -78,16 +81,17 @@ async fn one_token_serves_many_reads_and_is_renewed_once_refused() {
     assert_eq!(status, json!({"connected": true, "url": mock.uri(), "user": "me", "blocked": false}));
     assert!(!status.to_string().contains("pw"));
 
-    ws(&mock, "core_calendar_get_action_events_by_timesort", json!({"events": []})).await;
+    ws(&mock, "core_webservice_get_site_info", json!({"userid": 5})).await;
+    ws(&mock, "gradereport_user_get_grade_items", json!({"usergrades": []})).await;
     for _ in 0..3 {
-        assert_eq!(s.get("/api/v1/moodle").await.status(), 200);
+        assert_eq!(s.get(GRADES).await.status(), 200);
     }
     assert_eq!(logins(&mock).await, 1);
-    let timeline = sent(&mock, "wsfunction=core_calendar_get_action_events_by_timesort&").await;
-    assert_eq!(timeline.len(), 1, "reads are cached");
-    assert_eq!(s.send(common::fresh("/api/v1/moodle")).await.status(), 200);
-    let timeline = sent(&mock, "wsfunction=core_calendar_get_action_events_by_timesort&").await;
-    assert_eq!(timeline.len(), 2, "no-cache asks Moodle again");
+    let grades = sent(&mock, "wsfunction=gradereport_user_get_grade_items&").await;
+    assert_eq!(grades.len(), 1, "reads are cached");
+    assert_eq!(s.send(common::fresh(GRADES)).await.status(), 200);
+    let grades = sent(&mock, "wsfunction=gradereport_user_get_grade_items&").await;
+    assert_eq!(grades.len(), 2, "no-cache asks Moodle again");
 
     mock.reset().await;
     // The old token is refused once, then the new one works.
@@ -121,8 +125,8 @@ async fn a_rejected_stored_login_is_never_sent_again() {
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({"exception": "x", "errorcode": "invalidtoken"})))
         .mount(&mock)
         .await;
-    assert_eq!(s.get("/api/v1/moodle").await.status(), 409);
-    assert_eq!(s.get("/api/v1/moodle").await.status(), 409);
+    assert_eq!(s.get(GRADES).await.status(), 409);
+    assert_eq!(s.get(GRADES).await.status(), 409);
     assert_eq!(logins(&mock).await, 1);
     assert_eq!(common::connection(&s, "moodle").await["blocked"], true);
 
@@ -139,37 +143,8 @@ async fn a_forgotten_login_is_not_used_again() {
     assert_eq!(s.send(json("DELETE", "/api/v1/connections/moodle", json!({}))).await.status(), 204);
 
     assert_eq!(common::connection(&s, "moodle").await["connected"], false);
-    assert_eq!(s.get("/api/v1/moodle").await.status(), 409);
+    assert_eq!(s.get(GRADES).await.status(), 409);
     assert_eq!(logins(&mock).await, 1);
-}
-
-#[tokio::test]
-async fn home_lists_due_work_with_the_own_course_name() {
-    let (mock, s) = moodle().await;
-    accepts(&mock).await;
-    connect(&s).await;
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64;
-    ws(
-        &mock,
-        "core_calendar_get_action_events_by_timesort",
-        json!({"events": [{
-            "name": "HW is due", "activityname": "HW", "modulename": "assign", "timesort": now + 3600,
-            "course": {"id": 3, "fullname": "Math"}, "action": {"name": "Add submission", "actionable": true},
-            "url": format!("{}/mod/assign/view.php?id=21", mock.uri()),
-        }]}),
-    )
-    .await;
-
-    let home = body_json(s.get("/api/v1/moodle").await).await;
-    let due = &home["due"][0];
-    assert_eq!(
-        (due["cmid"].as_i64(), due["name"].as_str(), due["course"].as_str(), due["action"].as_str()),
-        (Some(21), Some("HW"), Some("Math"), Some("Add submission"))
-    );
-
-    assert_eq!(s.send(json("PUT", "/api/v1/prefs/course/moodle:3", json!({"name": "Mine"}))).await.status(), 204);
-    let home = body_json(s.get("/api/v1/moodle").await).await;
-    assert_eq!(home["due"][0]["course"], "Mine");
 }
 
 async fn status(mock: &MockServer, assignid: i64, answer: Value) {
