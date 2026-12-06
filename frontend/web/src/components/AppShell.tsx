@@ -14,8 +14,8 @@ import type { Chat } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
 const nav = [
-  { to: '/timetable', label: 'Timetable', icon: CalendarClock },
   { to: '/search', label: 'Search', icon: Search },
+  { to: '/timetable', label: 'Timetable', icon: CalendarClock },
   { to: '/chats', label: 'Chats', icon: MessageSquare },
   { to: '/subjects', label: 'Subjects', icon: GraduationCap },
   { to: '/assignments', label: 'Assignments', icon: ClipboardList },

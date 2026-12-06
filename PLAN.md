@@ -250,7 +250,7 @@ AI-written (fullslop mode).
 - Table `subjects (id, user_id, name, hue, untis text[], courses text[], books text[], position)` in a new
   migration that copies `subject_groups`. The color is an OKLCH hue; without one the website picks it from the
   name.
-- Navigation: Timetable, Search, Chats, Subjects (replaces Courses), Assignments, Mail, Absences, Settings. Search
+- Navigation: Search, Timetable, Chats, Subjects (replaces Courses), Assignments, Mail, Absences, Settings. Search
   stays in the bar, since phones have no Ctrl+K; Courses and Books open from Subjects and by shortcut. `/` opens the
   timetable.
 - Timetable: any week, the own timetable or a class, teacher or room picked by search; lessons in their subject's
