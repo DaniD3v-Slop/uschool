@@ -133,6 +133,7 @@ struct RawElement {
     name: Option<String>,
     long_name: Option<String>,
     displayname: Option<String>,
+    forename: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -169,8 +170,10 @@ fn each<T: DeserializeOwned>(v: &Value) -> Vec<T> {
 
 fn element(e: RawElement) -> Element {
     let name = e.name.unwrap_or_default();
+    // a teacher's full name where the school shows it: forename and surname, else e.g. "Surname (CODE)"
+    let full = e.forename.filter(|f| !f.trim().is_empty()).zip(e.long_name.clone()).map(|(f, l)| format!("{f} {l}"));
     let long =
-        [e.displayname, e.long_name].into_iter().flatten().find(|s| !s.trim().is_empty()).unwrap_or(name.clone());
+        [full, e.displayname, e.long_name].into_iter().flatten().find(|s| !s.trim().is_empty()).unwrap_or(name.clone());
     Element { id: e.id, name, long }
 }
 
