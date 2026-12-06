@@ -130,7 +130,7 @@ export function SubjectPage() {
       {editing && (
         <div className="mt-4">
           <Editor
-            value={{ name: s.name, hue: s.hue, untis: s.untis, courses: s.courses, books: s.books }}
+            value={{ name: s.name, hue: hueOf(s), untis: s.untis, courses: s.courses, books: s.books }}
             parts={parts}
             owner={(p) => list.find((o) => o.id !== s.id && o[p.kind].includes(p.key))}
             onSave={(v) => run(() => subjectsApi.update(s.id, v))}

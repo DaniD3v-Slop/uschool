@@ -26,20 +26,24 @@ export const subjectsQ = {
 /** The hues a subject can take, evenly around the circle so neighbours stay apart. */
 export const HUES = [25, 55, 85, 115, 145, 175, 205, 235, 265, 295, 325, 355]
 
-/** The own hue, else one picked from the name so it stays the same everywhere. */
-export function hueOf(s: Pick<Subject, 'name' | 'hue'>) {
+/**
+ * The own hue, else one from the id: consecutive subjects step by the golden angle, so any few in a row stay far apart
+ * on the circle. Without an id (not saved yet, or a lesson without a subject) the name picks one.
+ */
+export function hueOf(s: Pick<Subject, 'name' | 'hue'> & { id?: number }) {
   if (s.hue != null) return s.hue
+  if (s.id != null) return Math.round((s.id * 137.508) % 360)
   let h = 0
   for (const c of s.name) h = (h * 31 + c.charCodeAt(0)) >>> 0
-  return HUES[h % HUES.length]
+  return h % 360
 }
 
 /** CSS colors of a subject on the dark theme: a quiet tint behind, a line and readable text. */
 export function tint(hue: number) {
   return {
-    '--subject-bg': `oklch(0.27 0.04 ${hue})`,
-    '--subject-line': `oklch(0.7 0.13 ${hue})`,
-    '--subject-text': `oklch(0.88 0.08 ${hue})`,
+    '--subject-bg': `oklch(0.3 0.07 ${hue})`,
+    '--subject-line': `oklch(0.72 0.16 ${hue})`,
+    '--subject-text': `oklch(0.88 0.1 ${hue})`,
   } as React.CSSProperties
 }
 
