@@ -9,16 +9,8 @@ import { Kbd, useShortcut, useShortcutList, useShortcuts } from '@/lib/shortcuts
 import { subjectsQ } from '@/lib/subjects'
 import { timetableQ } from '@/lib/timetable'
 
-export const NAV_KEYS: Record<string, string> = {
-  '/timetable': 'g t',
-  '/search': 'mod+k',
-  '/chats': 'g c',
-  '/subjects': 'g s',
-  '/assignments': 'g a',
-  '/mail': 'g m',
-  '/absences': 'g x',
-  '/settings': 'g ,',
-}
+/** The sidebar's pages go by their place in it: `g 1` is the first. */
+export const navKey = (i: number) => `g ${i + 1}`
 
 const pad = (n: number) => String(n).padStart(2, '0')
 const isoDay = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
@@ -66,11 +58,12 @@ export function useGlobalShortcuts(nav: readonly { to: string; label: string }[]
       { keys: 'g o', label: 'Courses', run: () => void navigate({ to: '/courses' }) },
       { keys: 'g b', label: 'Books', run: () => void navigate({ to: '/books' }) },
       { keys: 'g l', label: 'The current lesson’s subject', run: () => void lesson() },
-      ...nav.map(({ to, label }) => ({ keys: NAV_KEYS[to], label, run: () => void navigate({ to }) })),
+      { keys: 'mod+k', label: 'Jump to search', run: () => void navigate({ to: '/search' }) },
+      ...nav.map(({ to, label }, i) => ({ keys: navKey(i), label, run: () => void navigate({ to }) })),
     ],
     { group },
   )
-  return help && <ShortcutHelp onClose={() => setHelp(false)} />
+  return { help: help && <ShortcutHelp onClose={() => setHelp(false)} />, toggle: () => setHelp((h) => !h) }
 }
 
 function ShortcutHelp({ onClose }: { onClose: () => void }) {

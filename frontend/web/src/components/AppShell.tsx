@@ -1,8 +1,11 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { closestCenter, DndContext, MouseSensor, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core'
+import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { Link, Outlet, useRouterState } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
-import { CalendarClock, CalendarX, ClipboardList, GraduationCap, Loader2, Mail, MessageSquare, Search, Settings } from 'lucide-react'
-import { NAV_KEYS, useGlobalShortcuts } from '@/components/Shortcuts'
+import { CalendarClock, CalendarX, ClipboardList, GraduationCap, Keyboard, Loader2, Mail, MessageSquare, Search, Settings } from 'lucide-react'
+import { blockClick } from '@/components/PrefList'
+import { navKey, useGlobalShortcuts } from '@/components/Shortcuts'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { Kbd, useShortcutKeys } from '@/lib/shortcuts'
 import { q } from '@/lib/query'
@@ -23,11 +26,49 @@ const nav = [
 
 type NavItem = (typeof nav)[number]
 
+const ORDER = 'nav:order'
+
+/** The pages in the order dragged into in this browser, so a phone keeps its own; Settings stays last. */
+function useNav() {
+  const [order, setOrder] = useState<string[]>(() => {
+    try {
+      return JSON.parse(localStorage.getItem(ORDER) ?? '[]')
+    } catch {
+      return []
+    }
+  })
+  const pages: NavItem[] = nav.slice(0, -1)
+  // pages not dragged yet keep their place after the dragged ones
+  const rank = (to: string) => (order.includes(to) ? order.indexOf(to) : order.length + pages.findIndex((p) => p.to === to))
+  const items = [...pages.sort((a, b) => rank(a.to) - rank(b.to)), nav[nav.length - 1]]
+  const save = (ids: string[]) => {
+    localStorage.setItem(ORDER, JSON.stringify(ids))
+    setOrder(ids)
+  }
+  return { items, save }
+}
+
+function Draggable({ id, children }: { id: string; children: React.ReactNode }) {
+  const { setNodeRef, listeners, transform, transition, isDragging } = useSortable({ id })
+  return (
+    <div
+      ref={setNodeRef}
+      {...listeners}
+      // a link would start the browser's own drag
+      onDragStart={(e) => e.preventDefault()}
+      style={{ transform: transform ? `translate3d(0, ${transform.y}px, 0)` : undefined, transition }}
+      className={cn('w-full', isDragging && 'relative z-10 bg-sidebar')}
+    >
+      {children}
+    </div>
+  )
+}
+
 /** Subjects also covers the courses, books and the channel and Moodle pages, which open from a subject. */
 const covers = (to: string, path: string) =>
   path === to || path.startsWith(`${to}/`) || (to === '/subjects' && /^\/(courses|teams|moodle|books)(\/|$)/.test(path))
 
-function RailLink({ item, badge, active, busy }: { item: NavItem; badge: number; active: boolean; busy: boolean }) {
+function RailLink({ item, keys, badge, active, busy }: { item: NavItem; keys: string; badge: number; active: boolean; busy: boolean }) {
   const Icon = item.icon
   return (
     <Tooltip>
@@ -47,7 +88,7 @@ function RailLink({ item, badge, active, busy }: { item: NavItem; badge: number;
         </Link>
       </TooltipTrigger>
       <TooltipContent side="right" className="flex items-center gap-2">
-        {item.label} <Kbd keys={NAV_KEYS[item.to]} />
+        {item.label} <Kbd keys={keys} />
       </TooltipContent>
     </Tooltip>
   )
@@ -61,7 +102,19 @@ export function AppShell() {
   const badge = (to: string) => (to === '/chats' ? unread : to === '/mail' ? mailUnread : 0)
   useNotifications(chats.data)
   useShortcutKeys()
-  const help = useGlobalShortcuts(nav)
+  const { items, save } = useNav()
+  const { help, toggle } = useGlobalShortcuts(items)
+  const sensors = useSensors(useSensor(MouseSensor, { activationConstraint: { distance: 6 } }))
+  const unblock = useRef<() => void>(undefined)
+  const pages = items.slice(0, -1)
+  const settings = items[items.length - 1]
+  const drop = ({ active, over }: DragEndEvent) => {
+    unblock.current?.()
+    if (!over || active.id === over.id) return
+    const ids = pages.map((p) => p.to as string).filter((to) => to !== active.id)
+    ids.splice(pages.findIndex((p) => p.to === over.id), 0, String(active.id))
+    save(ids)
+  }
   useSearchStatusEvents()
   const busy = (to: string) => to === '/search' && indexing(searchStatus)
   useEffect(() => {
@@ -75,11 +128,37 @@ export function AppShell() {
     <div className="flex h-full flex-col md:flex-row">
       <nav className="hidden w-14 shrink-0 flex-col items-center gap-1 border-r border-sidebar-border bg-sidebar pb-2 md:flex">
         <img src="/favicon.svg" alt="" className="my-3 size-7" />
-        {nav.slice(0, -1).map((item) => (
-          <RailLink key={item.to} item={item} badge={badge(item.to)} active={covers(item.to, path)} busy={busy(item.to)} />
-        ))}
+        <DndContext
+          sensors={sensors}
+          collisionDetection={closestCenter}
+          onDragStart={() => (unblock.current = blockClick())}
+          onDragEnd={drop}
+          onDragCancel={() => unblock.current?.()}
+        >
+          <SortableContext items={pages.map((p) => p.to)} strategy={verticalListSortingStrategy}>
+            {pages.map((item, i) => (
+              <Draggable key={item.to} id={item.to}>
+                <RailLink item={item} keys={navKey(i)} badge={badge(item.to)} active={covers(item.to, path)} busy={busy(item.to)} />
+              </Draggable>
+            ))}
+          </SortableContext>
+        </DndContext>
         <div className="flex-1" />
-        <RailLink item={nav[nav.length - 1]} badge={0} active={covers(nav[nav.length - 1].to, path)} busy={false} />
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button
+              onClick={toggle}
+              aria-label="Keyboard shortcuts"
+              className="flex h-11 w-full items-center justify-center text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <Keyboard className="size-[22px]" strokeWidth={1.75} />
+            </button>
+          </TooltipTrigger>
+          <TooltipContent side="right" className="flex items-center gap-2">
+            Keyboard shortcuts <Kbd keys="?" />
+          </TooltipContent>
+        </Tooltip>
+        <RailLink item={settings} keys={navKey(items.length - 1)} badge={0} active={covers(settings.to, path)} busy={false} />
       </nav>
       <main className="min-h-0 min-w-0 flex-1">
         <Outlet />
@@ -91,7 +170,7 @@ export function AppShell() {
           detail && 'hidden',
         )}
       >
-        {nav.map(({ to, label, icon: Icon }) => (
+        {items.map(({ to, label, icon: Icon }) => (
           <Link
             key={to}
             to={to}
