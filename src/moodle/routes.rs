@@ -3,7 +3,7 @@
 use axum::{
     Json,
     extract::{Request, State},
-    middleware::{self, Next},
+    middleware::Next,
     response::Response,
 };
 use serde::{Deserialize, Serialize};
@@ -20,7 +20,7 @@ use crate::{
     uploads::Uploads,
 };
 
-pub fn routes(app: &App) -> OpenApiRouter<App> {
+pub fn routes() -> OpenApiRouter<App> {
     OpenApiRouter::new()
         .routes(routes!(course))
         .routes(routes!(grades))
@@ -31,11 +31,11 @@ pub fn routes(app: &App) -> OpenApiRouter<App> {
         .routes(routes!(publication, change_publication))
         .routes(routes!(publication_zip))
         .routes(routes!(page))
-        .route_layer(middleware::from_fn_with_state(app.clone(), fresh))
 }
 
-/// `Cache-Control: no-cache` drops the user's cached Moodle answers, so this and later reads ask Moodle again.
-async fn fresh(State(app): State<App>, req: Request, next: Next) -> Response {
+/// `Cache-Control: no-cache` on any request drops the user's cached Moodle answers, so this and later reads ask Moodle
+/// again: Moodle's answers make up tasks, courses and subjects too.
+pub async fn fresh(State(app): State<App>, req: Request, next: Next) -> Response {
     if let Some(&user) = req.extensions().get::<UserId>()
         && extract::fresh(req.headers())
     {

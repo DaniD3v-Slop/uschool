@@ -133,7 +133,7 @@ pub fn router(app: App) -> Router {
         .merge(prefs::routes())
         .merge(microsoft::routes::routes())
         .merge(untis::routes::routes())
-        .merge(moodle::routes::routes(&app))
+        .merge(moodle::routes::routes())
         .merge(books::routes::routes())
         .merge(search::routes())
         .merge(tasks::routes())
@@ -148,7 +148,8 @@ pub fn router(app: App) -> Router {
     let api = Bytes::from(openapi::finish(api).to_pretty_json().expect("the API description serializes"));
     let guarded = guarded
         .route("/api/v1/openapi.json", get(async move || ([(header::CONTENT_TYPE, "application/json")], api)))
-        .route_layer(middleware::from_fn(cache::reload))
+        .route_layer(middleware::from_fn_with_state(app.clone(), moodle::routes::fresh))
+        .route_layer(middleware::from_fn(cache::scope))
         .route_layer(middleware::from_fn_with_state(app.clone(), auth::require));
 
     let all = Router::new()

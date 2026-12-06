@@ -218,6 +218,53 @@ async fn a_failing_service_leaves_the_tasks_of_the_others() {
     assert_eq!((&list["failed"][0]["error"], &list["failed"][0]["service"]), (&json!("upstream"), &json!("moodle")));
 }
 
+/// A list made from cached answers says its age and freshness, and comes back empty while it is unchanged.
+#[tokio::test]
+async fn cached_lists_say_their_age_and_answer_if_none_match() {
+    let (mock, s) = moodle().await;
+    accepts(&mock).await;
+    connect(&s).await;
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64;
+    let assignments = |name: &str| {
+        json!({"courses": [{"id": 3, "fullname": "Math", "assignments": [
+            {"id": 11, "cmid": 101, "course": 3, "name": name, "duedate": now + 86400},
+        ]}]})
+    };
+    ws(&mock, "mod_assign_get_assignments", assignments("Essay")).await;
+    status(&mock, 11, json!({"lastattempt": {"submission": {"status": "new"}}})).await;
+    let asked = async || sent(&mock, "wsfunction=mod_assign_get_assignments&").await.len();
+    let with_tag = |req: axum::http::Request<axum::body::Body>, tag: &str| {
+        let mut req = req;
+        req.headers_mut().insert("if-none-match", tag.parse().unwrap());
+        req
+    };
+
+    let res = s.get("/api/v1/tasks").await;
+    assert_eq!(res.status(), 200);
+    let header = |name: &str| res.headers()[name].to_str().unwrap().to_owned();
+    assert_eq!((header("age"), header("cache-control")), ("0".into(), "private, no-cache, max-age=0".into()));
+    let tag = header("etag");
+    assert_eq!(asked().await, 1);
+
+    let plain = axum::http::Request::get("/api/v1/tasks").body(axum::body::Body::empty()).unwrap();
+    let res = s.send(with_tag(plain, &tag)).await;
+    assert_eq!(res.status(), 304);
+    assert!(body(res).await.is_empty());
+    assert_eq!(asked().await, 1, "the stored answer serves it");
+
+    let res = s.send(with_tag(common::fresh("/api/v1/tasks"), &tag)).await;
+    assert_eq!(res.status(), 304, "Moodle answered the same");
+    assert_eq!(asked().await, 2);
+
+    mock.reset().await;
+    ws(&mock, "mod_assign_get_assignments", assignments("Essay, longer")).await;
+    status(&mock, 11, json!({"lastattempt": {"submission": {"status": "new"}}})).await;
+    let res = s.send(with_tag(common::fresh("/api/v1/tasks"), &tag)).await;
+    assert_eq!(res.status(), 200);
+    assert_ne!(res.headers()["etag"].to_str().unwrap(), tag);
+    assert_eq!(body_json(res).await["items"][0]["title"], "Essay, longer");
+}
+
 fn file(mock: &MockServer, name: &str) -> Value {
     json!({"filename": name, "filepath": "/", "mimetype": "application/pdf", "filesize": 3,
            "fileurl": format!("{}/webservice/pluginfile.php/1/assignsubmission_file/submission_files/9/{name}", mock.uri())})

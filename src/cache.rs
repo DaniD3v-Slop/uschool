@@ -1,7 +1,7 @@
-//! One cache for what the school services answer (AI-written). A read returns the stored answer at once and fetches
-//! a new one in the background once the stored one is older than its kind allows; when that one differs, the user's
-//! pages hear of it at `/api/v1/events`. With nothing stored a read waits for the fetch, and a request sent
-//! with `Cache-Control: no-cache` waits for a new answer.
+//! One cache for what the school services answer (AI-written). A read returns the stored answer at once, and the
+//! response says its age (`Age`) and how long its kind counts as fresh (`max-age`), with an `ETag`. A client that got
+//! a stale answer asks again with `Cache-Control: no-cache`, which waits for a new answer, and `If-None-Match`, which
+//! turns an unchanged one into `304 Not Modified`. With nothing stored a read waits for the fetch.
 
 use std::{
     collections::HashMap,
@@ -11,32 +11,21 @@ use std::{
 };
 
 use axum::{
+    body::Body,
     extract::Request,
-    http::header,
+    http::{HeaderValue, StatusCode, header},
     middleware::Next,
-    response::{Response, sse::Event},
+    response::{IntoResponse, Response},
 };
-use futures_util::{Stream, stream};
+use base64::Engine;
 use serde::{Serialize, de::DeserializeOwned};
-use tokio::sync::broadcast;
+use sha2::{Digest, Sha256};
 
 use crate::{
     db::{Db, UserId},
     error::Result,
+    extract,
 };
-
-/// A `changed` event with the kind, such as `microsoft:mail`, whenever a background fetch brought the user a new
-/// answer. Ends when it falls behind.
-pub fn changed_events(cache: &Cache, user: UserId) -> impl Stream<Item = Event> + use<> {
-    stream::unfold(cache.changed.subscribe(), move |mut changes| async move {
-        loop {
-            let (owner, kind) = changes.recv().await.ok()?;
-            if owner == user {
-                return Some((Event::default().event("changed").data(kind), changes));
-            }
-        }
-    })
-}
 
 /// A kind of data and how long an answer of it counts as fresh.
 pub struct Kind {
@@ -62,15 +51,68 @@ pub const MOODLE_TASKS: Kind = kind("moodle", "tasks", 0);
 pub const UNTIS_WEEK: Kind = kind("untis", "week", MINUTE);
 pub const UNTIS_ELEMENTS: Kind = kind("untis", "elements", DAY);
 
-tokio::task_local! {
-    static RELOAD: bool;
+/// The age and freshness of a stored answer a response holds.
+#[derive(Clone, Copy)]
+struct Read {
+    age: Duration,
+    fresh: Duration,
 }
 
-/// Lets the handlers of a request sent with `Cache-Control: no-cache` wait for new answers.
-pub async fn reload(req: Request, next: Next) -> Response {
-    let reload =
-        req.headers().get_all(header::CACHE_CONTROL).iter().any(|v| v.to_str().is_ok_and(|v| v.contains("no-cache")));
-    RELOAD.scope(reload, next.run(req)).await
+impl Read {
+    fn overdue(self) -> f64 {
+        self.age.as_secs_f64() - self.fresh.as_secs_f64()
+    }
+}
+
+struct Scope {
+    reload: bool,
+    /// The stalest answer read so far, which the response's `Age` and `max-age` describe.
+    stalest: Mutex<Option<Read>>,
+}
+
+tokio::task_local! {
+    static SCOPE: Arc<Scope>;
+}
+
+/// Lets the handlers of a request sent with `Cache-Control: no-cache` wait for new answers, and gives a JSON response
+/// made from cached answers its `Age`, `Cache-Control` and `ETag`, or `304 Not Modified` when it matches
+/// `If-None-Match`.
+pub async fn scope(req: Request, next: Next) -> Response {
+    let scope = Arc::new(Scope { reload: extract::fresh(req.headers()), stalest: Mutex::default() });
+    let known = req.headers().get(header::IF_NONE_MATCH).cloned();
+    let res = SCOPE.scope(scope.clone(), next.run(req)).await;
+
+    let Some(read) = *scope.stalest.lock().expect("lock") else { return res };
+    let json = res.headers().get(header::CONTENT_TYPE).is_some_and(|t| t.as_bytes().starts_with(b"application/json"));
+    if res.status() != StatusCode::OK || !json {
+        return res;
+    }
+    let (mut parts, body) = res.into_parts();
+    let Ok(bytes) = axum::body::to_bytes(body, usize::MAX).await else {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    };
+
+    let tag = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(&Sha256::digest(&bytes)[..16]);
+    let tag = format!("W/\"{tag}\"");
+    let control = format!("private, no-cache, max-age={}", read.fresh.as_secs());
+    let headers = &mut parts.headers;
+    headers.insert(header::AGE, read.age.as_secs().into());
+    headers.insert(header::CACHE_CONTROL, HeaderValue::try_from(control).expect("ascii"));
+    headers.insert(header::ETAG, HeaderValue::try_from(&tag).expect("ascii"));
+
+    if known.is_some_and(|known| matches(&known, &tag)) {
+        parts.status = StatusCode::NOT_MODIFIED;
+        parts.headers.remove(header::CONTENT_TYPE);
+        parts.headers.remove(header::CONTENT_LENGTH);
+        return Response::from_parts(parts, Body::empty());
+    }
+    Response::from_parts(parts, Body::from(bytes))
+}
+
+/// Weak comparison, as `If-None-Match` asks for.
+fn matches(known: &HeaderValue, tag: &str) -> bool {
+    let bare = |t: &str| t.trim().trim_start_matches("W/").to_owned();
+    known.to_str().is_ok_and(|known| known.split(',').any(|k| k.trim() == "*" || bare(k) == bare(tag)))
 }
 
 fn full(kind: &Kind, key: &str) -> String {
@@ -78,7 +120,16 @@ fn full(kind: &Kind, key: &str) -> String {
 }
 
 fn reloading() -> bool {
-    RELOAD.try_with(|r| *r).unwrap_or(false)
+    SCOPE.try_with(|s| s.reload).unwrap_or(false)
+}
+
+fn note(read: Read) {
+    let _ = SCOPE.try_with(|s| {
+        let mut stalest = s.stalest.lock().expect("lock");
+        if stalest.is_none_or(|before| read.overdue() > before.overdue()) {
+            *stalest = Some(read);
+        }
+    });
 }
 
 type Fetching = tokio::sync::Mutex<()>;
@@ -89,55 +140,36 @@ pub struct Cache {
     db: Arc<Db>,
     /// One lock per entry being fetched, so reads at the same time wait for one fetch instead of each sending one.
     fetching: Arc<Mutex<Locks>>,
-    /// The user and kind, such as `microsoft:mail`, of each answer a background fetch changed.
-    changed: broadcast::Sender<(UserId, String)>,
 }
 
 impl Cache {
     pub fn new(db: Arc<Db>) -> Self {
-        Self { db, fetching: Arc::default(), changed: broadcast::Sender::new(64) }
+        Self { db, fetching: Arc::default() }
     }
 
     /// The answer stored under `key` of `kind`, from `fetch` when there is none or the request asks for a new one.
     pub async fn get<T, F>(&self, user: UserId, kind: &Kind, key: &str, fetch: F) -> Result<T>
     where
-        T: Serialize + DeserializeOwned + Send + Sync + 'static,
-        F: Future<Output = Result<T>> + Send + 'static,
+        T: Serialize + DeserializeOwned,
+        F: Future<Output = Result<T>>,
     {
         let key = full(kind, key);
         let reload = reloading();
-        let stored = if reload { None } else { self.load::<T>(user, &key).await? };
-        let Some((value, age)) = stored else {
-            let lock = self.lock(user, &key);
-            let _fetching = lock.lock().await;
-            // A read that held the lock before may have stored it meanwhile.
-            if !reload && let Some((value, _)) = self.load::<T>(user, &key).await? {
-                return Ok(value);
-            }
-            let value = fetch.await?;
-            self.store(user, &key, &value).await?;
+        if !reload && let Some((value, age)) = self.load::<T>(user, &key).await? {
+            note(Read { age, fresh: kind.fresh });
             return Ok(value);
-        };
+        }
 
         let lock = self.lock(user, &key);
-        if age > kind.fresh
-            && let Ok(fetching) = lock.try_lock_owned()
-        {
-            let this = self.clone();
-            let name = format!("{}:{}", kind.service, kind.name);
-            tokio::spawn(async move {
-                let _fetching = fetching;
-                let stored = match fetch.await {
-                    Ok(value) => this.store(user, &key, &value).await,
-                    Err(e) => Err(e),
-                };
-                match stored {
-                    Ok(true) => drop(this.changed.send((user, name))),
-                    Ok(false) => {}
-                    Err(e) => tracing::warn!(key, "cache: {e}"),
-                }
-            });
+        let _fetching = lock.lock().await;
+        // A read that held the lock before may have stored it meanwhile.
+        if !reload && let Some((value, age)) = self.load::<T>(user, &key).await? {
+            note(Read { age, fresh: kind.fresh });
+            return Ok(value);
         }
+        let value = fetch.await?;
+        self.store(user, &key, &value).await?;
+        note(Read { age: Duration::ZERO, fresh: kind.fresh });
         Ok(value)
     }
 
@@ -161,7 +193,7 @@ impl Cache {
     }
 
     pub async fn put<T: Serialize>(&self, user: UserId, kind: &Kind, key: &str, value: &T) -> Result<()> {
-        self.store(user, &full(kind, key), value).await.map(drop)
+        self.store(user, &full(kind, key), value).await
     }
 
     /// The stored answer and its age; an answer of an older shape counts as none.
@@ -174,14 +206,12 @@ impl Cache {
         }))
     }
 
-    /// Stores `value` and tells whether it differs from the answer stored before.
-    async fn store<T: Serialize>(&self, user: UserId, key: &str, value: &T) -> Result<bool> {
+    async fn store<T: Serialize>(&self, user: UserId, key: &str, value: &T) -> Result<()> {
         let value = serde_json::to_string(value).map_err(std::io::Error::other)?;
-        let sql = "WITH old AS (SELECT value FROM cache WHERE user_id = $1 AND key = $2)
-                   INSERT INTO cache (user_id, key, value) VALUES ($1, $2, $3::text::jsonb)
-                   ON CONFLICT (user_id, key) DO UPDATE SET value = excluded.value, fetched = now()
-                   RETURNING (SELECT value FROM old) IS DISTINCT FROM $3::text::jsonb";
-        Ok(self.db.conn().await?.query_one(sql, &[&user, &key, &value]).await?.get(0))
+        let sql = "INSERT INTO cache (user_id, key, value) VALUES ($1, $2, $3::text::jsonb)
+                   ON CONFLICT (user_id, key) DO UPDATE SET value = excluded.value, fetched = now()";
+        self.db.conn().await?.execute(sql, &[&user, &key, &value]).await?;
+        Ok(())
     }
 
     /// Drops what is stored for `key` of `kind`, e.g. after the user changed it.

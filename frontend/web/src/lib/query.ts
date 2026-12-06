@@ -1,7 +1,8 @@
-import { QueryClient, infiniteQueryOptions, queryOptions } from '@tanstack/react-query'
-import { api, ApiError, fetchAnew } from './api'
+import { QueryCache, QueryClient, infiniteQueryOptions, queryOptions, type InfiniteData, type Query } from '@tanstack/react-query'
+import { api, ApiError, fetchAnew, renew, staleness } from './api'
 
 export const queryClient = new QueryClient({
+  queryCache: new QueryCache({ onSuccess: (data, query) => void renewStale(data, query) }),
   defaultOptions: {
     queries: {
       staleTime: 30_000,
@@ -9,6 +10,24 @@ export const queryClient = new QueryClient({
     },
   },
 })
+
+/** Swaps in new answers for those the server read from a stale cache entry, page by page for paged lists. */
+async function renewStale(data: unknown, query: Query<unknown, unknown>) {
+  const paged = data as InfiniteData<unknown> | undefined
+  const parts = Array.isArray(paged?.pages) && Array.isArray(paged.pageParams) ? paged.pages : [data]
+  if (!parts.some(staleness)) return
+
+  const renewed = await Promise.all(
+    parts.map((part) => {
+      const s = staleness(part)
+      return s ? renew(s.path, s.tag).catch(() => undefined) : undefined
+    }),
+  )
+  // A newer fetch wins over this renewal.
+  if (renewed.every((r) => r === undefined) || query.state.data !== data) return
+  const next = parts.map((part, i) => renewed[i] ?? part)
+  queryClient.setQueryData(query.queryKey, parts === paged?.pages ? { ...paged, pages: next } : next[0])
+}
 
 /** Fetches what is on screen again from the school's services, past the server's cache. */
 export const reload = () => fetchAnew(() => queryClient.refetchQueries({ type: 'active' }))

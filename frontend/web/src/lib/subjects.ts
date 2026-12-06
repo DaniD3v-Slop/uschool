@@ -27,7 +27,7 @@ function short(d: Subjects): Subjects {
 }
 
 export const subjectsQ = {
-  list: () => queryOptions({ queryKey: ['subjects'], queryFn: async () => short(await subjectsApi.list()), staleTime: 5 * 60_000 }),
+  list: () => queryOptions({ queryKey: ['subjects'], queryFn: subjectsApi.list, select: short, staleTime: 5 * 60_000 }),
 }
 
 /** The hues a subject can take, evenly around the circle so neighbours stay apart. */

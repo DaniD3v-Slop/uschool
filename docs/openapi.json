@@ -368,11 +368,11 @@
     },
     "/api/v1/events": {
       "get": {
-        "summary": "`changed` events with a cache kind such as `microsoft:mail` when a background fetch brought a new answer, and\n`search` events with the search.Status: one at once, then after each change. The stream ends when it falls\nbehind; the browser connects again.",
+        "summary": "`search` events with the search.Status: one at once, then after each change. The stream ends when it falls\nbehind; the browser connects again. New kinds of events, such as new mail, join this stream.",
         "operationId": "events",
         "responses": {
           "200": {
-            "description": "`changed` and `search` events",
+            "description": "`search` events",
             "content": {
               "text/event-stream": {}
             }

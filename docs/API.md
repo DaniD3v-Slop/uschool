@@ -19,6 +19,12 @@ or is about that service.
 
 The website does not retry 400, 401, 404 and 409. Types: `frontend/web/src/lib/types.ts`.
 
+Lists made from the services' answers (mail, tasks, courses, subjects, teams, the timetable) come from the server's
+cache at once. Such a response has `Age` (seconds since the service answered), `Cache-Control: private, no-cache,
+max-age=N` (how long it counts as fresh) and an `ETag`. When `Age` is above `max-age`, send the request again with
+`Cache-Control: no-cache`, which waits for the service, and `If-None-Match` with the tag: `304` means nothing changed.
+`Cache-Control: no-cache` on any request also makes it ask Moodle again.
+
 ## Account
 
 | Method | Path | Returns |
@@ -201,8 +207,7 @@ names the days), `400 login_refused` (detail says why: rejected, school not foun
 
 The school Moodle (`MOODLE_URL`, default moodle.spengergasse.at) through its mobile app web service. Each user's own
 login (in the database), checked once at Moodle before it is stored; a rejected login blocks that user's Moodle calls until
-the login is changed. Reads are cached for 60 s on the server; any Moodle request with `Cache-Control: no-cache` drops the user's cache (the
-reload button). Times are ISO UTC.
+the login is changed. Reads are cached for 60 s on the server. Times are ISO UTC.
 A file in a listing is `{id, name, mime, size, modified}` with its file id; images and links to the site's files in
 teacher HTML point at the files route.
 Errors: 409 `not_connected` (no login, or Moodle rejects it); `bad_request`, `not_found` and `upstream` with Moodle's message.
@@ -251,7 +256,7 @@ Words match as in the book search. With `EMBED_URL` set, texts and book pages ar
 | `GET /api/v1/search?q=&kind=&course=&book=&limit=&cursor=` | `{hits[], next, syncing}`, best first (the text, name, book page and meaning rankings fused, course files a bit ahead of book pages, hidden courses, tasks and books a bit lower). A hit is `{kind (file, task, book), id, title, course, place, at, page, snippet, modified, hidden}`: `id` a file id, task id (as in `/api/v1/tasks`) or book id, `title` a task's own name when set, `course` and `place` the file's or task's course id and own course name, `at` where (`line 12`, `p. 3`, `slide 2`, `sheet 1`, or empty; for a book the printed page), `page` the PDF page or book viewer page, `snippet` with `\x02...\x03` around the words, empty for a name match, the start of the text for a match by meaning only. `hidden`: the user hid the task, its course or the book. `kind` and `course` (`teams:{team}`, `moodle:{course}`) or `book` narrow it. `limit` 20, at most 50; `next` is the `cursor` of the next page, up to 200 hits. `syncing`: a sync runs and more hits may follow |
 | `POST /api/v1/search/sync` | syncs now unless a sync started in the last 10 minutes: 202 |
 | `GET /api/v1/search/status` | `{read, empty, waiting, names, syncing, synced_at}`: counts of the user's files with text in the index, read without text (scans, broken files), waiting for a later sync (a file that failed to download or extract waits 10 minutes, doubled after each failure, up to a week), and found by name only (a type the index doesn't read, larger than `RAG_FILE_LIMIT`, or refused by its source until it changes); `synced_at` the start of the last sync in Unix seconds, null before the first; `texts` the user's file, task and book texts for the search by meaning and `embedded` those with a vector already, both null without `EMBED_URL` |
-| `GET /api/v1/events` | server-sent events: `search`, each the status above, one at once, then one after each change, at most one a second; `changed`, a cache kind such as `microsoft:mail` whose stored answer a background fetch renewed; a comment every 15 seconds keeps the connection open |
+| `GET /api/v1/events` | server-sent events: `search`, each the status above, one at once, then one after each change, at most one a second; a comment every 15 seconds keeps the connection open |
 
 ## MCP
 

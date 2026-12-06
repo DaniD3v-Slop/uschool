@@ -75,12 +75,23 @@ export async function fetchAnew<T>(run: () => Promise<T>): Promise<T> {
   }
 }
 
+// Answers the server read from a cache entry older than its kind allows, with what renews them.
+const stale = new WeakMap<object, { path: string; tag: string }>()
+
+/** How to renew `data` when the server answered it from a stale cache entry. */
+export const staleness = (data: unknown) => (data !== null && typeof data === 'object' ? stale.get(data) : undefined)
+
+/** A new answer from the school service, or `undefined` when it equals the one tagged `tag`. */
+export const renew = <T>(path: string, tag: string) =>
+  request<T | undefined>(path, { headers: { 'Cache-Control': 'no-cache', 'If-None-Match': tag } })
+
 export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let res: Response
   const headers = new Headers(init?.headers)
   if (anew) headers.set('Cache-Control', 'no-cache')
   try {
-    res = await fetch(path, { credentials: 'same-origin', ...init, headers })
+    // The server's Age and ETag drive renewal, so the browser's own cache stays out of it.
+    res = await fetch(path, { credentials: 'same-origin', cache: 'no-store', ...init, headers })
   } catch (e) {
     if (e instanceof DOMException && e.name === 'AbortError') throw e
     throw new ApiError(0, 'network', 'Offline')
@@ -101,9 +112,16 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
     else if (code === 'not_connected' && service === 'microsoft') authHandler('not_connected')
     throw new ApiError(res.status, code, detail, service)
   }
-  if (res.status === 204) return undefined as T
+  if (res.status === 204 || res.status === 304) return undefined as T
   const text = await res.text()
-  return (text ? JSON.parse(text) : undefined) as T
+  const data: unknown = text ? JSON.parse(text) : undefined
+
+  const tag = res.headers.get('ETag')
+  const maxAge = /max-age=(\d+)/.exec(res.headers.get('Cache-Control') ?? '')
+  if (tag && maxAge && Number(res.headers.get('Age')) > Number(maxAge[1]) && data !== null && typeof data === 'object') {
+    stale.set(data, { path, tag })
+  }
+  return data as T
 }
 
 export function post<T = void>(path: string, body?: unknown): Promise<T> {

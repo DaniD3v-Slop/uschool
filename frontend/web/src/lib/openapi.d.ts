@@ -182,9 +182,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * `changed` events with a cache kind such as `microsoft:mail` when a background fetch brought a new answer, and
-         *     `search` events with the search.Status: one at once, then after each change. The stream ends when it falls
-         *     behind; the browser connects again.
+         * `search` events with the search.Status: one at once, then after each change. The stream ends when it falls
+         *     behind; the browser connects again. New kinds of events, such as new mail, join this stream.
          */
         get: operations["events"];
         put?: never;
@@ -2526,7 +2525,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description `changed` and `search` events */
+            /** @description `search` events */
             200: {
                 headers: {
                     [name: string]: unknown;
