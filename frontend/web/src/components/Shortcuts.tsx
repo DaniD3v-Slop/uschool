@@ -6,7 +6,7 @@ import { X } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
-import { Kbd, useShortcut, useShortcutList, useShortcuts } from '@/lib/shortcuts'
+import { Kbd, type Shortcut, useShortcut, useShortcutList, useShortcuts } from '@/lib/shortcuts'
 import { reload } from '@/lib/query'
 import { subjectsQ } from '@/lib/subjects'
 import { isoDay, timetableQ } from '@/lib/timetable'
@@ -66,6 +66,13 @@ export function useGlobalShortcuts(nav: readonly { to: string; label: string }[]
   return { help: help && <ShortcutHelp onClose={() => setHelp(false)} />, toggle: () => setHelp((h) => !h) }
 }
 
+/** One row per action: keys that do the same thing are alternatives on one line. */
+function byLabel(shortcuts: Shortcut[]): [string, string[]][] {
+  const rows = new Map<string, string[]>()
+  for (const s of shortcuts) rows.set(s.label, [...(rows.get(s.label) ?? []), s.keys])
+  return [...rows]
+}
+
 function ShortcutHelp({ onClose }: { onClose: () => void }) {
   const all = useShortcuts()
   useShortcut('Escape', 'Close', onClose, { group: 'Everywhere' })
@@ -82,14 +89,16 @@ function ShortcutHelp({ onClose }: { onClose: () => void }) {
         {groups.map((g) => (
           <Section key={g} title={g} className="mb-4">
             <ul className="space-y-1">
-              {all
-                .filter((s) => s.group === g && s.keys !== 'Escape')
-                .map((s) => (
-                  <li key={s.keys} className="flex items-center justify-between gap-4 text-sm">
-                    <span>{s.label}</span>
-                    <Kbd keys={s.keys} />
-                  </li>
-                ))}
+              {byLabel(all.filter((s) => s.group === g && s.keys !== 'Escape')).map(([label, keys]) => (
+                <li key={label} className="flex items-center justify-between gap-4 text-sm">
+                  <span>{label}</span>
+                  <span className="flex items-center gap-2.5">
+                    {keys.map((k) => (
+                      <Kbd key={k} keys={k} />
+                    ))}
+                  </span>
+                </li>
+              ))}
             </ul>
           </Section>
         ))}
