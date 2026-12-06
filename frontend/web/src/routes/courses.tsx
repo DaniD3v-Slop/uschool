@@ -5,6 +5,7 @@ import { ChevronRight, GraduationCap, Hash, Search } from 'lucide-react'
 import { Avatar } from '@/components/Avatar'
 import { ErrorView, FailedServices } from '@/components/ErrorView'
 import { PrefList, Row } from '@/components/PrefList'
+import { SubjectMenu } from '@/components/SubjectMenu'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -208,7 +209,16 @@ function CourseList({ path, className }: { path: string; className?: string }) {
           </div>
         )}
 
-        <PrefList kind="course" items={found} order={items.map((c) => c.id)} openHidden={!!t} lead={lead} row={row} below={channels} />
+        <PrefList
+          kind="course"
+          items={found}
+          order={items.map((c) => c.id)}
+          openHidden={!!t}
+          lead={lead}
+          row={row}
+          below={channels}
+          menu={(c) => <SubjectMenu course={c.id} />}
+        />
 
         {t && hits.length > 0 && <Heading>Files and activities</Heading>}
         {hits.map((h) => (

@@ -47,14 +47,26 @@ function moved(all: string[], id: string, over: string) {
 }
 
 /** dnd-kit keeps the click that ends a drag from React, but a link still follows it; this stops that until `done`. */
-function blockClick() {
+export function blockClick() {
   const block = (e: MouseEvent) => e.preventDefault()
   window.addEventListener('click', block, { capture: true, once: true })
   return () => setTimeout(() => window.removeEventListener('click', block, { capture: true }), 100)
 }
 
 /** Right click (long press on touch) on a row: Rename, Hide or Show. */
-function RowMenu({ hidden, onRename, onHide, children }: { hidden: boolean; onRename: () => void; onHide: () => void; children: React.ReactNode }) {
+function RowMenu({
+  hidden,
+  onRename,
+  onHide,
+  extra,
+  children,
+}: {
+  hidden: boolean
+  onRename: () => void
+  onHide: () => void
+  extra?: React.ReactNode
+  children: React.ReactNode
+}) {
   return (
     <ContextMenu>
       <ContextMenuTrigger asChild>{children}</ContextMenuTrigger>
@@ -66,6 +78,7 @@ function RowMenu({ hidden, onRename, onHide, children }: { hidden: boolean; onRe
         <ContextMenuItem onSelect={onHide}>
           {hidden ? <Eye /> : <EyeOff />} {hidden ? 'Show' : 'Hide'}
         </ContextMenuItem>
+        {extra}
       </ContextMenuContent>
     </ContextMenu>
   )
@@ -201,12 +214,14 @@ function PrefRow<T extends PrefItem>({
   item,
   lead,
   nested,
+  menu,
   children,
 }: {
   kind: PrefKind
   item: T
   lead: React.ReactNode
   nested?: boolean
+  menu?: React.ReactNode
   children: React.ReactElement
 }) {
   const [editing, setEditing] = useState(false)
@@ -219,7 +234,7 @@ function PrefRow<T extends PrefItem>({
       </div>
     )
   return (
-    <RowMenu hidden={item.hidden} onRename={() => setEditing(true)} onHide={() => void setPref(kind, id, { hidden: !item.hidden })}>
+    <RowMenu hidden={item.hidden} onRename={() => setEditing(true)} onHide={() => void setPref(kind, id, { hidden: !item.hidden })} extra={menu}>
       {children}
     </RowMenu>
   )
@@ -256,6 +271,7 @@ export function PrefList<T extends PrefItem>({
   lead,
   row,
   below,
+  menu,
 }: {
   kind: PrefKind
   /** The rows to show, in the server's order. */
@@ -270,6 +286,8 @@ export function PrefList<T extends PrefItem>({
   row: (item: T, lead: React.ReactNode) => React.ReactElement
   /** Shown under an item's row, e.g. a team's channels. */
   below?: (item: T) => React.ReactNode
+  /** More entries for an item's right-click menu. */
+  menu?: (item: T) => React.ReactNode
 }) {
   // The dropped order until the saved one comes back.
   const [dropped, setDropped] = useState<{ from: T[]; ids: string[] }>()
@@ -287,7 +305,7 @@ export function PrefList<T extends PrefItem>({
   const rowOf = (item: T) => {
     const l = lead(item)
     return (
-      <PrefRow kind={kind} item={item} lead={l} nested={nested}>
+      <PrefRow kind={kind} item={item} lead={l} nested={nested} menu={menu?.(item)}>
         {row(item, l)}
       </PrefRow>
     )
