@@ -16,7 +16,8 @@ import { q } from '@/lib/query'
 import { Kbd, useShortcutList } from '@/lib/shortcuts'
 import { hueOf, subjectsApi, subjectsQ, tint, type Subject } from '@/lib/subjects'
 import { isoDay, merged, mondayIn, timetableQ, type Lesson } from '@/lib/timetable'
-import { TaskRow, worthDoing } from './assignments'
+import { TaskList } from '@/components/TaskList'
+import { worthDoing } from '@/lib/tasks'
 import { courseLink } from './courses'
 import { Editor, useParts } from './subjects'
 import { Teachers } from '@/components/Teachers'
@@ -81,7 +82,7 @@ export function SubjectPage() {
   const today = isoDay(new Date())
   const exams = (agenda.data?.agenda.exams ?? []).filter((e) => s.untis.includes(e.subject) && e.date >= today)
   const homework = (agenda.data?.agenda.homework ?? []).filter((h) => s.untis.includes(h.subject) && !h.completed && h.due >= today)
-  const work = (tasks.data?.items ?? []).filter((t) => s.courses.includes(t.course.id) && worthDoing(t)).map((t) => ({ ...t, name: t.title }))
+  const work = (tasks.data?.items ?? []).filter((t) => s.courses.includes(t.course.id) && worthDoing(t))
   const stats = (attendance.data?.subjects ?? []).filter((r) => r.subject === s.name || s.untis.includes(r.subject))
   const ownCourses = (courses.data?.items ?? []).filter((c) => s.courses.includes(c.id))
   const ownBooks = (books.data?.books ?? []).filter((b) => s.books.includes(String(b.id)))
@@ -165,14 +166,10 @@ export function SubjectPage() {
         <Section title="Open work" className="mt-6">
           {tasks.isPending ? (
             <Skeleton className="h-16 rounded-lg" />
-          ) : work.length ? (
-            <ul className="-mx-3">
-              {work.map((t) => (
-                <li key={t.id}>
-                  <TaskRow t={t} />
-                </li>
-              ))}
-            </ul>
+          ) : work.some((t) => !t.hidden) ? (
+            <div className="-mx-3">
+              <TaskList items={work} />
+            </div>
           ) : (
             <p className="text-sm text-muted-foreground">Nothing open</p>
           )}

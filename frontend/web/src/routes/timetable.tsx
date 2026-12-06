@@ -20,7 +20,7 @@ import { isoDay, merged, names, timetableQ, type Element, type Kind, type Lesson
 import type { Schemas, Task } from '@/lib/types'
 import { useShortcutList } from '@/lib/shortcuts'
 import { cn, tabClass } from '@/lib/utils'
-import { worthDoing } from './assignments'
+import { worthDoing } from '@/lib/tasks'
 
 type Exam = Schemas['untis.Exam']
 type Homework = Schemas['untis.Homework']

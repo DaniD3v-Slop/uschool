@@ -15,3 +15,8 @@ export function moodleIds(t: Pick<Task, 'id'>) {
   const [, courseId, cmid] = t.id.split(':')
   return { courseId, cmid: Number(cmid) }
 }
+
+const STALE = 60 * 86_400_000
+
+/** Still worth doing: open, and not abandoned long ago. */
+export const worthDoing = (t: Task) => isOpen(t) && (!t.due || Date.parse(t.due) > Date.now() - STALE)
