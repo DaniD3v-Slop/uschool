@@ -3,7 +3,7 @@
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ChevronLeft, ChevronRight, Search, X } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ErrorView } from '@/components/ErrorView'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -12,7 +12,7 @@ import { absencesApi, absencesQ, clock } from '@/lib/absences'
 import { ApiError } from '@/lib/api'
 import { fold } from '@/lib/books'
 import { q } from '@/lib/query'
-import { hueOf, tint, useSubjectIndex, type Subject } from '@/lib/subjects'
+import { hueOf, subjectTint, tint, useSubjectIndex, type Subject } from '@/lib/subjects'
 import { moodleIds, teamsIds } from '@/lib/tasks'
 import { merged, names, timetableQ, type Element, type Kind, type Lesson } from '@/lib/timetable'
 import type { Schemas, Task } from '@/lib/types'
@@ -36,6 +36,8 @@ const weekday = new Intl.DateTimeFormat('en-GB', { weekday: 'short' })
 const longDay = new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })
 const dayMonth = (iso: string) => `${iso.slice(8, 10)}.${iso.slice(5, 7)}.`
 const PX = 1.1
+// The week fills the screen down to this time at most; later lessons scroll.
+const SHOWN_UNTIL = 20 * 60
 
 const KIND_NAME = { class: 'Class', teacher: 'Teacher', room: 'Room' } as const
 
@@ -95,21 +97,24 @@ function NextLesson({ lessons, now }: { lessons: Lesson[]; now: Date }) {
 }
 
 function Deadline({ t }: { t: Task }) {
-  const cls = 'block truncate rounded-sm px-1.5 py-0.5 text-xs hover:bg-accent'
-  const text = `${clock(new Date(t.due!).getHours() * 60 + new Date(t.due!).getMinutes())} ${t.title}`
+  const mark = subjectTint(useSubjectIndex().course(t.course.id))
+  const due = new Date(t.due!)
+  const props = {
+    style: mark.style,
+    title: `${t.title}, ${t.course.name}`,
+    className: cn('flex items-baseline gap-2 rounded-sm bg-muted/60 px-1.5 py-1 text-xs hover:bg-accent', mark.className),
+    children: (
+      <>
+        <span className="min-w-0 flex-1 truncate">{t.title}</span>
+        <span className="shrink-0 font-mono text-[11px] text-muted-foreground">{clock(due.getHours() * 60 + due.getMinutes())}</span>
+      </>
+    ),
+  }
   if (t.source === 'moodle') {
     const { courseId, cmid } = moodleIds(t)
-    return (
-      <Link to="/moodle/$courseId" params={{ courseId }} search={{ a: cmid }} className={cls} title={`${t.title}, ${t.course.name}`}>
-        {text}
-      </Link>
-    )
+    return <Link to="/moodle/$courseId" params={{ courseId }} search={{ a: cmid }} {...props} />
   }
-  return (
-    <Link to="/assignments/$classId/$id" params={teamsIds(t)} className={cls} title={`${t.title}, ${t.course.name}`}>
-      {text}
-    </Link>
-  )
+  return <Link to="/assignments/$classId/$id" params={teamsIds(t)} {...props} />
 }
 
 /** Who else is in a lesson, depending on whose timetable it is. */
@@ -124,35 +129,45 @@ function Cell({
   due,
   past,
   open,
+  px,
   onOpen,
 }: {
   s: Lesson
   kind: Kind
   hue: number
+  px: number
   exam?: Exam
   due: Homework[]
   past: boolean
   open: boolean
   onOpen: () => void
 }) {
-  const height = (s.end - s.start) * PX
+  const height = (s.end - s.start) * px
+  const isExam = !!exam || s.state === 'exam'
   return (
     <button
       onClick={onOpen}
       style={tint(hue)}
       className={cn(
         'block h-full w-full overflow-hidden rounded-sm border-l-3 border-(--subject-line) bg-(--subject-bg) px-1.5 py-1 text-left text-xs leading-tight',
-        cancelled(s) && 'border-dashed bg-transparent',
+        cancelled(s) && 'bg-[repeating-linear-gradient(135deg,var(--subject-bg)_0_6px,transparent_6px_12px)] opacity-60',
+        isExam && 'ring-1 ring-primary ring-inset',
         past && !open && 'opacity-50',
         open && 'ring-2 ring-foreground',
       )}
     >
+      {isExam && (
+        <p className="mb-0.5 flex min-w-0 items-center gap-1.5">
+          <span className="rounded-sm bg-primary px-1 text-[10px] leading-4 font-semibold text-primary-foreground uppercase">Exam</span>
+          {exam?.kind && <span className="truncate font-medium text-primary">{exam.kind}</span>}
+        </p>
+      )}
       <p className="flex gap-1.5">
-        <span className={cn('font-semibold text-(--subject-text)', cancelled(s) && 'text-muted-foreground line-through')}>{s.subject || title(s)}</span>
+        <span className={cn('truncate font-semibold text-(--subject-text)', cancelled(s) && 'text-muted-foreground')}>{s.subject || title(s)}</span>
         <span className="truncate text-muted-foreground">{names(s.rooms)}</span>
       </p>
       {height > 40 && <p className="truncate text-muted-foreground">{others(s, kind)}</p>}
-      {(exam || s.state === 'exam') && <p className="truncate font-medium text-primary">{exam?.kind || exam?.name || 'Exam'}</p>}
+      {exam?.name && exam.name !== s.subject && <p className="truncate">{exam.name}</p>}
       {due.map((h) => (
         <p key={h.id} className="truncate text-amber-400">
           Due: {h.text || 'homework'}
@@ -192,7 +207,7 @@ function Picker({ current, onPick }: { current: string; onPick: (kind: Kind, e?:
   }
 
   return (
-    <div className="relative w-full max-w-xs">
+    <div className="relative w-full max-w-md">
       <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
       <Input
         ref={field}
@@ -360,6 +375,9 @@ export function TimetablePage() {
   const [picked, setPicked] = useState<string>()
   const [openKey, setOpenKey] = useState<string>()
   const autoSynced = useRef(false)
+  const scroller = useRef<HTMLDivElement>(null)
+  const body = useRef<HTMLDivElement>(null)
+  const [px, setPx] = useState(PX)
   const status = agenda.data?.sync
 
   // Pull WebUntis once when the stored exams and homework are older than 30 minutes.
@@ -382,6 +400,23 @@ export function TimetablePage() {
   const from = Math.floor(Math.min(...lessons.map((s) => s.start), 8 * 60) / 60) * 60
   const to = Math.ceil(Math.max(...lessons.map((s) => s.end), 13 * 60) / 60) * 60
   const minute = now.getHours() * 60 + now.getMinutes()
+
+  // Stretch the hours so the screen ends at SHOWN_UNTIL at the latest.
+  const fit = () => {
+    const box = scroller.current
+    const top = body.current
+    if (!box || !top) return
+    const above = top.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop
+    setPx(Math.max(PX, (box.clientHeight - above - 16) / (Math.min(to, SHOWN_UNTIL) - from)))
+  }
+  useLayoutEffect(fit)
+  useEffect(() => {
+    const box = scroller.current
+    if (!box) return
+    const watch = new ResizeObserver(() => fit())
+    watch.observe(box)
+    return () => watch.disconnect()
+  })
 
   const examOf = (s: Lesson) => exams.find((e) => e.date === s.date && e.start < s.end && s.start < e.end && (!e.subject || e.subject === s.subject))
   const dueOf = (s: Lesson, dayLessons: Lesson[]) =>
@@ -408,10 +443,14 @@ export function TimetablePage() {
   const notConnected = week.error instanceof ApiError && week.error.status === 409
   return (
     <div className="flex h-full">
-      <div className="tm-scroll flex min-w-0 flex-1 flex-col overflow-y-auto px-3 py-3 md:px-6">
+      <div ref={scroller} className="tm-scroll flex min-w-0 flex-1 flex-col overflow-y-auto px-3 py-3 md:px-6">
+        <div className="pb-3">
+          <Picker current={own ? 'Class, teacher or room' : 'My timetable, class, teacher, room'} onPick={open} />
+        </div>
         <header className="flex flex-wrap items-center gap-x-3 gap-y-2 pb-3">
           <h1 className="truncate text-xl font-semibold">{heading}</h1>
           <div className="flex items-center gap-1">
+            <Kbd keys="p" className="hidden md:inline-flex" />
             <Button variant="ghost" size="icon-sm" onClick={() => go(addDays(monday, -7))} aria-label="Week before" title="Week before (p)">
               <ChevronLeft />
             </Button>
@@ -421,10 +460,9 @@ export function TimetablePage() {
             <Button variant="ghost" size="icon-sm" onClick={() => go(addDays(monday, 7))} aria-label="Week after" title="Week after (n)">
               <ChevronRight />
             </Button>
+            <Kbd keys="n" className="hidden md:inline-flex" />
           </div>
           {own && <NextLesson lessons={lessons} now={now} />}
-          <span className="flex-1" />
-          <Picker current={own ? 'Class, teacher or room' : 'My timetable, class, teacher, room'} onPick={open} />
         </header>
 
         <nav className="flex gap-4 pb-2 md:hidden">
@@ -458,17 +496,19 @@ export function TimetablePage() {
                 <p className={cn('text-sm', d === today ? 'font-semibold text-primary' : 'text-muted-foreground')}>
                   {weekday.format(new Date(`${d}T12:00`))} <span className="font-mono text-xs">{dayMonth(d)}</span>
                 </p>
-                {deadlines
-                  .filter((t) => isoDay(new Date(t.due!)) === d)
-                  .map((t) => (
-                    <Deadline key={t.id} t={t} />
-                  ))}
+                <div className="mt-1.5 space-y-1 empty:hidden">
+                  {deadlines
+                    .filter((t) => isoDay(new Date(t.due!)) === d)
+                    .map((t) => (
+                      <Deadline key={t.id} t={t} />
+                    ))}
+                </div>
               </div>
             ))}
 
-            <div className="relative" style={{ height: (to - from) * PX }}>
+            <div ref={body} className="relative" style={{ height: (to - from) * px }}>
               {Array.from({ length: (to - from) / 60 }, (_, i) => (
-                <span key={i} className="absolute -translate-y-1/2 font-mono text-[11px] text-muted-foreground" style={{ top: i * 60 * PX }}>
+                <span key={i} className="absolute -translate-y-1/2 font-mono text-[11px] text-muted-foreground" style={{ top: i * 60 * px }}>
                   {clock(from + i * 60)}
                 </span>
               ))}
@@ -477,15 +517,15 @@ export function TimetablePage() {
               const dayLessons = blocks[n]
               const spare = homework.filter((h) => h.due === d && !dayLessons.some((s) => s.subject === h.subject))
               return (
-                <div key={d} className={cn('relative border-l', d !== day && 'hidden md:block')} style={{ height: (to - from) * PX }}>
+                <div key={d} className={cn('relative border-l', d !== day && 'hidden md:block')} style={{ height: (to - from) * px }}>
                   {Array.from({ length: (to - from) / 60 }, (_, i) => (
-                    <span key={i} className="absolute inset-x-0 border-t border-border/50" style={{ top: i * 60 * PX }} />
+                    <span key={i} className="absolute inset-x-0 border-t border-border/50" style={{ top: i * 60 * px }} />
                   ))}
                   {lanes(dayLessons).map(({ s, lane, of }) => (
                     <div
                       key={keyOf(s)}
                       className="absolute p-px"
-                      style={{ top: (s.start - from) * PX, height: (s.end - s.start) * PX, left: `${(lane / of) * 100}%`, width: `${100 / of}%` }}
+                      style={{ top: (s.start - from) * px, height: (s.end - s.start) * px, left: `${(lane / of) * 100}%`, width: `${100 / of}%` }}
                     >
                       <Cell
                         s={s}
@@ -495,6 +535,7 @@ export function TimetablePage() {
                         due={dueOf(s, dayLessons)}
                         past={startOf({ date: s.date, start: s.end }) <= now}
                         open={keyOf(s) === openKey}
+                        px={px}
                         onOpen={() => setOpenKey(keyOf(s) === openKey ? undefined : keyOf(s))}
                       />
                     </div>
@@ -505,7 +546,7 @@ export function TimetablePage() {
                     </p>
                   ))}
                   {d === today && minute >= from && minute <= to && (
-                    <span className="pointer-events-none absolute inset-x-0 z-10 border-t-2 border-primary" style={{ top: (minute - from) * PX }}>
+                    <span className="pointer-events-none absolute inset-x-0 z-10 border-t-2 border-primary" style={{ top: (minute - from) * px }}>
                       <span className="absolute -top-[5px] -left-[5px] size-2 rounded-full bg-primary" />
                     </span>
                   )}
