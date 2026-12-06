@@ -1098,6 +1098,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/untis/elements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The classes, teachers and rooms whose timetables the user may open, live from WebUntis (kept a day). */
+        get: operations["elements"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/untis/schools": {
         parameters: {
             query?: never;
@@ -1107,6 +1124,23 @@ export interface paths {
         };
         /** Finds a school for the WebUntis login. */
         get: operations["schools"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/untis/week": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One week of a timetable, live from WebUntis (kept 15 minutes). */
+        get: operations["week"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2012,6 +2046,20 @@ export interface components {
         };
         /** @enum {string} */
         "untis.DayStatus": "open" | "partial" | "excused";
+        "untis.Element": {
+            /** Format: int64 */
+            id: number;
+            /** @description The full name; the short one when WebUntis has none. */
+            long: string;
+            /** @description The short name, e.g. `4AHIF`, a teacher's code or a room number. */
+            name: string;
+        };
+        /** @description The timetables the user may open. */
+        "untis.Elements": {
+            classes: components["schemas"]["untis.Element"][];
+            rooms: components["schemas"]["untis.Element"][];
+            teachers: components["schemas"]["untis.Element"][];
+        };
         "untis.Exam": {
             /** Format: date */
             date: string;
@@ -2044,6 +2092,28 @@ export interface components {
             subject: string;
             text: string;
         };
+        "untis.Lesson": {
+            classes: components["schemas"]["untis.Ref"][];
+            /** Format: date */
+            date: string;
+            /** Format: int32 */
+            end: number;
+            /** @description WebUntis' texts on the lesson, joined. */
+            note: string;
+            rooms: components["schemas"]["untis.Ref"][];
+            /**
+             * Format: int32
+             * @description Minutes since midnight.
+             */
+            start: number;
+            state: components["schemas"]["untis.LessonState"];
+            /** @description The WebUntis code, empty for events without a subject. */
+            subject: string;
+            subjectLong: string;
+            teachers: components["schemas"]["untis.Ref"][];
+        };
+        /** @enum {string} */
+        "untis.LessonState": "normal" | "cancelled" | "changed" | "exam" | "event";
         "untis.LoginInfo": {
             connected: boolean;
             place: string;
@@ -2070,6 +2140,15 @@ export interface components {
         };
         "untis.Reason": {
             reason?: string;
+        };
+        /** @description A class, teacher or room of a lesson. */
+        "untis.Ref": {
+            /** Format: int64 */
+            id: number;
+            long: string;
+            name: string;
+            /** @description The one this replaces, e.g. the regular teacher of a substitution. */
+            was?: string | null;
         };
         /** @description A school of the public WebUntis school search, as the login form takes it. */
         "untis.School": {
@@ -2133,6 +2212,14 @@ export interface components {
             lastError?: string | null;
             lastSync?: string | null;
             stale: boolean;
+        };
+        "untis.Week": {
+            /** @description By date and start. */
+            lessons: components["schemas"]["untis.Lesson"][];
+            /** Format: date */
+            monday: string;
+            /** @description The opened timetable's name. */
+            name: string;
         };
         "uploads.Upload": {
             /** @description For `add` of a Moodle submission or publication change, or `files` of a mail. */
@@ -3986,6 +4073,26 @@ export interface operations {
             default: components["responses"]["ErrorBody"];
         };
     };
+    elements: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["untis.Elements"];
+                };
+            };
+            default: components["responses"]["ErrorBody"];
+        };
+    };
     schools: {
         parameters: {
             query: {
@@ -4004,6 +4111,32 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["untis.Schools"];
+                };
+            };
+            default: components["responses"]["ErrorBody"];
+        };
+    };
+    week: {
+        parameters: {
+            query: {
+                kind: "me" | "class" | "teacher" | "room";
+                /** @description The class, teacher or room id from `/api/v1/untis/elements`; not needed for `me`. */
+                id?: number;
+                /** @description Any day of the week, YYYY-MM-DD; this week when left out. */
+                date?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["untis.Week"];
                 };
             };
             default: components["responses"]["ErrorBody"];

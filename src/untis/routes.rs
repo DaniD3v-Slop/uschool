@@ -19,6 +19,7 @@ use super::{
     iso_date,
     model::{Group, Semester, Stats},
     pick_range, today,
+    week::{Elements, Kind, Week},
 };
 use crate::{
     App,
@@ -32,6 +33,8 @@ pub fn routes() -> OpenApiRouter<App> {
     OpenApiRouter::new()
         .routes(routes!(days))
         .routes(routes!(agenda))
+        .routes(routes!(elements))
+        .routes(routes!(week))
         .routes(routes!(sync))
         .routes(routes!(set_reason))
         .routes(routes!(letter))
@@ -88,6 +91,37 @@ async fn agenda(State(app): State<App>, user: UserId) -> Result<Response> {
     let empty = Agenda::default();
     let agenda = snap.as_ref().map_or(&empty, |s| &s.agenda);
     Ok(Json(AgendaView { sync, agenda }).into_response())
+}
+
+/// The classes, teachers and rooms whose timetables the user may open, live from WebUntis (kept a day).
+#[utoipa::path(get, path = "/api/v1/untis/elements", responses((status = 200, body = Elements)))]
+async fn elements(State(app): State<App>, user: UserId) -> Result<Json<Arc<Elements>>> {
+    Ok(Json(app.untis.elements(user).await?))
+}
+
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+struct WeekQuery {
+    #[param(inline)]
+    kind: Kind,
+    /// The class, teacher or room id from `/api/v1/untis/elements`; not needed for `me`.
+    #[serde(default)]
+    id: i64,
+    /// Any day of the week, YYYY-MM-DD; this week when left out.
+    date: Option<String>,
+}
+
+/// One week of a timetable, live from WebUntis (kept 15 minutes).
+#[utoipa::path(get, path = "/api/v1/untis/week", params(WeekQuery), responses((status = 200, body = Week)))]
+async fn week(State(app): State<App>, user: UserId, Query(q): Query<WeekQuery>) -> Result<Json<Arc<Week>>> {
+    let date = match q.date.as_deref() {
+        Some(d) => iso_date(d).ok_or_else(|| Error::bad("A date as YYYY-MM-DD"))?,
+        None => today(),
+    };
+    if (date - today()).get_days().abs() > 400 || (q.kind != Kind::Me && q.id <= 0) {
+        return Err(Error::bad_id());
+    }
+    Ok(Json(app.untis.week(user, q.kind, q.id, date).await?))
 }
 
 #[derive(Deserialize, IntoParams)]

@@ -7,6 +7,7 @@ pub mod letter;
 pub mod model;
 mod pull;
 pub mod routes;
+pub mod week;
 
 use std::{
     collections::HashMap,
@@ -14,7 +15,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use jiff::{Timestamp, civil::Date, tz::TimeZone};
+use jiff::{Timestamp, ToSpan, civil::Date, tz::TimeZone};
 use postgres_types::ToSql;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
@@ -224,6 +225,10 @@ pub struct Untis {
     models: moka::sync::Cache<UserId, Arc<Snapshot>>,
     /// School searches by query: schools rarely change, and typing must not reach WebUntis on every letter.
     schools: moka::future::Cache<String, Arc<Schools>>,
+    /// The classes, teachers and rooms each user may open, kept a day.
+    elements: moka::future::Cache<UserId, Arc<week::Elements>>,
+    /// Weeks by user, timetable and Monday, kept 15 minutes.
+    weeks: moka::future::Cache<(UserId, week::Kind, i64, Date), Arc<week::Week>>,
 }
 
 impl Untis {
@@ -240,6 +245,8 @@ impl Untis {
             users: Arc::default(),
             models: moka::sync::Cache::builder().max_capacity(256).time_to_idle(Duration::from_secs(3600)).build(),
             schools: moka::future::Cache::builder().max_capacity(2000).time_to_live(Duration::from_secs(86400)).build(),
+            elements: moka::future::Cache::builder().max_capacity(256).time_to_live(Duration::from_secs(86400)).build(),
+            weeks: moka::future::Cache::builder().max_capacity(4000).time_to_live(Duration::from_secs(900)).build(),
         })
     }
 
@@ -460,18 +467,83 @@ impl Untis {
                            WHERE user_id = $1";
                 self.db.conn().await?.execute(sql, &[&user, &raw.to_string(), &fetched]).await?;
             }
-            Err(UntisError::Rejected(_)) => {
-                self.update(user, "blocked_login = $2", &login.hash()).await?;
-                self.update(user, "last_error = $2", &"WebUntis rejects the stored login").await?;
-            }
-            Err(UntisError::Refused(_, message)) => {
-                self.update(user, "blocked_login = $2", &login.hash()).await?;
-                let error = format!("WebUntis refuses the stored login: {message}");
-                self.update(user, "last_error = $2", &error).await?;
-            }
-            Err(e) => self.update(user, "last_error = $2", &e.to_string()).await?,
+            Err(e) => self.failed(user, &login, &e).await?,
         }
         self.status(user).await
+    }
+
+    /// Notes a failed WebUntis session; a refused login blocks the stored one until the user saves it again.
+    async fn failed(&self, user: UserId, login: &Login, e: &UntisError) -> Result<()> {
+        match e {
+            UntisError::Rejected(_) => {
+                self.update(user, "blocked_login = $2", &login.hash()).await?;
+                self.update(user, "last_error = $2", &"WebUntis rejects the stored login").await
+            }
+            UntisError::Refused(_, message) => {
+                self.update(user, "blocked_login = $2", &login.hash()).await?;
+                let error = format!("WebUntis refuses the stored login: {message}");
+                self.update(user, "last_error = $2", &error).await
+            }
+            e => self.update(user, "last_error = $2", &e.to_string()).await,
+        }
+    }
+
+    /// One live read in its own session, one at a time per user, never with a blocked login.
+    async fn read(&self, user: UserId, what: week::Read) -> Result<serde_json::Value> {
+        let busy = self.state(user).busy.clone().lock_owned().await;
+        let login = match self.login(user).await? {
+            Some(l) if !self.status(user).await?.blocked => l,
+            _ => return Err(Error::not_connected(Service::Untis, "Connect WebUntis in Settings")),
+        };
+
+        // Runs to the end even when the request goes away, so the WebUntis session is always logged out.
+        let this = self.clone();
+        tokio::spawn(async move {
+            let _busy = busy;
+            let read = match this.session(&login).await {
+                Ok(mut s) => {
+                    let out = week::read(&mut s, what, today()).await;
+                    s.logout().await;
+                    out
+                }
+                Err(e) => Err(e),
+            };
+            match read {
+                Ok(v) => Ok(v),
+                Err(e @ (UntisError::Rejected(_) | UntisError::Refused(..))) => {
+                    this.failed(user, &login, &e).await?;
+                    Err(Error::not_connected(Service::Untis, e.to_string()))
+                }
+                Err(e) => Err(Error::upstream(Service::Untis, 502, e.to_string())),
+            }
+        })
+        .await
+        .map_err(|e| Error::Internal(std::io::Error::other(e)))?
+    }
+
+    /// The classes, teachers and rooms whose timetables the user may open.
+    pub async fn elements(&self, user: UserId) -> Result<Arc<week::Elements>> {
+        if let Some(hit) = self.elements.get(&user).await {
+            return Ok(hit);
+        }
+        let found = Arc::new(week::elements(&self.read(user, week::Read::Elements).await?));
+        self.elements.insert(user, found.clone()).await;
+        Ok(found)
+    }
+
+    /// The week holding `date` of the own timetable or another one.
+    pub async fn week(&self, user: UserId, kind: week::Kind, id: i64, date: Date) -> Result<Arc<week::Week>> {
+        let id = if kind == week::Kind::Me { 0 } else { id };
+        let monday =
+            date.checked_sub(i64::from(date.weekday().to_monday_zero_offset()).days()).expect("dates stay in range");
+        let key = (user, kind, id, monday);
+        if let Some(hit) = self.weeks.get(&key).await {
+            return Ok(hit);
+        }
+        let raw = self.read(user, week::Read::Week(kind, id, monday)).await?;
+        let found = Arc::new(week::week(&raw, monday));
+        self.weeks.insert(key, found.clone()).await;
+        Ok(found)
     }
 
     async fn update(&self, user: UserId, set: &str, value: &(dyn ToSql + Sync)) -> Result<()> {

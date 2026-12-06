@@ -188,6 +188,8 @@ names the days), `400 login_refused` (detail says why: rejected, school not foun
 |---|---|
 | `GET /api/v1/untis/absences` | `{sync, name, klasse, days}`; a day has `date, status (excused, partial, open), reason, exportedAt, absences[]` |
 | `GET /api/v1/untis/agenda` | `{sync, agenda: {lessons, homework, exams}}` from the last sync: the lessons of this and next week (`date, start, end, subject, subjectLong, teachers, rooms, cancelled, changed, note`, times in minutes), homework given in the last two weeks (`id, subject, given, due, text, remark, completed`) and exams of the next 90 days (`id, date, start, end, subject, name, kind, rooms, text`); a part the school does not show students stays empty |
+| `GET /api/v1/untis/elements` | `{classes, teachers, rooms}` whose timetables the user may open (`id, name, long`), live from WebUntis' week view, kept a day; a list the school hides stays empty |
+| `GET /api/v1/untis/week?kind=me,class,teacher,room&id=&date=` | the week holding `date` (default today, at most 400 days away) of that timetable, live and kept 15 min: `{name, monday, lessons}`, a lesson `date, start, end, subject, subjectLong, classes, teachers, rooms, state (normal, cancelled, changed, exam, event), note`, each class, teacher and room `id, name, long, was` (`was`: whom a substitution replaces); `409 not_connected` without a usable login |
 | `POST /api/v1/untis/absences/sync?force=` | pulls WebUntis when the data is older than 30 min (force: now, at most once a minute); returns `sync` |
 | `PUT /api/v1/untis/absences/{date}/reason` | `{reason}`: the own reason of a day (goes into the letter), 204 |
 | `POST /api/v1/untis/absences/letter` | `{dates}` -> the Entschuldigung PDF; every day needs a reason; marks the days exported |

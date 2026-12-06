@@ -2517,6 +2517,26 @@
         }
       }
     },
+    "/api/v1/untis/elements": {
+      "get": {
+        "summary": "The classes, teachers and rooms whose timetables the user may open, live from WebUntis (kept a day).",
+        "operationId": "elements",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/untis.Elements"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ErrorBody"
+          }
+        }
+      }
+    },
     "/api/v1/untis/schools": {
       "get": {
         "summary": "Finds a school for the WebUntis login.",
@@ -2538,6 +2558,62 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/untis.Schools"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ErrorBody"
+          }
+        }
+      }
+    },
+    "/api/v1/untis/week": {
+      "get": {
+        "summary": "One week of a timetable, live from WebUntis (kept 15 minutes).",
+        "operationId": "week",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Whose timetable: `me` needs no id.",
+              "enum": [
+                "me",
+                "class",
+                "teacher",
+                "room"
+              ]
+            }
+          },
+          {
+            "name": "id",
+            "in": "query",
+            "description": "The class, teacher or room id from `/api/v1/untis/elements`; not needed for `me`.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "date",
+            "in": "query",
+            "description": "Any day of the week, YYYY-MM-DD; this week when left out.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/untis.Week"
                 }
               }
             }
@@ -5821,6 +5897,57 @@
           "excused"
         ]
       },
+      "untis.Element": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "long"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "long": {
+            "type": "string",
+            "description": "The full name; the short one when WebUntis has none."
+          },
+          "name": {
+            "type": "string",
+            "description": "The short name, e.g. `4AHIF`, a teacher's code or a room number."
+          }
+        }
+      },
+      "untis.Elements": {
+        "type": "object",
+        "description": "The timetables the user may open.",
+        "required": [
+          "classes",
+          "teachers",
+          "rooms"
+        ],
+        "properties": {
+          "classes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/untis.Element"
+            }
+          },
+          "rooms": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/untis.Element"
+            }
+          },
+          "teachers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/untis.Element"
+            }
+          }
+        }
+      },
       "untis.Exam": {
         "type": "object",
         "required": [
@@ -5928,6 +6055,78 @@
           }
         }
       },
+      "untis.Lesson": {
+        "type": "object",
+        "required": [
+          "date",
+          "start",
+          "end",
+          "subject",
+          "subjectLong",
+          "classes",
+          "teachers",
+          "rooms",
+          "state",
+          "note"
+        ],
+        "properties": {
+          "classes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/untis.Ref"
+            }
+          },
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "end": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "note": {
+            "type": "string",
+            "description": "WebUntis' texts on the lesson, joined."
+          },
+          "rooms": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/untis.Ref"
+            }
+          },
+          "start": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Minutes since midnight."
+          },
+          "state": {
+            "$ref": "#/components/schemas/untis.LessonState"
+          },
+          "subject": {
+            "type": "string",
+            "description": "The WebUntis code, empty for events without a subject."
+          },
+          "subjectLong": {
+            "type": "string"
+          },
+          "teachers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/untis.Ref"
+            }
+          }
+        }
+      },
+      "untis.LessonState": {
+        "type": "string",
+        "enum": [
+          "normal",
+          "cancelled",
+          "changed",
+          "exam",
+          "event"
+        ]
+      },
       "untis.LoginInfo": {
         "type": "object",
         "required": [
@@ -6010,6 +6209,34 @@
         "properties": {
           "reason": {
             "type": "string"
+          }
+        }
+      },
+      "untis.Ref": {
+        "type": "object",
+        "description": "A class, teacher or room of a lesson.",
+        "required": [
+          "id",
+          "name",
+          "long"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "long": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "was": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The one this replaces, e.g. the regular teacher of a substitution."
           }
         }
       },
@@ -6213,6 +6440,31 @@
           },
           "stale": {
             "type": "boolean"
+          }
+        }
+      },
+      "untis.Week": {
+        "type": "object",
+        "required": [
+          "name",
+          "monday",
+          "lessons"
+        ],
+        "properties": {
+          "lessons": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/untis.Lesson"
+            },
+            "description": "By date and start."
+          },
+          "monday": {
+            "type": "string",
+            "format": "date"
+          },
+          "name": {
+            "type": "string",
+            "description": "The opened timetable's name."
           }
         }
       },

@@ -267,6 +267,26 @@ impl<'a> Session<'a> {
         Ok(data(self.rest("exams", "api/exams", &q, None).await?, "exams"))
     }
 
+    /// The classes (1), teachers (2) or rooms (4) whose timetables the user may see, as the week view lists them.
+    pub async fn elements(&mut self, kind: i64, date: Date) -> Result<Value, Error> {
+        let q = [("type", kind.to_string()), ("date", date.to_string())];
+        Ok(self.rest("pageconfig", "api/public/timetable/weekly/pageconfig", &q, None).await?["data"]["elements"]
+            .take())
+    }
+
+    /// The week of one element (1 class, 2 teacher, 4 room, 5 student) that holds `date`, as the week view shows it:
+    /// `elements` names everyone in it, `elementPeriods` holds the lessons by element id.
+    pub async fn week(&mut self, kind: i64, id: i64, date: Date) -> Result<Value, Error> {
+        let q = [
+            ("elementType", kind.to_string()),
+            ("elementId", id.to_string()),
+            ("date", date.to_string()),
+            ("formatId", "1".to_owned()),
+        ];
+        Ok(self.rest("weekly/data", "api/public/timetable/weekly/data", &q, None).await?["data"]["result"]["data"]
+            .take())
+    }
+
     /// The signed-in person's display name from the web UI's app data.
     pub async fn display_name(&mut self) -> Result<Value, Error> {
         let token = self.token().await?;
