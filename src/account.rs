@@ -9,8 +9,9 @@ use utoipa_axum::{router::OpenApiRouter, routes};
 use crate::{
     App,
     auth::{IDLE, Session},
+    connections,
     db::{UserId, now},
-    error::{Error, Result},
+    error::{Error, Result, Service},
     extract::Path,
     search,
 };
@@ -89,10 +90,9 @@ async fn delete_account(State(app): State<App>, jar: CookieJar, user: UserId) ->
         Ok(tx.commit().await?)
     };
     purge().await?;
-    app.ms.get(user).await?.logout().await?;
-    app.untis.forget(user).await?;
-    app.moodle.forget(user).await?;
-    app.books.forget(user).await?;
+    for service in [Service::Microsoft, Service::Untis, Service::Moodle, Service::Digi4school] {
+        connections::forget(&app, user, service).await?;
+    }
     purge().await?;
     for dir in ["uploads", "books"] {
         match tokio::fs::remove_dir_all(app.config.data_dir.join(dir).join(user.0.to_string())).await {

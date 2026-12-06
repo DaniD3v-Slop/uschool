@@ -107,13 +107,18 @@ fn input<T: DeserializeOwned>(body: Value) -> Result<T> {
     responses((status = 204, description = "Forgotten"))
 )]
 async fn disconnect(State(app): State<App>, user: UserId, Path(service): Path<Service>) -> Result<StatusCode> {
-    match service {
-        Service::Microsoft => app.ms.get(user).await?.logout().await?,
-        Service::Untis => app.untis.forget(user).await?,
-        Service::Moodle => app.moodle.forget(user).await?,
-        Service::Digi4school => app.books.forget(user).await?,
-    }
+    forget(&app, user, service).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Drops the login to `service` and what the cache holds from it.
+pub async fn forget(app: &App, user: UserId, service: Service) -> Result<()> {
+    match service {
+        Service::Microsoft => app.ms.get(user).await?.logout().await,
+        Service::Untis => app.untis.forget(user).await,
+        Service::Moodle => app.moodle.forget(user).await,
+        Service::Digi4school => app.books.forget(user).await,
+    }
 }
 
 /// Starts a Microsoft device login; `/api/v1/me` shows how it goes.
