@@ -52,9 +52,7 @@ export function SearchPage() {
       )}
       {found.error ? (
         <ErrorView error={found.error} retry={() => void found.refetch()} />
-      ) : term.trim().length < 2 ? (
-        <p className="mt-6 text-sm text-muted-foreground">Finds files and assignments of your Teams classes and Moodle courses by name and text, and pages of your books.</p>
-      ) : found.isPending ? (
+      ) : term.trim().length < 2 ? null : found.isPending ? (
         <Loader2 className="mx-auto mt-10 animate-spin text-muted-foreground" />
       ) : hits.length === 0 ? (
         <p className="mt-6 text-sm text-muted-foreground">Nothing found.</p>

@@ -1,5 +1,6 @@
 // The shortcuts every page has, and the `?` overlay listing all current ones (AI-written).
 import { useNavigate } from '@tanstack/react-router'
+import { Section } from '@/components/Section'
 import { useQueryClient } from '@tanstack/react-query'
 import { X } from 'lucide-react'
 import { useState } from 'react'
@@ -77,8 +78,7 @@ function ShortcutHelp({ onClose }: { onClose: () => void }) {
           </Button>
         </div>
         {groups.map((g) => (
-          <section key={g} className="mb-4">
-            <h3 className="mb-1.5 text-xs font-medium text-muted-foreground uppercase">{g}</h3>
+          <Section key={g} title={g} className="mb-4">
             <ul className="space-y-1">
               {all
                 .filter((s) => s.group === g && s.keys !== 'Escape')
@@ -89,7 +89,7 @@ function ShortcutHelp({ onClose }: { onClose: () => void }) {
                   </li>
                 ))}
             </ul>
-          </section>
+          </Section>
         ))}
       </div>
     </div>

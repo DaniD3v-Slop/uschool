@@ -1,7 +1,8 @@
 import { Link } from '@tanstack/react-router'
+import { Section } from '@/components/Section'
 import { useMemo, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ChevronRight, Eye, EyeOff, Plus, Sparkles, Trash2 } from 'lucide-react'
+import { ChevronRight, Eye, EyeOff, Plus, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { ErrorView } from '@/components/ErrorView'
 import { SearchField } from '@/components/SearchField'
@@ -92,7 +93,7 @@ export function SubjectsPage() {
         <h1 className="flex-1 text-xl font-semibold">Subjects</h1>
         {proposals.length > 0 && (
           <Button variant="ghost" size="sm" onClick={() => void addAll()} title="One subject per WebUntis code, with the courses and books whose names fit">
-            <Sparkles /> Add {proposals.length} from WebUntis
+            Add {proposals.length} from WebUntis
           </Button>
         )}
         <Button variant="ghost" size="sm" asChild>
@@ -129,7 +130,7 @@ export function SubjectsPage() {
       </ul>
       {hidden.length > 0 && (
         <>
-          <button className="mt-4 mb-1.5 flex items-center gap-1 text-xs font-medium text-muted-foreground uppercase hover:text-foreground" onClick={() => setShowHidden(!showHidden)} aria-expanded={showHidden}>
+          <button className="mt-4 mb-1.5 flex items-center gap-1 text-sm font-medium text-muted-foreground hover:text-foreground" onClick={() => setShowHidden(!showHidden)} aria-expanded={showHidden}>
             <ChevronRight className={cn('size-3.5 transition-transform', (showHidden || t) && 'rotate-90')} /> Hidden {hidden.length}
           </button>
           {(showHidden || t) && (
@@ -248,8 +249,7 @@ export function Editor({
         const items = shown(kind)
         if (!items.length) return null
         return (
-          <section key={kind}>
-            <h3 className="mb-1.5 text-xs font-medium text-muted-foreground uppercase">{title}</h3>
+          <Section key={kind} title={title}>
             <div className="flex flex-wrap gap-1.5">
               {items.slice(0, 40).map((p) => {
                 const other = owner(p)
@@ -272,7 +272,7 @@ export function Editor({
                 )
               })}
             </div>
-          </section>
+          </Section>
         )
       })}
       <div className="flex gap-2">

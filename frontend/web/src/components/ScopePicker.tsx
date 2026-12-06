@@ -43,7 +43,7 @@ export function ScopePicker({ offered, picked, onChange }: { offered: Scope[]; p
                 <label key={s} className="flex items-center gap-2 text-sm">
                   <Box checked={picked.includes(s)} onChange={(v) => set([s], v)} />
                   <span className={cn('flex-1', !picked.includes(s) && 'text-muted-foreground')}>{SCOPE_TEXT[s]}</span>
-                  {WRITE_SCOPES.has(s) && <span className="rounded-sm bg-amber-500/15 px-1.5 text-[10px] font-medium text-amber-400 uppercase">Changes</span>}
+                  {WRITE_SCOPES.has(s) && <span className="rounded-sm bg-amber-500/15 px-1.5 text-[11px] font-medium text-amber-400">Changes</span>}
                 </label>
               ))}
             </div>

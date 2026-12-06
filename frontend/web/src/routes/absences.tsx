@@ -176,7 +176,7 @@ function DaysTab({ days, syncing }: { days: AbsenceDay[]; syncing: boolean }) {
         ))}
       </div>
       {selected.size > 0 && (
-        <div className="sticky -bottom-3 -mx-3 mt-3 flex items-center gap-2 border-t border-border bg-background/90 px-5 py-3 backdrop-blur md:-bottom-6 md:-mx-6 md:px-8">
+        <div className="sticky -bottom-3 -mx-3 mt-3 flex items-center gap-2 border-t border-border bg-background px-5 py-3 md:-bottom-6 md:-mx-6 md:px-8">
           <span className="flex-1 text-sm">{selected.size === 1 ? '1 day' : `${selected.size} days`}</span>
           <Button variant="ghost" onClick={() => setSelected(new Set())}>
             Clear

@@ -167,7 +167,7 @@ function Cell({
     >
       {isExam && (
         <p className="mb-0.5 flex min-w-0 items-center gap-1.5">
-          <span className="rounded-sm bg-primary px-1 text-[10px] leading-4 font-semibold text-primary-foreground uppercase">Exam</span>
+          <span className="rounded-sm bg-primary px-1 text-[11px] leading-4 font-semibold text-primary-foreground">Exam</span>
           {exam?.kind && <span className="truncate font-medium text-primary">{exam.kind}</span>}
         </p>
       )}

@@ -1,5 +1,6 @@
 // One subject's page (AI-written): its lessons, exams, homework, open work, attendance, courses and books in one place.
 import { Link, useNavigate, useParams } from '@tanstack/react-router'
+import { Section } from '@/components/Section'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { BookOpen, ChevronLeft, Pencil } from 'lucide-react'
 import { useState } from 'react'
@@ -23,14 +24,6 @@ import { Teachers } from '@/components/Teachers'
 const when = new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })
 const day = (iso: string) => when.format(new Date(`${iso}T12:00`))
 
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <section className="mt-6">
-      <h2 className="mb-2 text-xs font-medium text-muted-foreground uppercase">{title}</h2>
-      {children}
-    </section>
-  )
-}
 
 /** The subject's next lessons of this and the next week, from the own timetable. */
 function Lessons({ s }: { s: Subject }) {
@@ -135,18 +128,18 @@ export function SubjectPage() {
       )}
 
       {s.untis.length > 0 && (
-        <Section title="Lessons">
+        <Section title="Lessons" className="mt-6">
           <Lessons s={s} />
         </Section>
       )}
       {s.untis.length > 0 && (
-        <Section title="Teachers">
+        <Section title="Teachers" className="mt-6">
           <Teachers subject={s} />
         </Section>
       )}
 
       {(exams.length > 0 || homework.length > 0) && (
-        <Section title="Exams and homework">
+        <Section title="Exams and homework" className="mt-6">
           <ul className="space-y-1.5 text-sm">
             {exams.map((e) => (
               <li key={`e${e.id}`} className="flex gap-3">
@@ -169,7 +162,7 @@ export function SubjectPage() {
       )}
 
       {s.courses.length > 0 && (
-        <Section title="Open work">
+        <Section title="Open work" className="mt-6">
           {tasks.isPending ? (
             <Skeleton className="h-16 rounded-lg" />
           ) : work.length ? (
@@ -187,7 +180,7 @@ export function SubjectPage() {
       )}
 
       {stats.map((r) => (
-        <Section key={r.subject} title="Attendance this semester">
+        <Section key={r.subject} title="Attendance this semester" className="mt-6">
           <p className="text-sm">
             <span className="font-semibold tabular-nums">{r.percent == null ? '-' : `${Math.round(r.percent)} %`}</span>
             <span className="text-muted-foreground">
@@ -202,7 +195,7 @@ export function SubjectPage() {
       ))}
 
       {(ownCourses.length > 0 || ownBooks.length > 0) && (
-        <Section title="Courses and books">
+        <Section title="Courses and books" className="mt-6">
           <ul className="flex flex-wrap gap-2">
             {ownCourses.map((c) => {
               const to = courseLink(c)

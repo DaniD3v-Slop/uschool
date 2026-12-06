@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Section } from '@/components/Section'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ChevronRight } from 'lucide-react'
@@ -36,8 +37,7 @@ export function SettingsPage() {
       <Group title="Subjects">
         <Link to="/subjects" className="flex items-center gap-3 p-4 transition-colors hover:bg-white/5">
           <span className="min-w-0 flex-1">
-            <span className="block font-medium">Subjects</span>
-            <span className="block text-sm text-muted-foreground">Names, colors and what belongs to each</span>
+            <span className="block font-medium">Edit subjects</span>
           </span>
           <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
         </Link>
@@ -70,7 +70,7 @@ function SearchIndex() {
   return (
     <Group title="Search">
       <Count label="Files read" done={s.read + s.empty} of={s.read + s.empty + s.waiting} />
-      {s.texts != null && s.embedded != null && <Count label="Texts indexed by meaning" done={s.embedded} of={s.texts} />}
+      {s.texts != null && s.embedded != null && <Count label="Texts indexed" done={s.embedded} of={s.texts} />}
       <div className="flex items-center gap-3 p-4">
         <span className="flex-1 font-medium">Last sync</span>
         <span className="text-sm text-muted-foreground">{s.syncing ? 'Running' : s.synced_at ? shortTime(new Date(s.synced_at * 1000).toISOString()) : 'Never'}</span>
@@ -91,10 +91,9 @@ function Count({ label, done, of }: { label: string; done: number; of: number })
 /** A titled card of rows. */
 function Group({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <section className="mb-6">
-      <h2 className="mb-2 px-1 text-sm font-medium text-muted-foreground">{title}</h2>
+    <Section title={title} className="mb-6">
       <div className="divide-y divide-border overflow-hidden rounded-xl bg-card">{children}</div>
-    </section>
+    </Section>
   )
 }
 
