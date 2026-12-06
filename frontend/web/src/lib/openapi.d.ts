@@ -996,6 +996,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/teachers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The school's teachers, each with the school account of exactly the same name. */
+        get: operations["list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/untis/absences": {
         parameters: {
             query?: never;
@@ -1985,6 +2002,15 @@ export interface components {
             subjects: components["schemas"]["subjects.Subject"][];
             /** @description Every WebUntis subject of this school year's timetable, by code. */
             untis: components["schemas"]["subjects.Code"][];
+        };
+        "teachers.Teacher": {
+            address?: string | null;
+            /** @description The WebUntis code. */
+            code: string;
+            /** @description Forename and surname where WebUntis gives them, else what it shows instead. */
+            name: string;
+            /** @description The school account's user id, as in `/api/v1/microsoft/people`. */
+            person?: string | null;
         };
         "untis.Absence": {
             /** Format: date */
@@ -3933,6 +3959,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Page_Task"];
+                };
+            };
+            default: components["responses"]["ErrorBody"];
+        };
+    };
+    list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["teachers.Teacher"][];
                 };
             };
             default: components["responses"]["ErrorBody"];

@@ -2337,6 +2337,29 @@
         }
       }
     },
+    "/api/v1/teachers": {
+      "get": {
+        "summary": "The school's teachers, each with the school account of exactly the same name.",
+        "operationId": "list",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/teachers.Teacher"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ErrorBody"
+          }
+        }
+      }
+    },
     "/api/v1/untis/absences": {
       "get": {
         "summary": "The absences from the last sync, by day.",
@@ -5651,6 +5674,36 @@
               "$ref": "#/components/schemas/subjects.Code"
             },
             "description": "Every WebUntis subject of this school year's timetable, by code."
+          }
+        }
+      },
+      "teachers.Teacher": {
+        "type": "object",
+        "required": [
+          "code",
+          "name"
+        ],
+        "properties": {
+          "address": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "code": {
+            "type": "string",
+            "description": "The WebUntis code."
+          },
+          "name": {
+            "type": "string",
+            "description": "Forename and surname where WebUntis gives them, else what it shows instead."
+          },
+          "person": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The school account's user id, as in `/api/v1/microsoft/people`."
           }
         }
       },

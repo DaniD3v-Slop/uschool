@@ -21,6 +21,7 @@ pub mod search;
 pub mod store;
 pub mod subjects;
 pub mod tasks;
+pub mod teachers;
 pub mod untis;
 pub mod uploads;
 pub mod web;
@@ -132,6 +133,7 @@ pub fn router(app: App) -> Router {
         .merge(tasks::routes())
         .merge(courses::routes())
         .merge(subjects::routes())
+        .merge(teachers::routes())
         .merge(file::routes())
         .merge(uploads::routes())
         .merge(oauth::api_routes())

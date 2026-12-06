@@ -98,3 +98,62 @@ impl Microsoft {
         id.filter(|id| id.starts_with("19:")).ok_or_else(|| Error::upstream(Service::Microsoft, 502, "No chat id"))
     }
 }
+
+/// The school account with exactly a given name.
+#[derive(Clone)]
+pub struct Named {
+    pub id: String,
+    pub address: String,
+}
+
+impl Microsoft {
+    /// For each full name the one account on the own school's mail domain with exactly that name, forename or surname
+    /// first, else none.
+    pub async fn named(&self, names: &[String]) -> Result<Vec<Option<Named>>> {
+        let Some(domain) = self.me().await?.mail.and_then(|m| m.rsplit_once('@').map(|(_, d)| d.to_lowercase())) else {
+            return Ok(vec![None; names.len()]);
+        };
+
+        let mut out = Vec::with_capacity(names.len());
+        for chunk in names.chunks(20) {
+            let requests: Vec<Value> = chunk
+                .iter()
+                .enumerate()
+                .map(|(n, name)| {
+                    let rev = name.rsplit_once(' ').map(|(f, l)| format!("{l} {f}")).unwrap_or_default();
+                    let filter = format!("displayName eq '{}' or displayName eq '{}'", name.replace('\'', "''"), rev.replace('\'', "''"));
+                    let filter = utf8_percent_encode(&filter, NON_ALPHANUMERIC);
+                    json!({"id": n.to_string(), "method": "GET", "url": format!("/users?$filter={filter}&$select=id,mail&$top=10")})
+                })
+                .collect();
+            let res = self.bearer(Method::POST, self.graph_url(&["$batch"], None)).await?;
+            let body: Value = res.json(&json!({"requests": requests})).send().await?.json_capped().await?;
+
+            let mut found = vec![None; chunk.len()];
+            for r in body["responses"].as_array().into_iter().flatten() {
+                let Some(slot) = r["id"].as_str().and_then(|i| i.parse::<usize>().ok()).and_then(|i| found.get_mut(i))
+                else {
+                    continue;
+                };
+                if r["status"] != 200 {
+                    tracing::warn!(status = %r["status"], code = %r["body"]["error"]["code"], "directory lookup failed");
+                    continue;
+                }
+                let hits: Vec<Named> = r["body"]["value"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|u| {
+                        Some(Named { id: u["id"].as_str()?.to_owned(), address: u["mail"].as_str()?.to_owned() })
+                    })
+                    .filter(|u| u.address.rsplit_once('@').is_some_and(|(_, d)| d.eq_ignore_ascii_case(&domain)))
+                    .collect();
+                if let [one] = &hits[..] {
+                    *slot = Some(one.clone());
+                }
+            }
+            out.extend(found);
+        }
+        Ok(out)
+    }
+}
