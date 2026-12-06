@@ -217,6 +217,58 @@ AI-written (fullslop mode).
     FTS5 search behind `GET /api/v1/search` and the MCP `search`; (2) the extractor service; (3) the embedder in
     profile `rag`, the store measurement and the eval; (4) mail and chats, each off by default.
 
+## Redesign around subjects (2026-12-06)
+
+### Goals (from the user)
+
+- An actual redesign that makes the website more intuitive, not a reskin; today it looks AI-made and has too many
+  buttons that do the same thing (2026-12-03).
+- Keep the new look: warm graphite, one yellow accent, IBM Plex, text tabs (2026-12-03).
+- WebUntis homework and upcoming exams, the timetable and the time till the next lesson (2026-12-03).
+- The timetable is its own page, not the start page. It is a full WebUntis client: other timetables such as
+  teachers', lesson details on click, own colors for lessons (2026-12-04).
+- One uniform way to say which Moodle course, Teams class and so on belong to a lesson (2026-12-04), as part of a
+  bigger redesign that unifies subjects across every service (2026-12-06).
+- Ideas to keep in view (2026-12-06):
+  - Each subject's color shows everywhere the subject appears, e.g. a chat with its teacher.
+  - Keyboard shortcuts for almost every action, shown in the interface next to what they do, like the ZITADEL
+    console.
+  - Maybe unify mail and Teams chats, although mail is not chat; look at prior art first.
+  - An overview of everything for one subject, and a shortcut that opens it for the current lesson.
+  - Search bars wherever they make sense: people to write to, subjects, WebUntis classes, teachers and rooms, and
+    so on.
+- Mail becomes chat: an Outlook thread (its conversation) is one chat; a message shows its recipient list only
+  where it differs from the one before; replying lets the user pick the recipients (2026-12-06).
+
+### Proposals (fullslop, not confirmed by the user)
+
+- A subject is the user's own: a name, a color, one or more WebUntis subject codes, any Moodle courses, Teams
+  classes and books. It replaces the absence page's subject groups, whose rows carry over. Each code and course
+  belongs to one subject at most. A setup table prefilled by name matching links them once.
+- Table `subjects (id, user_id, name, color, untis text[], courses text[], books text[], position)` in a new
+  migration that copies `subject_groups`.
+- Navigation: Timetable, Subjects (replaces Courses), Assignments, Chats, Mail, Absences, Settings. Search moves
+  into Ctrl+K only, books into each subject's materials. `/` opens the timetable.
+- Timetable: any week, the own timetable or a class, teacher or room picked by search; lessons in their subject's
+  color; a click opens a side panel with details, exam, homework, links to the other timetables and the subject.
+  The own timetable for this and next week comes from the stored sync, the rest live from the WebUntis week view
+  (`api/public/timetable/weekly/data`) with a 15 minute cache.
+- A subject page: overview (next lessons, exams, what is due, absence rate), work (Moodle, Teams and WebUntis
+  homework in one list), materials (Moodle files, Teams files, books), grades and posts where a service has them.
+- Shortcuts: one registry of actions that drives Ctrl+K, the `?` overlay and the key hints on buttons, so a
+  shortcut cannot exist without being shown. `?` is the usual key for the overlay (Google Cloud console, Dynatrace,
+  GitLab).
+- Mail as chat (details of the user's decision below): bubbles without quoted history; the reply box opens with
+  the last message's reply-all list, removable chips; a new mail is a new chat with a subject field. Prior art:
+  Spike groups mail by participant set and defaults to reply-all; Delta Chat files a sender-only reply into the
+  group, which hides who got it; Missive keeps mail and chat apart.
+
+### Findings
+
+- WebUntis lets this student list 154 classes, 319 teachers and 193 rooms through the week view's page config
+  (`api/public/timetable/weekly/pageconfig?type=1|2|4`); `getTeachers` is refused. `getTimetable` returns class
+  timetables but nothing for a teacher, the week view's data endpoint does (2026-12-06).
+
 ## Next steps
 
 1. Storage and users: SQLite with migrations, OIDC login, per-user Microsoft accounts, prefs and MCP tokens. Done when
