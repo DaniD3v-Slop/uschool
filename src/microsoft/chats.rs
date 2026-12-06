@@ -495,6 +495,10 @@ impl Microsoft {
             let body: Value = res.json(&json!({"requests": requests})).send().await?.json_capped().await?;
             let mut known = self.names.lock().expect("lock");
             for r in body["responses"].as_array().into_iter().flatten() {
+                // a failed lookup, e.g. when Graph throttles, is asked again next time
+                if r["status"] != 200 {
+                    continue;
+                }
                 if let Some(oid) = r["id"].as_str().and_then(|i| i.parse::<usize>().ok()).and_then(|i| chunk.get(i)) {
                     known.insert((*oid).clone(), show(&r["body"]["displayName"]));
                 }

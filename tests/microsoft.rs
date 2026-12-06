@@ -121,8 +121,9 @@ async fn chats_are_named_sorted_and_marked_unread() {
     Mock::given(method("POST"))
         .and(path("/graph/$batch"))
         .respond_with(
-            ResponseTemplate::new(200)
-                .set_body_json(json!({"responses": [{"id": "0", "body": {"displayName": "Other Person"}}]})),
+            ResponseTemplate::new(200).set_body_json(
+                json!({"responses": [{"id": "0", "status": 200, "body": {"displayName": "Other Person"}}]}),
+            ),
         )
         .mount(&mock)
         .await;

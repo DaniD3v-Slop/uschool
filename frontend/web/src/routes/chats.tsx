@@ -164,7 +164,7 @@ function People({ term, chats }: { term: string; chats: Chat[] }) {
 
 /** Takes the context menu's props: they go to the link. */
 function ChatRow({ c, lead, ...props }: { c: Chat; lead: React.ReactNode } & React.HTMLAttributes<HTMLElement>) {
-  const from = c.last && (c.last.mine ? 'You: ' : c.kind !== 'chat' || c.original.includes(',') ? `${c.last.from.split(' ')[0]}: ` : '')
+  const from = c.last && (c.last.mine ? 'You: ' : c.last.from && (c.kind !== 'chat' || c.original.includes(',')) ? `${c.last.from.split(' ')[0]}: ` : '')
   return (
     <Row
       {...props}
