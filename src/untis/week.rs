@@ -229,13 +229,15 @@ pub fn week(v: &Value, date: Date) -> Week {
         .into_iter()
         .map(|p| {
             let subject = refs(&p, 3).into_iter().next();
-            let note = [&p.lesson_text, &p.period_text, &p.subst_text, &p.period_info]
-                .into_iter()
-                .flatten()
-                .map(|t| t.trim())
-                .filter(|t| !t.is_empty())
-                .collect::<Vec<_>>()
-                .join(" · ");
+            // Schools often put the same text in several of these fields.
+            let mut note = Vec::new();
+            for t in [&p.lesson_text, &p.period_text, &p.subst_text, &p.period_info].into_iter().flatten() {
+                let t = t.trim();
+                if !t.is_empty() && !note.contains(&t) {
+                    note.push(t);
+                }
+            }
+            let note = note.join(" · ");
             Lesson {
                 date: p.date.0,
                 start: p.start_time.0,
@@ -273,7 +275,7 @@ mod tests {
             "elementPeriods": {"7": [
                 {"date": 20261208, "startTime": 1000, "endTime": 1050, "cellState": "SUBSTITUTION",
                  "elements": [{"type": 3, "id": 1}, {"type": 2, "id": 3, "orgId": 2}, {"type": 4, "id": 4}],
-                 "lessonText": "", "periodText": "Raum geändert"},
+                 "lessonText": "", "periodText": "Raum geändert", "substText": "Raum geändert "},
                 {"date": 20261207, "startTime": 800, "endTime": 850, "cellState": "CANCEL",
                  "elements": [{"type": 3, "id": 1}]},
                 {"date": "bad"}
