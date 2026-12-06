@@ -304,3 +304,5 @@ AI-written (fullslop mode).
     imported. Done when the user signs in there and a search by meaning finds an embedded text.
 18. After the deploy (user, 2026-11-26): a visible Hide button on list rows; prefetch a page's data while its link is
     hovered, since every page takes a moment to load; the progress of embedding the user's texts in the website.
+19. Later (user, 2026-12-06): events over MCP through the new MCP extension for sending events, so a connected app
+    can listen for new mail and similar. Find out which extension and its status first.
