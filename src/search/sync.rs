@@ -20,14 +20,15 @@ use super::{
     extract::{self, Format, Read},
 };
 use crate::{
-    App,
+    App, courses,
     db::{Db, UserId, now},
     error::{Code, Error, Result},
     file::{self, FileId, Text},
     mcp::text::plain,
     microsoft::Microsoft,
     moodle::views::FileLink,
-    tasks::TaskText,
+    tasks::{self, TaskText},
+    untis,
 };
 
 /// On-demand syncs of one user at most this often, in seconds.
@@ -131,6 +132,7 @@ pub async fn nightly(app: App) {
 async fn sync(app: &App, user: UserId) -> Result<()> {
     let _turn = app.search.syncs.acquire().await.expect("never closed");
     stamp(&app.db.conn().await?, user, "sync", None).await?;
+    warm(app, user).await;
 
     let teams = match app.ms.get(user).await {
         Ok(ms) => {
@@ -172,6 +174,24 @@ async fn sync(app: &App, user: UserId) -> Result<()> {
         v.changed();
     }
     teams.and(moodle).and(index)
+}
+
+/// Fills the cache with what the pages show first, so they open without waiting on the school's services.
+async fn warm(app: &App, user: UserId) {
+    let ms = async {
+        let ms = app.ms.get(user).await?;
+        tokio::try_join!(ms.me(), ms.chats(), ms.mails("inbox", None, false, "", 50)).map(drop)
+    };
+    let week = app.untis.week(user, untis::week::Kind::Me, 0, untis::today());
+    let timetable = async { tokio::try_join!(app.untis.elements(user), week).map(drop) };
+    let (ms, timetable, courses, tasks) = tokio::join!(ms, timetable, courses::list(app, user), tasks::list(app, user));
+    for r in [ms, timetable, courses.map(drop), tasks.map(drop)] {
+        if let Err(e) = r
+            && !e.is(Code::NotConnected)
+        {
+            tracing::warn!("cache warm: {e}");
+        }
+    }
 }
 
 async fn teams(db: &Db, user: UserId, ms: &Microsoft) -> Result<()> {

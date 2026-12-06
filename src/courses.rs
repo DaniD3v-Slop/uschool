@@ -2,7 +2,7 @@
 //! service's page.
 
 use axum::{Json, extract::State};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use utoipa_axum::{router::OpenApiRouter, routes};
 
@@ -15,7 +15,7 @@ use crate::{
     prefs::{Kind, Prefs},
 };
 
-#[derive(Serialize, ToSchema)]
+#[derive(Serialize, Deserialize, ToSchema)]
 pub struct Course {
     /// `teams:{team}` or `moodle:{course}`; also its id in the prefs.
     pub id: String,

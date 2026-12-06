@@ -51,7 +51,7 @@ pub async fn read(s: &mut Session<'_>, what: Read, today: Date) -> Result<Value,
     })
 }
 
-#[derive(Serialize, ToSchema)]
+#[derive(Serialize, Deserialize, ToSchema)]
 #[schema(as = untis::Element)]
 pub struct Element {
     pub id: i64,
@@ -62,7 +62,7 @@ pub struct Element {
 }
 
 /// The timetables the user may open.
-#[derive(Serialize, ToSchema)]
+#[derive(Serialize, Deserialize, ToSchema)]
 #[schema(as = untis::Elements)]
 pub struct Elements {
     pub classes: Vec<Element>,
@@ -70,7 +70,7 @@ pub struct Elements {
     pub rooms: Vec<Element>,
 }
 
-#[derive(Serialize, ToSchema)]
+#[derive(Serialize, Deserialize, ToSchema)]
 #[schema(as = untis::Week)]
 pub struct Week {
     /// The opened timetable's name.
@@ -81,7 +81,7 @@ pub struct Week {
     pub lessons: Vec<Lesson>,
 }
 
-#[derive(Serialize, ToSchema)]
+#[derive(Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 #[schema(as = untis::Lesson)]
 pub struct Lesson {
@@ -102,7 +102,7 @@ pub struct Lesson {
 }
 
 /// A class, teacher or room of a lesson.
-#[derive(Serialize, ToSchema)]
+#[derive(Serialize, Deserialize, ToSchema)]
 #[schema(as = untis::Ref)]
 pub struct Ref {
     pub id: i64,
@@ -112,7 +112,7 @@ pub struct Ref {
     pub was: Option<String>,
 }
 
-#[derive(Serialize, ToSchema, PartialEq, Eq, Debug)]
+#[derive(Serialize, Deserialize, ToSchema, PartialEq, Eq, Debug)]
 #[serde(rename_all = "lowercase")]
 #[schema(as = untis::LessonState)]
 pub enum State {

@@ -13,6 +13,7 @@ use super::{
     html::{Html, iso, plain, text},
 };
 use crate::{
+    cache,
     courses::Course,
     db::{UserId, now},
     error::{Code, Error, Result, Service},
@@ -351,6 +352,17 @@ impl Moodle {
 
     /// Current courses, most recently used first.
     pub async fn courses(&self, user: UserId, prefs: &Prefs) -> Result<Vec<Course>> {
+        let this = self.clone();
+        let mut courses: Vec<Course> =
+            self.stored.get(user, &cache::MOODLE_COURSES, "", async move { this.fetch_courses(user).await }).await?;
+        for c in &mut courses {
+            c.name = prefs.name(Kind::Course, &c.id, &c.original);
+            c.hidden = prefs.hidden(Kind::Course, &c.id);
+        }
+        Ok(courses)
+    }
+
+    async fn fetch_courses(&self, user: UserId) -> Result<Vec<Course>> {
         let grades_query = ws::CourseGrades {};
         let (mut enrolled, grades) = tokio::try_join!(self.enrolled(user), self.get(user, &grades_query))?;
 
@@ -364,8 +376,8 @@ impl Moodle {
                 let id = format!("moodle:{}", c.id);
                 let original = plain(&c.fullname);
                 Course {
-                    name: prefs.name(Kind::Course, &id, &original),
-                    hidden: prefs.hidden(Kind::Course, &id),
+                    name: original.clone(),
+                    hidden: false,
                     id,
                     source: Service::Moodle,
                     original,
@@ -397,6 +409,16 @@ impl Moodle {
     /// Assignments due in the last 60 days or later (or opened then, when they have no due date), with the own
     /// submission's state. Each needs its own status call, so older ones stay in their course only.
     pub async fn tasks(&self, user: UserId, prefs: &Prefs) -> Result<Vec<Task>> {
+        let this = self.clone();
+        let mut tasks: Vec<Task> =
+            self.stored.get(user, &cache::MOODLE_TASKS, "", async move { this.fetch_tasks(user).await }).await?;
+        for t in &mut tasks {
+            t.course.name = prefs.name(Kind::Course, &t.course.id, &t.course.name);
+        }
+        Ok(tasks)
+    }
+
+    async fn fetch_tasks(&self, user: UserId) -> Result<Vec<Task>> {
         let out = self.get(user, &ws::Assignments { courseids: vec![] }).await?;
         let since = now() - 60 * 86400;
         let current: Vec<(&ws::AssignmentCourse, &ws::Assignment)> = out
@@ -435,7 +457,7 @@ impl Moodle {
                     title: plain(&a.name),
                     original: plain(&a.name),
                     hidden: false,
-                    course: CourseRef { name: prefs.name(Kind::Course, &course, &plain(&c.fullname)), id: course },
+                    course: CourseRef { name: plain(&c.fullname), id: course },
                     due: iso(a.duedate),
                     closes: iso(a.cutoffdate),
                     state,

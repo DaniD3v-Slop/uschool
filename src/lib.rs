@@ -3,6 +3,7 @@
 pub mod account;
 pub mod auth;
 pub mod books;
+pub mod cache;
 pub mod config;
 pub mod connections;
 pub mod courses;
@@ -65,6 +66,7 @@ pub struct Inner {
     pub books: books::Books,
     pub search: search::Search,
     pub uploads: uploads::Uploads,
+    pub cache: cache::Cache,
     /// None without `PUBLIC_URL`; the MCP needs it.
     pub oauth: Option<oauth::Oauth>,
 }
@@ -89,14 +91,15 @@ impl App {
         // The chat service's token is a custom header, which reqwest keeps on a redirect to another host.
         let chat_http = client().redirect(reqwest::redirect::Policy::none()).build()?;
 
+        let cache = cache::Cache::new(db.clone());
         let uploads = uploads::Uploads::new(config.data_dir.join("uploads"));
         let books = books::Books::new(&config, db.clone());
         books.sweep().await?;
         Ok(Self(Arc::new(Inner {
             auth: auth::Auth::new(&config, &db).await?,
-            ms: microsoft::Accounts::new(http, chat_http, config.upstreams.clone(), db.clone()),
-            untis: untis::Untis::new(config.upstreams.clone(), db.clone())?,
-            moodle: moodle::Moodle::new(&config, db.clone(), uploads.clone())?,
+            ms: microsoft::Accounts::new(http, chat_http, config.upstreams.clone(), db.clone(), cache.clone()),
+            untis: untis::Untis::new(config.upstreams.clone(), db.clone(), cache.clone())?,
+            moodle: moodle::Moodle::new(&config, db.clone(), uploads.clone(), cache.clone())?,
             books,
             search: search::Search::new(
                 db.clone(),
@@ -113,6 +116,7 @@ impl App {
                     .transpose()?,
             ),
             uploads,
+            cache,
             oauth: oauth::Oauth::new(&config, db.clone())?,
             db,
             config,
@@ -137,10 +141,12 @@ pub fn router(app: App) -> Router {
         .merge(file::routes())
         .merge(uploads::routes())
         .merge(oauth::api_routes())
+        .merge(cache::routes())
         .split_for_parts();
     let api = Bytes::from(openapi::finish(api).to_pretty_json().expect("the API description serializes"));
     let guarded = guarded
         .route("/api/v1/openapi.json", get(async move || ([(header::CONTENT_TYPE, "application/json")], api)))
+        .route_layer(middleware::from_fn(cache::reload))
         .route_layer(middleware::from_fn_with_state(app.clone(), auth::require));
 
     let all = Router::new()

@@ -1,9 +1,6 @@
 //! Class teams with their channels, and the channel file libraries on SharePoint (AI-written).
 
-use std::{
-    sync::{Arc, LazyLock},
-    time::{Duration, SystemTime},
-};
+use std::sync::{Arc, LazyLock};
 
 use futures_util::{StreamExt, stream};
 use regex::Regex;
@@ -14,6 +11,7 @@ use utoipa::ToSchema;
 
 use super::{Microsoft, check};
 use crate::{
+    cache,
     error::{Error, Result, Service},
     file::FileId,
     prefs::{Kind, Prefs},
@@ -26,6 +24,7 @@ pub static DRIVE_ID: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[A-Za-z0-9
 const TO_PDF: [&str; 12] = ["doc", "docx", "ppt", "pptx", "pps", "ppsx", "xls", "xlsx", "odt", "odp", "ods", "rtf"];
 const INLINE: [&str; 5] = ["application/pdf", "image/", "text/plain", "video/", "audio/"];
 
+#[derive(Serialize, Deserialize)]
 pub struct RawTeam {
     id: String,
     name: String,
@@ -33,7 +32,7 @@ pub struct RawTeam {
 }
 
 /// A team or channel as shown: `name` is the own display name (prefs), `original` Microsoft's.
-#[derive(Serialize, ToSchema)]
+#[derive(Serialize, Deserialize, ToSchema)]
 #[schema(as = microsoft::Team)]
 pub struct Team {
     pub id: String,
@@ -204,22 +203,11 @@ impl Microsoft {
     }
 
     async fn teams_raw(&self) -> Result<Arc<Vec<RawTeam>>> {
-        let cached = || {
-            let teams = self.teams.lock().expect("lock");
-            teams
-                .as_ref()
-                .filter(|(at, _)| at.elapsed().is_ok_and(|e| e < Duration::from_secs(600)))
-                .map(|(_, t)| t.clone())
-        };
-        if let Some(teams) = cached() {
-            return Ok(teams);
-        }
+        let this = self.arc();
+        Ok(Arc::new(self.cache.get(self.user, &cache::TEAMS, "", async move { this.fetch_teams().await }).await?))
+    }
 
-        let _guard = self.teams_fetch.lock().await;
-        if let Some(teams) = cached() {
-            return Ok(teams);
-        }
-
+    async fn fetch_teams(&self) -> Result<Vec<RawTeam>> {
         let url = self.graph_url(&["me", "joinedTeams"], Some("$select=id,displayName,description"));
         let teams: List<Named> = self.graph(url).await?;
         let raw: Vec<RawTeam> = stream::iter(teams.value)
@@ -238,8 +226,6 @@ impl Microsoft {
             .into_iter()
             .collect::<Result<_>>()?;
 
-        let raw = Arc::new(raw);
-        *self.teams.lock().expect("lock") = Some((SystemTime::now(), raw.clone()));
         Ok(raw)
     }
 

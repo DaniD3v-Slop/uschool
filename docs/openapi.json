@@ -256,6 +256,23 @@
         }
       }
     },
+    "/api/v1/cache/events": {
+      "get": {
+        "summary": "A `changed` event with the kind, such as `microsoft:mail`, whenever a background fetch brought the user a new\nanswer. The stream ends when it falls behind; the browser connects again.",
+        "operationId": "changes",
+        "responses": {
+          "200": {
+            "description": "`changed` events, each a kind",
+            "content": {
+              "text/event-stream": {}
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ErrorBody"
+          }
+        }
+      }
+    },
     "/api/v1/connections/microsoft/device": {
       "post": {
         "summary": "Starts a Microsoft device login; `/api/v1/me` shows how it goes.",

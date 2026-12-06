@@ -24,6 +24,7 @@ use url::Url;
 use utoipa::ToSchema;
 
 use crate::{
+    cache::{self, Cache},
     config::Upstreams,
     db::{Db, UserId, now},
     error::{Error, Result, Service, truncate},
@@ -225,14 +226,11 @@ pub struct Untis {
     models: moka::sync::Cache<UserId, Arc<Snapshot>>,
     /// School searches by query: schools rarely change, and typing must not reach WebUntis on every letter.
     schools: moka::future::Cache<String, Arc<Schools>>,
-    /// The classes, teachers and rooms each user may open, kept a day.
-    elements: moka::future::Cache<UserId, Arc<week::Elements>>,
-    /// Weeks by user, timetable and Monday, kept 15 minutes.
-    weeks: moka::future::Cache<(UserId, week::Kind, i64, Date), Arc<week::Week>>,
+    cache: Cache,
 }
 
 impl Untis {
-    pub fn new(up: Upstreams, db: Arc<Db>) -> reqwest::Result<Self> {
+    pub fn new(up: Upstreams, db: Arc<Db>, cache: Cache) -> reqwest::Result<Self> {
         let http = reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
             .connect_timeout(Duration::from_secs(10))
@@ -245,8 +243,7 @@ impl Untis {
             users: Arc::default(),
             models: moka::sync::Cache::builder().max_capacity(256).time_to_idle(Duration::from_secs(3600)).build(),
             schools: moka::future::Cache::builder().max_capacity(2000).time_to_live(Duration::from_secs(86400)).build(),
-            elements: moka::future::Cache::builder().max_capacity(256).time_to_live(Duration::from_secs(86400)).build(),
-            weeks: moka::future::Cache::builder().max_capacity(4000).time_to_live(Duration::from_secs(900)).build(),
+            cache,
         })
     }
 
@@ -393,6 +390,7 @@ impl Untis {
         }
 
         self.db.set_login(user, SERVICE, &new).await?;
+        self.cache.forget(user, "untis").await?;
         if changed {
             let sql = "UPDATE untis_sync SET last_sync = NULL, last_error = NULL, last_attempt = NULL,
                        blocked_login = NULL WHERE user_id = $1";
@@ -407,7 +405,7 @@ impl Untis {
         let _busy = state.busy.lock().await;
         self.db.delete_login(user, SERVICE).await?;
         self.models.invalidate(&user);
-        Ok(())
+        self.cache.forget(user, "untis").await
     }
 
     pub async fn status(&self, user: UserId) -> Result<SyncStatus> {
@@ -523,12 +521,9 @@ impl Untis {
 
     /// The classes, teachers and rooms whose timetables the user may open.
     pub async fn elements(&self, user: UserId) -> Result<Arc<week::Elements>> {
-        if let Some(hit) = self.elements.get(&user).await {
-            return Ok(hit);
-        }
-        let found = Arc::new(week::elements(&self.read(user, week::Read::Elements).await?));
-        self.elements.insert(user, found.clone()).await;
-        Ok(found)
+        let this = self.clone();
+        let fetch = async move { Ok(week::elements(&this.read(user, week::Read::Elements).await?)) };
+        Ok(Arc::new(self.cache.get(user, &cache::UNTIS_ELEMENTS, "", fetch).await?))
     }
 
     /// The week holding `date` of the own timetable or another one.
@@ -536,14 +531,9 @@ impl Untis {
         let id = if kind == week::Kind::Me { 0 } else { id };
         let monday =
             date.checked_sub(i64::from(date.weekday().to_monday_zero_offset()).days()).expect("dates stay in range");
-        let key = (user, kind, id, monday);
-        if let Some(hit) = self.weeks.get(&key).await {
-            return Ok(hit);
-        }
-        let raw = self.read(user, week::Read::Week(kind, id, monday)).await?;
-        let found = Arc::new(week::week(&raw, monday));
-        self.weeks.insert(key, found.clone()).await;
-        Ok(found)
+        let this = self.clone();
+        let fetch = async move { Ok(week::week(&this.read(user, week::Read::Week(kind, id, monday)).await?, monday)) };
+        Ok(Arc::new(self.cache.get(user, &cache::UNTIS_WEEK, &format!("{kind:?}:{id}:{monday}"), fetch).await?))
     }
 
     async fn update(&self, user: UserId, set: &str, value: &(dyn ToSql + Sync)) -> Result<()> {

@@ -21,6 +21,7 @@ use utoipa::ToSchema;
 
 use super::{COMPONENT, Capped, Microsoft, chats::escape, check, show, text};
 use crate::{
+    cache,
     db::UserId,
     error::{Error, Result, Service, truncate},
     uploads::Taken,
@@ -66,14 +67,14 @@ pub fn signed_cache() -> SignedCache {
     }
 }
 
-#[derive(Serialize, ToSchema)]
+#[derive(Serialize, Deserialize, ToSchema)]
 #[schema(as = microsoft::Address)]
 pub struct Address {
     pub name: String,
     pub address: String,
 }
 
-#[derive(Serialize, ToSchema)]
+#[derive(Serialize, Deserialize, ToSchema)]
 #[schema(as = microsoft::MailSummary)]
 pub struct Summary {
     pub id: String,
@@ -108,7 +109,7 @@ pub struct File {
     pub url: String,
 }
 
-#[derive(Serialize, ToSchema)]
+#[derive(Serialize, Deserialize, ToSchema)]
 #[schema(as = microsoft::Mails)]
 pub struct Page {
     pub messages: Vec<Summary>,
@@ -284,8 +285,25 @@ impl Microsoft {
         self.outlook(Method::GET, segments, Some(query), None).await?.json_capped().await
     }
 
-    /// One page of `top` mails; the cursor keeps the page size.
+    /// One page of `top` mails; the cursor keeps the page size. The first page of a folder comes from the cache.
     pub async fn mails(
+        &self,
+        folder_name: &str,
+        cursor: Option<&str>,
+        unread: bool,
+        search: &str,
+        top: u32,
+    ) -> Result<Page> {
+        if cursor.is_some() || !search.trim().is_empty() {
+            return self.fetch_mails(folder_name, cursor, unread, search, top).await;
+        }
+        let (this, folder) = (self.arc(), folder_name.to_owned());
+        let key = format!("{folder}:{unread}:{top}");
+        let fetch = async move { this.fetch_mails(&folder, None, unread, "", top).await };
+        self.cache.get(self.user, &cache::MAIL, &key, fetch).await
+    }
+
+    async fn fetch_mails(
         &self,
         folder_name: &str,
         cursor: Option<&str>,
@@ -407,6 +425,7 @@ impl Microsoft {
 
         if m["isRead"] != true {
             self.outlook(Method::PATCH, &["me", "messages", &mid], None, Some(&json!({"isRead": true}))).await?;
+            self.cache.forget(self.user, "microsoft:mail").await?;
         }
 
         Ok(Mail { summary: summary(&m), cc: addresses(&m["ccRecipients"]), html: body, files })
@@ -514,7 +533,7 @@ impl Microsoft {
         };
         let id = text(&draft["id"]).ok_or_else(|| Error::upstream(Service::Microsoft, 502, "No draft id"))?;
 
-        let sent = async {
+        let sent: Result<()> = async {
             if action.is_some() {
                 let mut quoted = show(&draft["body"]["content"]);
                 if draft["body"]["contentType"] == "text" {
@@ -537,7 +556,8 @@ impl Microsoft {
         if sent.is_err() {
             let _ = self.outlook(Method::DELETE, &["me", "messages", id], None, None).await;
         }
-        sent
+        sent?;
+        self.cache.forget(self.user, "microsoft:mail").await
     }
 
     async fn attach(&self, draft: &str, f: &Taken) -> Result<()> {

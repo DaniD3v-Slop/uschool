@@ -14,11 +14,12 @@ use utoipa::ToSchema;
 
 use super::{Capped, Microsoft, check, join, show, text};
 use crate::{
+    cache,
     error::{Error, Result, Service},
     prefs::{Kind, Prefs},
 };
 
-#[derive(Clone, Serialize, ToSchema)]
+#[derive(Clone, Serialize, Deserialize, ToSchema)]
 #[schema(as = microsoft::Me)]
 pub struct Me {
     pub id: String,
@@ -46,6 +47,12 @@ pub enum ChatKind {
     Chat,
     Meeting,
     Channel,
+}
+
+/// A chat as the chat service lists it, with the other members of an untitled one.
+struct Listed {
+    chat: Chat,
+    members: Vec<String>,
 }
 
 impl std::fmt::Display for ChatKind {
@@ -462,9 +469,11 @@ fn conversation(base: &Url, conv: &str, tail: &[&str], query: Option<&str>) -> U
 
 impl Microsoft {
     pub async fn me(&self) -> Result<Me> {
-        if let Some(me) = self.me.lock().expect("lock").clone() {
-            return Ok(me);
-        }
+        let this = self.arc();
+        self.cache.get(self.user, &cache::ME, "", async move { this.fetch_me().await }).await
+    }
+
+    async fn fetch_me(&self) -> Result<Me> {
         let d: Value =
             self.graph(self.graph_url(&["me"], Some("$select=id,displayName,mail,userPrincipalName"))).await?;
         let me = Me {
@@ -472,16 +481,14 @@ impl Microsoft {
             name: show(&d["displayName"]),
             mail: text(&d["mail"]).or_else(|| text(&d["userPrincipalName"])).map(str::to_owned),
         };
-        *self.me.lock().expect("lock") = Some(me.clone());
         Ok(me)
     }
 
-    /// Display names for user object ids, cached for good. Unknown ids give "".
+    /// Display names for user object ids. Unknown ids give "".
     async fn names(&self, ids: &[String]) -> Result<HashMap<String, String>> {
-        let mut missing: Vec<&String> = {
-            let known = self.names.lock().expect("lock");
-            ids.iter().filter(|i| !i.is_empty() && !known.contains_key(*i)).collect()
-        };
+        let mut known: HashMap<String, String> =
+            self.cache.fresh(self.user, &cache::NAMES, "").await?.unwrap_or_default();
+        let mut missing: Vec<&String> = ids.iter().filter(|i| !i.is_empty() && !known.contains_key(*i)).collect();
         missing.sort();
         missing.dedup();
 
@@ -493,7 +500,6 @@ impl Microsoft {
                 .collect();
             let res = self.bearer(Method::POST, self.graph_url(&["$batch"], None)).await?;
             let body: Value = res.json(&json!({"requests": requests})).send().await?.json_capped().await?;
-            let mut known = self.names.lock().expect("lock");
             for r in body["responses"].as_array().into_iter().flatten() {
                 // a failed lookup, e.g. when Graph throttles, is asked again next time
                 if r["status"] != 200 {
@@ -505,11 +511,29 @@ impl Microsoft {
             }
         }
 
-        let known = self.names.lock().expect("lock");
+        if !missing.is_empty() {
+            self.cache.put(self.user, &cache::NAMES, "", &known).await?;
+        }
         Ok(ids.iter().map(|i| (i.clone(), known.get(i).cloned().unwrap_or_default())).collect())
     }
 
     pub async fn chats(&self) -> Result<Vec<Chat>> {
+        let (mut out, members): (Vec<Chat>, Vec<Vec<String>>) =
+            self.list_chats().await?.into_iter().map(|l| (l.chat, l.members)).unzip();
+
+        let prefs = Prefs::load(&self.db, self.user).await?;
+        self.title_from_members(&mut out, members, &prefs).await?;
+        self.apply_prefs(&prefs, &mut out).await?;
+        out.sort_by(|a, b| {
+            let time = |c: &Chat| c.last.as_ref().and_then(|l| l.time.clone()).unwrap_or_default();
+            time(b).cmp(&time(a))
+        });
+        prefs.sort(Kind::Chat, &mut out, |c| c.id.clone());
+        Ok(out)
+    }
+
+    /// The chats as the chat service lists them, untitled ones with their other members.
+    async fn list_chats(&self) -> Result<Vec<Listed>> {
         let my = self.me().await?.id;
         let query = Some("view=msnp24Equivalent&pageSize=200");
         let d: Value = self
@@ -556,22 +580,12 @@ impl Microsoft {
             });
         }
 
-        let prefs = Prefs::load(&self.db, self.user).await?;
-        self.title_from_members(&mut out, &my, &prefs).await?;
-        self.apply_prefs(&prefs, &mut out).await?;
-        out.sort_by(|a, b| {
-            let time = |c: &Chat| c.last.as_ref().and_then(|l| l.time.clone()).unwrap_or_default();
-            time(b).cmp(&time(a))
-        });
-        prefs.sort(Kind::Chat, &mut out, |c| c.id.clone());
-        Ok(out)
-    }
-
-    /// Untitled chats are named after up to four other members.
-    async fn title_from_members(&self, chats: &mut [Chat], my: &str, prefs: &Prefs) -> Result<()> {
-        let untitled: Vec<String> = chats.iter().filter(|c| c.name.is_empty()).map(|c| c.id.clone()).collect();
-        let members: Vec<(String, Vec<String>)> = stream::iter(untitled)
-            .map(|id| async move {
+        Ok(stream::iter(out)
+            .map(|chat| async {
+                if !chat.name.is_empty() {
+                    return Listed { chat, members: vec![] };
+                }
+                let id = chat.id.clone();
                 let url = |b: &Url| Ok(join(b, &["v1", "threads", &id], Some("view=msnp24Equivalent")));
                 let thread: Value = match self.chat(Method::GET, url, None).await {
                     Ok(res) => res.json_capped().await.unwrap_or_default(),
@@ -585,28 +599,25 @@ impl Microsoft {
                     .filter(|o| !o.is_empty() && *o != my)
                     .map(str::to_owned)
                     .collect();
-                (id, ids)
+                Listed { chat, members: ids }
             })
             .buffered(8)
             .collect()
-            .await;
+            .await)
+    }
 
-        let all: Vec<String> = members.iter().flat_map(|(_, ids)| ids.iter().cloned()).collect();
+    /// Untitled chats are named after up to four other members.
+    async fn title_from_members(&self, chats: &mut [Chat], members: Vec<Vec<String>>, prefs: &Prefs) -> Result<()> {
+        let all: Vec<String> = members.iter().flatten().cloned().collect();
         let names = self.names(&all).await?;
-        let titles: HashMap<String, String> = members
-            .into_iter()
-            .map(|(id, ids)| {
-                let shown: Vec<String> = ids
-                    .iter()
-                    .take(4)
-                    .filter(|i| !names[*i].is_empty())
-                    .map(|i| prefs.name(Kind::Person, i, &names[i]))
-                    .collect();
-                (id, if shown.is_empty() { "Chat".to_owned() } else { shown.join(", ") })
-            })
-            .collect();
-        for c in chats.iter_mut().filter(|c| c.name.is_empty()) {
-            c.name = titles.get(&c.id).cloned().unwrap_or_else(|| "Chat".to_owned());
+        for (c, ids) in chats.iter_mut().zip(members).filter(|(c, _)| c.name.is_empty()) {
+            let shown: Vec<String> = ids
+                .iter()
+                .take(4)
+                .filter(|i| !names[*i].is_empty())
+                .map(|i| prefs.name(Kind::Person, i, &names[i]))
+                .collect();
+            c.name = if shown.is_empty() { "Chat".to_owned() } else { shown.join(", ") };
         }
         Ok(())
     }

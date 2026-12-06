@@ -11,7 +11,7 @@ pub mod teams;
 
 use std::{
     collections::HashMap,
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, Weak},
     time::SystemTime,
 };
 
@@ -23,6 +23,7 @@ use serde_json::Value;
 use url::Url;
 
 use crate::{
+    cache::Cache,
     config::Upstreams,
     db::{Db, UserId},
     error::{Error, Result, Service},
@@ -38,13 +39,14 @@ pub struct Accounts {
     chat_http: reqwest::Client,
     up: Upstreams,
     db: Arc<Db>,
+    cache: Cache,
     signed: mail::SignedCache,
     map: Mutex<HashMap<UserId, Arc<Microsoft>>>,
 }
 
 impl Accounts {
-    pub fn new(http: reqwest::Client, chat_http: reqwest::Client, up: Upstreams, db: Arc<Db>) -> Self {
-        Self { http, chat_http, up, db, signed: mail::signed_cache(), map: Mutex::default() }
+    pub fn new(http: reqwest::Client, chat_http: reqwest::Client, up: Upstreams, db: Arc<Db>, cache: Cache) -> Self {
+        Self { http, chat_http, up, db, cache, signed: mail::signed_cache(), map: Mutex::default() }
     }
 
     pub async fn get(&self, user: UserId) -> Result<Arc<Microsoft>> {
@@ -55,7 +57,10 @@ impl Accounts {
         let refresh = self.db.login::<session::Stored>(user, session::SERVICE).await?.map(|s| s.refresh_token);
         // A request that loaded the account meanwhile wins.
         let mut map = self.map.lock().expect("lock");
-        Ok(map.entry(user).or_insert_with(|| Arc::new(Microsoft::new(self, user, refresh))).clone())
+        Ok(map
+            .entry(user)
+            .or_insert_with(|| Arc::new_cyclic(|this| Microsoft::new(self, user, refresh, this.clone())))
+            .clone())
     }
 }
 
@@ -65,6 +70,9 @@ pub struct Microsoft {
     chat_http: reqwest::Client,
     up: Upstreams,
     db: Arc<Db>,
+    cache: Cache,
+    /// The account itself, for fetches that go on in the background.
+    this: Weak<Microsoft>,
     user: UserId,
     refresh: Mutex<Option<String>>,
     /// Access tokens per scope with their expiry.
@@ -74,12 +82,6 @@ pub struct Microsoft {
     refreshing: tokio::sync::Mutex<()>,
     skype: Mutex<Option<session::Skype>>,
     device: Mutex<Option<Device>>,
-    me: Mutex<Option<chats::Me>>,
-    /// User object id to display name, filled through Graph batches.
-    names: Mutex<HashMap<String, String>>,
-    teams: Mutex<Option<(SystemTime, Arc<Vec<teams::RawTeam>>)>>,
-    /// Serializes team fetches, so concurrent requests wait for one fetch instead of each sending their own.
-    teams_fetch: tokio::sync::Mutex<()>,
     /// Ids of the mail folders a conversation view leaves out.
     mail_skip: Mutex<Vec<String>>,
     signed: mail::SignedCache,
@@ -168,25 +170,27 @@ impl Capped for Response {
 }
 
 impl Microsoft {
-    fn new(accounts: &Accounts, user: UserId, refresh: Option<String>) -> Self {
+    fn new(accounts: &Accounts, user: UserId, refresh: Option<String>, this: Weak<Microsoft>) -> Self {
         Self {
             http: accounts.http.clone(),
             chat_http: accounts.chat_http.clone(),
             up: accounts.up.clone(),
             db: accounts.db.clone(),
+            cache: accounts.cache.clone(),
+            this,
             user,
             refresh: Mutex::new(refresh),
             access: Mutex::default(),
             refreshing: tokio::sync::Mutex::default(),
             skype: Mutex::default(),
             device: Mutex::default(),
-            me: Mutex::default(),
-            names: Mutex::default(),
-            teams: Mutex::default(),
-            teams_fetch: tokio::sync::Mutex::default(),
             mail_skip: Mutex::default(),
             signed: accounts.signed.clone(),
         }
+    }
+
+    fn arc(&self) -> Arc<Self> {
+        self.this.upgrade().expect("an account's methods run while it is held")
     }
 
     pub fn graph_url(&self, segments: &[&str], query: Option<&str>) -> Url {

@@ -99,11 +99,10 @@ impl Microsoft {
     }
 
     /// Forgets the account and everything cached for it.
-    fn forget(&self) {
+    async fn forget(&self) -> Result<()> {
         self.access.lock().expect("lock").clear();
         *self.skype.lock().expect("lock") = None;
-        *self.me.lock().expect("lock") = None;
-        *self.teams.lock().expect("lock") = None;
+        self.cache.forget(self.user, "microsoft").await
     }
 
     /// Under the `refreshing` lock: a device login that finishes now is either saved before this or sees it was
@@ -117,7 +116,7 @@ impl Microsoft {
     /// Under the `refreshing` lock.
     async fn drop_login(&self) -> Result<()> {
         *self.refresh.lock().expect("lock") = None;
-        self.forget();
+        self.forget().await?;
         self.db.delete_login(self.user, SERVICE).await
     }
 
@@ -173,14 +172,20 @@ impl Microsoft {
                 if !current() {
                     return;
                 }
-                self.forget();
-                return set(match self.save(refresh).await {
-                    Ok(()) => DeviceState::Done,
-                    Err(e) => {
-                        tracing::error!("saving the Microsoft token failed: {e}");
-                        DeviceState::Failed
+                return set(
+                    match async {
+                        self.forget().await?;
+                        self.save(refresh).await
                     }
-                });
+                    .await
+                    {
+                        Ok(()) => DeviceState::Done,
+                        Err(e) => {
+                            tracing::error!("saving the Microsoft token failed: {e}");
+                            DeviceState::Failed
+                        }
+                    },
+                );
             }
             match body["error"].as_str() {
                 Some("slow_down") => interval += 5,

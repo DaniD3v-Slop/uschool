@@ -14,6 +14,7 @@ use utoipa::ToSchema;
 
 use super::{COMPONENT, Capped, Microsoft, check, show, teams::DRIVE_ID, text};
 use crate::{
+    cache,
     error::{Error, Result, Service},
     file::FileId,
     mcp::text::plain,
@@ -136,10 +137,11 @@ impl Microsoft {
 
     /// The own assignments of every class, with the own submission's status, and the class names.
     async fn work(&self) -> Result<(HashMap<String, String>, Value)> {
-        tokio::try_join!(
-            self.class_names(),
-            self.edu_json(&["me", "work"], "$top=200&$expand=submissions($select=status)")
-        )
+        let this = self.arc();
+        let work = self.cache.get(self.user, &cache::ASSIGNMENTS, "", async move {
+            this.edu_json(&["me", "work"], "$top=200&$expand=submissions($select=status)").await
+        });
+        tokio::try_join!(self.class_names(), work)
     }
 
     pub async fn assignments(&self) -> Result<Vec<Assignment>> {
@@ -324,7 +326,7 @@ impl Microsoft {
         let sid = sub["id"].as_str().unwrap_or_default();
         let action = if undo { "unsubmit" } else { "submit" };
         self.edu(Method::POST, &["classes", class, "assignments", id, "submissions", sid, action], None).await?;
-        Ok(())
+        self.cache.drop_key(self.user, &cache::ASSIGNMENTS, "").await
     }
 
     /// The SharePoint page of a Graph drive item (how assignment files are stored).

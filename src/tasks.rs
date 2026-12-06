@@ -1,7 +1,7 @@
 //! One task list over Teams and Moodle assignments (AI-written). Each task opens in its own service's page.
 
 use axum::{Json, extract::State};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use utoipa_axum::{router::OpenApiRouter, routes};
 
@@ -13,7 +13,7 @@ use crate::{
     prefs::{Kind, Prefs},
 };
 
-#[derive(Serialize, ToSchema)]
+#[derive(Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct Task {
     /// `teams:{class}:{assignment}` or `moodle:{course}:{cmid}`.
@@ -45,7 +45,7 @@ pub struct TaskText {
     pub modified: Option<String>,
 }
 
-#[derive(Serialize, ToSchema)]
+#[derive(Serialize, Deserialize, ToSchema)]
 pub struct CourseRef {
     /// `teams:{class}` or `moodle:{course}`.
     pub id: String,
@@ -53,7 +53,7 @@ pub struct CourseRef {
     pub name: String,
 }
 
-#[derive(Serialize, ToSchema, Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Serialize, Deserialize, ToSchema, Clone, Copy, PartialEq, Eq, Debug)]
 #[serde(rename_all = "lowercase")]
 pub enum TaskState {
     Open,
