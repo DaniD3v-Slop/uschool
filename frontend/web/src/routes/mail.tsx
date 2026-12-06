@@ -29,10 +29,10 @@ import {
 import { toast } from 'sonner'
 import { Avatar } from '@/components/Avatar'
 import { ErrorView } from '@/components/ErrorView'
+import { KeyTip } from '@/components/KeyTip'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { api, errorText } from '@/lib/api'
 import { dayLabel, fileSize, longTime, mailHtml, shortTime, webHref } from '@/lib/format'
 import { q, queryClient } from '@/lib/query'
@@ -271,33 +271,21 @@ function Thread({ id }: { id: string }) {
               <Kbd keys="r" className="ml-auto" />
             </button>
             {canAll && (
-              <Tip label={`Only to ${same(last.from.address, me) ? 'the recipients' : last.from.name}`} keys="o">
+              <KeyTip label={`Only to ${same(last.from.address, me) ? 'the recipients' : last.from.name}`} keys={['o']}>
                 <Button variant="secondary" size="icon" className="size-10 rounded-full" onClick={() => setDraft('reply')} aria-label="Reply to the sender only">
                   <Reply />
                 </Button>
-              </Tip>
+              </KeyTip>
             )}
-            <Tip label="Forward" keys="f">
+            <KeyTip label="Forward" keys={['f']}>
               <Button variant="secondary" size="icon" className="size-10 rounded-full" onClick={() => setDraft('forward')} aria-label="Forward">
                 <Forward />
               </Button>
-            </Tip>
+            </KeyTip>
           </div>
         </div>
       )}
     </div>
-  )
-}
-
-function Tip({ label, keys, children }: { label: string; keys?: string; children: React.ReactNode }) {
-  return (
-    <Tooltip>
-      <TooltipTrigger asChild>{children}</TooltipTrigger>
-      <TooltipContent className="flex items-center gap-2">
-        {label}
-        {keys && <Kbd keys={keys} />}
-      </TooltipContent>
-    </Tooltip>
   )
 }
 
@@ -348,7 +336,7 @@ function Bubble({
               </span>
             )}
           </button>
-          <Tip label={light ? 'Dark' : 'Original colors'}>
+          <KeyTip label={light ? 'Dark' : 'Original colors'}>
             <button
               className="-my-1 rounded-md p-1 text-muted-foreground opacity-60 hover:bg-white/10 hover:text-foreground hover:opacity-100"
               onClick={() => setLight(!light)}
@@ -356,10 +344,10 @@ function Bubble({
             >
               {light ? <Moon className="size-3.5" /> : <Sun className="size-3.5" />}
             </button>
-          </Tip>
-          <Tip label={longTime(mail.time)}>
+          </KeyTip>
+          <KeyTip label={longTime(mail.time)}>
             <span className="shrink-0 text-xs text-muted-foreground">{mail.time ? clock.format(new Date(mail.time)) : ''}</span>
-          </Tip>
+          </KeyTip>
         </div>
         {body.blocked > 0 && (
           <button className="mt-2 flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground" onClick={onImages}>
@@ -750,7 +738,7 @@ function Editor({
       )}
       <div className="flex items-center gap-0.5">
         {TOOLS.map((t) => (
-          <Tip key={t.cmd} label={t.label}>
+          <KeyTip key={t.cmd} label={t.label}>
             <button
               className="rounded-md p-1.5 text-muted-foreground hover:bg-white/10 hover:text-foreground"
               onMouseDown={(e) => e.preventDefault()}
@@ -759,13 +747,13 @@ function Editor({
             >
               <t.icon className="size-4" />
             </button>
-          </Tip>
+          </KeyTip>
         ))}
-        <Tip label="Attach">
+        <KeyTip label="Attach">
           <button className="rounded-md p-1.5 text-muted-foreground hover:bg-white/10 hover:text-foreground" onClick={() => pick.current?.click()} aria-label="Attach">
             <Paperclip className="size-4" />
           </button>
-        </Tip>
+        </KeyTip>
         <input
           ref={pick}
           type="file"
@@ -778,11 +766,11 @@ function Editor({
         />
         <span className="flex-1" />
         {!page && (
-          <Tip label="Discard">
+          <KeyTip label="Discard">
             <button className="mr-1 rounded-md p-1.5 text-muted-foreground hover:bg-white/10 hover:text-foreground" onClick={discard} aria-label="Discard">
               <Trash2 className="size-4" />
             </button>
-          </Tip>
+          </KeyTip>
         )}
         <Button size="sm" disabled={busy || !ready} onClick={() => void send()}>
           {busy ? <Loader2 className="animate-spin" /> : <SendHorizontal />} Send

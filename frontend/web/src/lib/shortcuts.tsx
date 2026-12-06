@@ -89,7 +89,11 @@ export function Kbd({ keys, className }: { keys: string; className?: string }) {
     <span className={cn('inline-flex items-center gap-0.5', className)}>
       {keys.split(' ').map((k, i) => (
         <kbd key={i} className="min-w-5 rounded-sm border border-border bg-muted px-1 text-center font-mono text-[11px] leading-4 text-muted-foreground">
-          {k.replace('mod+', mac ? '⌘' : 'Ctrl+').replace(/^Escape$/, 'Esc')}
+          {k
+            .replace('mod+', mac ? '⌘' : 'Ctrl+')
+            .replace(/^Escape$/, 'Esc')
+            .replace(/^ArrowLeft$/, '←')
+            .replace(/^ArrowRight$/, '→')}
         </kbd>
       ))}
     </span>

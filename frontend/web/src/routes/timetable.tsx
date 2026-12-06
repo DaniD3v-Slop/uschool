@@ -5,6 +5,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ChevronLeft, ChevronRight, Search, X } from 'lucide-react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ErrorView } from '@/components/ErrorView'
+import { KeyTip } from '@/components/KeyTip'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -40,6 +41,15 @@ const PX = 1.1
 const SHOWN_UNTIL = 20 * 60
 
 const KIND_NAME = { class: 'Class', teacher: 'Teacher', room: 'Room' } as const
+
+/** Where a week lies from the current one: "This week", "Next week", "In 3 weeks", "2 weeks ago". */
+function relativeWeek(monday: string, today: string) {
+  const n = Math.round((new Date(`${monday}T12:00`).getTime() - new Date(`${mondayOf(today)}T12:00`).getTime()) / (7 * 864e5))
+  if (n === 0) return 'This week'
+  if (n === 1) return 'Next week'
+  if (n === -1) return 'Last week'
+  return n > 0 ? `In ${n} weeks` : `${-n} weeks ago`
+}
 
 /** Re-renders every 15 seconds so the time line and the next lesson move. */
 function useNow() {
@@ -435,6 +445,8 @@ export function TimetablePage() {
   useShortcutList([
     { keys: 'p', label: 'Week before', run: () => go(addDays(monday, -7)) },
     { keys: 'n', label: 'Week after', run: () => go(addDays(monday, 7)) },
+    { keys: 'ArrowLeft', label: 'Week before', run: () => go(addDays(monday, -7)) },
+    { keys: 'ArrowRight', label: 'Week after', run: () => go(addDays(monday, 7)) },
     { keys: 'w', label: 'This week', run: () => go(thisWeek) },
     { keys: 'm', label: 'My timetable', run: () => open('me') },
   ])
@@ -450,17 +462,31 @@ export function TimetablePage() {
         <header className="flex flex-wrap items-center gap-x-3 gap-y-2 pb-3">
           <h1 className="truncate text-xl font-semibold">{heading}</h1>
           <div className="flex items-center gap-1">
-            <Kbd keys="p" className="hidden md:inline-flex" />
-            <Button variant="ghost" size="icon-sm" onClick={() => go(addDays(monday, -7))} aria-label="Week before" title="Week before (p)">
-              <ChevronLeft />
-            </Button>
-            <button onClick={() => go(thisWeek)} className="font-mono text-sm whitespace-nowrap hover:text-primary" title="This week (w)">
-              {dayMonth(days[0])}–{dayMonth(days.at(-1)!)}
-            </button>
-            <Button variant="ghost" size="icon-sm" onClick={() => go(addDays(monday, 7))} aria-label="Week after" title="Week after (n)">
-              <ChevronRight />
-            </Button>
-            <Kbd keys="n" className="hidden md:inline-flex" />
+            <KeyTip label="Week before" keys={['p', 'ArrowLeft']}>
+              <Button variant="ghost" size="icon-sm" onClick={() => go(addDays(monday, -7))} aria-label="Week before">
+                <ChevronLeft />
+              </Button>
+            </KeyTip>
+            <KeyTip label="This week" keys={['w']}>
+              <button onClick={() => go(thisWeek)} className="flex items-baseline gap-2 text-sm whitespace-nowrap hover:text-primary">
+                <span className="font-mono">
+                  {dayMonth(days[0])}–{dayMonth(days.at(-1)!)}
+                </span>
+                <span
+                  className={cn(
+                    'rounded-sm px-1.5 text-xs',
+                    monday === mondayOf(today) ? 'bg-primary font-medium text-primary-foreground' : 'bg-muted text-muted-foreground',
+                  )}
+                >
+                  {relativeWeek(monday, today)}
+                </span>
+              </button>
+            </KeyTip>
+            <KeyTip label="Week after" keys={['n', 'ArrowRight']}>
+              <Button variant="ghost" size="icon-sm" onClick={() => go(addDays(monday, 7))} aria-label="Week after">
+                <ChevronRight />
+              </Button>
+            </KeyTip>
           </div>
           {own && <NextLesson lessons={lessons} now={now} />}
         </header>
