@@ -30,6 +30,8 @@ pub struct Subject {
     pub courses: Vec<String>,
     /// Book ids as in `/api/v1/books`.
     pub books: Vec<String>,
+    /// Out of the list, menus and colors; its parts stay taken.
+    pub hidden: bool,
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -43,6 +45,8 @@ pub struct SubjectInput {
     courses: Vec<String>,
     #[serde(default)]
     books: Vec<String>,
+    #[serde(default)]
+    hidden: bool,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -73,7 +77,8 @@ pub fn routes() -> OpenApiRouter<App> {
 }
 
 pub async fn load(db: &Db, user: UserId) -> Result<Vec<Subject>> {
-    let sql = "SELECT id, name, hue, untis, courses, books FROM subjects WHERE user_id = $1 ORDER BY position, id";
+    let sql =
+        "SELECT id, name, hue, untis, courses, books, hidden FROM subjects WHERE user_id = $1 ORDER BY position, id";
     let rows = db.conn().await?.query(sql, &[&user]).await?;
     Ok(rows
         .iter()
@@ -84,6 +89,7 @@ pub async fn load(db: &Db, user: UserId) -> Result<Vec<Subject>> {
             untis: r.get(3),
             courses: r.get(4),
             books: r.get(5),
+            hidden: r.get(6),
         })
         .collect())
 }
@@ -141,10 +147,10 @@ async fn create(
     }
     let id: i64 = tx
         .query_one(
-            "INSERT INTO subjects (user_id, name, hue, untis, courses, books, position)
-             VALUES ($1, $2, $3, $4, $5, $6, (SELECT coalesce(max(position), 0) + 1 FROM subjects WHERE user_id = $1))
+            "INSERT INTO subjects (user_id, name, hue, untis, courses, books, hidden, position)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, (SELECT coalesce(max(position), 0) + 1 FROM subjects WHERE user_id = $1))
              RETURNING id",
-            &[&user, &s.name, &s.hue, &s.untis, &s.courses, &s.books],
+            &[&user, &s.name, &s.hue, &s.untis, &s.courses, &s.books, &s.hidden],
         )
         .await?
         .get(0);
@@ -172,9 +178,9 @@ async fn update(
     let tx = c.transaction().await?;
     let changed = tx
         .execute(
-            "UPDATE subjects SET name = $3, hue = $4, untis = $5, courses = $6, books = $7
+            "UPDATE subjects SET name = $3, hue = $4, untis = $5, courses = $6, books = $7, hidden = $8
              WHERE user_id = $1 AND id = $2",
-            &[&user, &id, &s.name, &s.hue, &s.untis, &s.courses, &s.books],
+            &[&user, &id, &s.name, &s.hue, &s.untis, &s.courses, &s.books, &s.hidden],
         )
         .await?;
     if changed == 0 {

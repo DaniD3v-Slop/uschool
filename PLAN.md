@@ -250,9 +250,12 @@ AI-written (fullslop mode).
 - Table `subjects (id, user_id, name, hue, untis text[], courses text[], books text[], position)` in a new
   migration that copies `subject_groups`. The color is an OKLCH hue; without one the website picks it from the
   name.
-- Navigation: Search, Timetable, Chats, Mail, Subjects (replaces Courses), Assignments, Absences, Settings. Search
-  stays in the bar, since phones have no Ctrl+K; Courses and Books open from Subjects and by shortcut. `/` opens the
-  timetable.
+- Navigation: Search, Timetable, Chats, Mail, Courses, Assignments, Absences, Settings, on Alt+1 to Alt+8. Search
+  stays in the bar, since phones have no Ctrl+K. The subject list is a setup page, opened from Courses, Settings and
+  `g u`; subjects show in their colors everywhere and their pages open from lessons and courses. A subject named
+  like a WebUntis long name shows by its codes. A hidden subject keeps its links but leaves colors and menus.
+- Teachers: WebUntis gives forename and surname per teacher code. A teacher is the same Microsoft person only when
+  the full names are equal and the address is on the school's domain, and is stored once matched.
 - Timetable: any week, the own timetable or a class, teacher or room picked by search; lessons in their subject's
   color; a click opens a side panel with details, exam, homework, links to the other timetables and the subject.
   The own timetable for this and next week comes from the stored sync, the rest live from the WebUntis week view

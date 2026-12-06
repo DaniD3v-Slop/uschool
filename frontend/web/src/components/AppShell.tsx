@@ -18,7 +18,7 @@ const nav = [
   { to: '/timetable', label: 'Timetable', icon: CalendarClock },
   { to: '/chats', label: 'Chats', icon: MessageSquare },
   { to: '/mail', label: 'Mail', icon: Mail },
-  { to: '/subjects', label: 'Subjects', icon: GraduationCap },
+  { to: '/courses', label: 'Courses', icon: GraduationCap },
   { to: '/assignments', label: 'Assignments', icon: ClipboardList },
   { to: '/absences', label: 'Absences', icon: CalendarX },
   { to: '/settings', label: 'Settings', icon: Settings },
@@ -66,7 +66,7 @@ function Draggable({ id, children }: { id: string; children: React.ReactNode }) 
 
 /** Subjects also covers the courses, books and the channel and Moodle pages, which open from a subject. */
 const covers = (to: string, path: string) =>
-  path === to || path.startsWith(`${to}/`) || (to === '/subjects' && /^\/(courses|teams|moodle|books)(\/|$)/.test(path))
+  path === to || path.startsWith(`${to}/`) || (to === '/courses' && /^\/(subjects|teams|moodle|books)(\/|$)/.test(path))
 
 function RailLink({ item, keys, badge, active, busy }: { item: NavItem; keys: string; badge: number; active: boolean; busy: boolean }) {
   const Icon = item.icon

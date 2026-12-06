@@ -19,8 +19,15 @@ export const subjectsApi = {
     request<void>('/api/v1/subjects', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ order }) }),
 }
 
+/** A subject named like its WebUntis long name goes by its codes, as WebUntis shows them. */
+function short(d: Subjects): Subjects {
+  const long = new Map(d.untis.map((c) => [c.code, fold(c.name)]))
+  const named = (s: Subject) => s.untis.length > 0 && s.untis.some((c) => long.get(c) === fold(s.name))
+  return { ...d, subjects: d.subjects.map((s) => (named(s) ? { ...s, name: s.untis.join(' / ') } : s)) }
+}
+
 export const subjectsQ = {
-  list: () => queryOptions({ queryKey: ['subjects'], queryFn: subjectsApi.list, staleTime: 5 * 60_000 }),
+  list: () => queryOptions({ queryKey: ['subjects'], queryFn: async () => short(await subjectsApi.list()), staleTime: 5 * 60_000 }),
 }
 
 /** The hues a subject can take, evenly around the circle so neighbours stay apart. */
@@ -54,11 +61,11 @@ export function subjectTint(s: Subject | undefined) {
     : { className: 'border-l-3 border-transparent' }
 }
 
-/** Lookups from a WebUntis code, a course id or a book id to its subject. */
+/** Lookups from a WebUntis code, a course id or a book id to its subject; hidden subjects stay out. */
 export function useSubjectIndex() {
   const subjects = useQuery(subjectsQ.list())
   return useMemo(() => {
-    const list = subjects.data?.subjects ?? []
+    const list = (subjects.data?.subjects ?? []).filter((s) => !s.hidden)
     const by = new Map<string, Subject>()
     for (const s of list) {
       for (const c of s.untis) by.set(`untis:${c}`, s)
@@ -104,6 +111,7 @@ export function suggest(
   return open.map((c) => ({
     name: c.code,
     hue: null,
+    hidden: false,
     untis: [c.code],
     courses: [...courseOf].filter(([, o]) => o === c).map(([id]) => id),
     books: [...bookOf].filter(([, o]) => o === c).map(([id]) => String(id)),

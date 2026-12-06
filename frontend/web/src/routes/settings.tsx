@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useNavigate } from '@tanstack/react-router'
+import { Link, useNavigate } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ChevronRight } from 'lucide-react'
 import { toast } from 'sonner'
@@ -32,6 +32,15 @@ export function SettingsPage() {
         {LOGINS.map((l) => (
           <LoginCard key={l.service} {...l} />
         ))}
+      </Group>
+      <Group title="Subjects">
+        <Link to="/subjects" className="flex items-center gap-3 p-4 transition-colors hover:bg-white/5">
+          <span className="min-w-0 flex-1">
+            <span className="block font-medium">Subjects</span>
+            <span className="block text-sm text-muted-foreground">Names, colors and what belongs to each</span>
+          </span>
+          <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
+        </Link>
       </Group>
       <ConnectedApps />
       <SearchIndex />

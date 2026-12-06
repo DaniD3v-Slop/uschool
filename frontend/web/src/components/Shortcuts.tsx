@@ -55,8 +55,8 @@ export function useGlobalShortcuts(nav: readonly { to: string; label: string }[]
   useShortcutList(
     [
       { keys: '?', label: 'Show the shortcuts', run: () => setHelp((h) => !h) },
-      { keys: 'g o', label: 'Courses', run: () => void navigate({ to: '/courses' }) },
       { keys: 'g b', label: 'Books', run: () => void navigate({ to: '/books' }) },
+      { keys: 'g u', label: 'Subjects', run: () => void navigate({ to: '/subjects' }) },
       { keys: 'g l', label: 'The current lesson’s subject', run: () => void lesson() },
       { keys: 'mod+k', label: 'Jump to search', run: () => void navigate({ to: '/search' }) },
       ...nav.map(({ to, label }, i) => ({ keys: navKey(i), label, run: () => void navigate({ to }) })),

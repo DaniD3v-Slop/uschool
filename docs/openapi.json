@@ -5546,7 +5546,8 @@
           "name",
           "untis",
           "courses",
-          "books"
+          "books",
+          "hidden"
         ],
         "properties": {
           "books": {
@@ -5562,6 +5563,10 @@
               "type": "string"
             },
             "description": "`moodle:{course}` and `teams:{team}` ids as in `/api/v1/courses`."
+          },
+          "hidden": {
+            "type": "boolean",
+            "description": "Out of the list, menus and colors; its parts stay taken."
           },
           "hue": {
             "type": [
@@ -5604,6 +5609,9 @@
             "items": {
               "type": "string"
             }
+          },
+          "hidden": {
+            "type": "boolean"
           },
           "hue": {
             "type": [

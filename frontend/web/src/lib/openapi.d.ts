@@ -1958,6 +1958,8 @@ export interface components {
             books: string[];
             /** @description `moodle:{course}` and `teams:{team}` ids as in `/api/v1/courses`. */
             courses: string[];
+            /** @description Out of the list, menus and colors; its parts stay taken. */
+            hidden: boolean;
             /**
              * Format: int32
              * @description An OKLCH hue in degrees; null when the website picks one from the name.
@@ -1972,6 +1974,7 @@ export interface components {
         "subjects.SubjectInput": {
             books?: string[];
             courses?: string[];
+            hidden?: boolean;
             /** Format: int32 */
             hue?: number | null;
             name: string;

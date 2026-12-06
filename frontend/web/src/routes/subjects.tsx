@@ -1,11 +1,12 @@
 import { Link } from '@tanstack/react-router'
 import { useMemo, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Plus, Sparkles } from 'lucide-react'
+import { ChevronRight, Eye, EyeOff, Plus, Sparkles, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { ErrorView } from '@/components/ErrorView'
 import { SearchField } from '@/components/SearchField'
 import { Button } from '@/components/ui/button'
+import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from '@/components/ui/context-menu'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { errorText } from '@/lib/api'
@@ -62,6 +63,8 @@ export function SubjectsPage() {
   const partsOf = (s: SubjectInput) => KINDS.flatMap(([kind]) => s[kind].map((k) => byKey.get(`${kind}:${k}`) ?? { key: k, kind, label: k, detail: '' }))
 
   const found = list.filter((s) => !t || fold(s.name).includes(t) || partsOf(s).some((p) => fold(`${p.label} ${p.detail}`).includes(t)))
+  const [showHidden, setShowHidden] = useState(false)
+  const hidden = found.filter((s) => s.hidden)
 
   const taken = useMemo(() => new Set(list.flatMap((s) => [...s.untis.map((c) => `untis:${c}`), ...s.courses, ...s.books.map((b) => `book:${b}`)])), [list])
   const proposals = useMemo(
@@ -109,7 +112,7 @@ export function SubjectsPage() {
 
       {open && (
         <Editor
-          value={{ name: '', hue: null, untis: [], courses: [], books: [] }}
+          value={{ name: '', hue: null, untis: [], courses: [], books: [], hidden: false }}
           parts={parts}
           owner={(p) => list.find((s) => s[p.kind].includes(p.key))}
           onSave={(v) => run(() => subjectsApi.create(v))}
@@ -118,24 +121,26 @@ export function SubjectsPage() {
       )}
 
       <ul className="space-y-1.5">
-        {found.map((s) => (
-          <li key={s.id}>
-            <Link
-              to="/subjects/$id"
-              params={{ id: String(s.id) }}
-              style={tint(hueOf(s))}
-              className="flex w-full items-center gap-3 rounded-lg border-l-4 border-(--subject-line) bg-(--subject-bg) px-3 py-2.5 text-left"
-            >
-              <span className="w-40 shrink-0 truncate font-medium text-(--subject-text)">{s.name}</span>
-              <span className="min-w-0 flex-1 truncate text-sm text-muted-foreground">
-                {partsOf(s)
-                  .map((p) => p.label)
-                  .join(' · ') || 'Nothing linked'}
-              </span>
-            </Link>
-          </li>
-        ))}
+        {found
+          .filter((s) => !s.hidden)
+          .map((s) => (
+            <SubjectRow key={s.id} s={s} parts={partsOf(s)} run={run} />
+          ))}
       </ul>
+      {hidden.length > 0 && (
+        <>
+          <button className="mt-4 mb-1.5 flex items-center gap-1 text-xs font-medium text-muted-foreground uppercase hover:text-foreground" onClick={() => setShowHidden(!showHidden)} aria-expanded={showHidden}>
+            <ChevronRight className={cn('size-3.5 transition-transform', (showHidden || t) && 'rotate-90')} /> Hidden {hidden.length}
+          </button>
+          {(showHidden || t) && (
+            <ul className="space-y-1.5 opacity-60">
+              {hidden.map((s) => (
+                <SubjectRow key={s.id} s={s} parts={partsOf(s)} run={run} />
+              ))}
+            </ul>
+          )}
+        </>
+      )}
 
       {subjects.data && !list.length && !open && (
         <p className="p-10 text-center text-muted-foreground">
@@ -144,6 +149,44 @@ export function SubjectsPage() {
       )}
       {t && list.length > 0 && !found.length && <p className="p-10 text-center text-muted-foreground">Nothing found</p>}
     </div>
+  )
+}
+
+/** A subject in the list; right-click hides, shows or deletes it. */
+function SubjectRow({ s, parts, run }: { s: Subject; parts: Part[]; run: (action: () => Promise<unknown>) => Promise<void> }) {
+  const [sure, setSure] = useState(false)
+  const { id, ...input } = s
+  return (
+    <li>
+      <ContextMenu onOpenChange={() => setSure(false)}>
+        <ContextMenuTrigger asChild>
+          <Link
+            to="/subjects/$id"
+            params={{ id: String(id) }}
+            style={tint(hueOf(s))}
+            className="flex w-full items-center gap-3 rounded-lg border-l-4 border-(--subject-line) bg-(--subject-bg) px-3 py-2.5 text-left"
+          >
+            <span className="w-40 shrink-0 truncate font-medium text-(--subject-text)">{s.name}</span>
+            <span className="min-w-0 flex-1 truncate text-sm text-muted-foreground">{parts.map((p) => p.label).join(' · ') || 'Nothing linked'}</span>
+          </Link>
+        </ContextMenuTrigger>
+        <ContextMenuContent>
+          <ContextMenuItem onSelect={() => void run(() => subjectsApi.update(id, { ...input, hidden: !s.hidden }))}>
+            {s.hidden ? <Eye /> : <EyeOff />} {s.hidden ? 'Show' : 'Hide'}
+          </ContextMenuItem>
+          <ContextMenuItem
+            className="text-destructive focus:text-destructive"
+            onSelect={(e) => {
+              if (sure) return void run(() => subjectsApi.remove(id))
+              e.preventDefault()
+              setSure(true)
+            }}
+          >
+            <Trash2 className="text-destructive" /> {sure ? 'Delete for good?' : 'Delete'}
+          </ContextMenuItem>
+        </ContextMenuContent>
+      </ContextMenu>
+    </li>
   )
 }
 
