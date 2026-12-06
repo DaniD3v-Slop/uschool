@@ -1,4 +1,5 @@
 import { Link } from '@tanstack/react-router'
+import { Empty } from '@/components/Empty'
 import { Section } from '@/components/Section'
 import { useMemo, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -148,7 +149,7 @@ export function SubjectsPage() {
           {proposals.length ? 'Add your subjects from WebUntis, or make one yourself' : 'Make a subject to give its lessons, courses and books one name and color'}
         </p>
       )}
-      {t && list.length > 0 && !found.length && <p className="p-10 text-center text-muted-foreground">Nothing found</p>}
+      {t && list.length > 0 && !found.length && <Empty>Nothing found</Empty>}
     </div>
   )
 }

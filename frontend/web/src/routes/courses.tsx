@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { Empty } from '@/components/Empty'
 import { Link, Outlet, useNavigate, useRouterState } from '@tanstack/react-router'
 import { useQueries, useQuery } from '@tanstack/react-query'
 import { ChevronRight, GraduationCap, Hash } from 'lucide-react'
@@ -221,7 +222,7 @@ function CourseList({ path, className }: { path: string; className?: string }) {
         {hits.map((h) => (
           <HitRow key={h.key} hit={h} />
         ))}
-        {t && !found.length && !hits.length && courses.data && <p className="p-10 text-center text-muted-foreground">Nothing found</p>}
+        {t && !found.length && !hits.length && courses.data && <Empty>Nothing found</Empty>}
       </div>
     </aside>
   )

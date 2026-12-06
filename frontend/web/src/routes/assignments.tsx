@@ -1,4 +1,5 @@
 import { useNavigate, useSearch } from '@tanstack/react-router'
+import { Empty } from '@/components/Empty'
 import { useQuery } from '@tanstack/react-query'
 import { CheckCircle2 } from 'lucide-react'
 import { useState } from 'react'
@@ -74,7 +75,7 @@ export function AssignmentsPage() {
       {list.isError && <ErrorView error={list.error} retry={() => void list.refetch()} />}
       <FailedServices failed={list.data?.failed} />
       {list.isPending && Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="mb-2 h-16 rounded-lg" />)}
-      {list.data && ordered.every((x) => x.hidden) && <p className="p-10 text-center text-muted-foreground">{t ? 'Nothing found' : 'Nothing open'}</p>}
+      {list.data && ordered.every((x) => x.hidden) && <Empty>{t ? 'Nothing found' : 'Nothing open'}</Empty>}
       <PrefList kind="task" items={ordered} lead={() => null} row={(t) => <TaskRow t={t} />} />
     </div>
   )

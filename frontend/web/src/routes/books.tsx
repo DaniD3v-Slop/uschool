@@ -1,4 +1,5 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Empty } from '@/components/Empty'
 import { Link, Outlet, useNavigate, useParams, useRouterState, useSearch } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
@@ -155,7 +156,7 @@ function ShelfList({ active, className }: { active: number | null; className?: s
             </div>
           ))}
         {searching && hits.isFetching && !hits.data && <Skeleton className="mx-2 mt-2 h-12 rounded-lg" />}
-        {searching && hits.data && !hits.data.length && !titleHits.length && <p className="p-10 text-center text-muted-foreground">Nothing found</p>}
+        {searching && hits.data && !hits.data.length && !titleHits.length && <Empty>Nothing found</Empty>}
       </div>
     </aside>
   )
@@ -667,7 +668,7 @@ function BookHits({ bookId, q, onPick }: { bookId: number; q: string; onPick: (p
   const hits = useQuery(booksQ.search(q, bookId))
   if (q.length < 2) return null
   if (hits.isPending) return <Skeleton className="m-2 h-12 rounded-lg" />
-  if (!hits.data?.length) return <p className="p-8 text-center text-sm text-muted-foreground">Nothing found</p>
+  if (!hits.data?.length) return <Empty>Nothing found</Empty>
   return (
     <>
       <p className="px-3 py-1 text-xs text-muted-foreground">{hits.data.length >= 200 ? '200+' : hits.data.length} pages</p>

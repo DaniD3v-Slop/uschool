@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Empty } from '@/components/Empty'
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { BookOpen, ClipboardList, FileText, Loader2, X } from 'lucide-react'
@@ -55,7 +56,7 @@ export function SearchPage() {
       ) : term.trim().length < 2 ? null : found.isPending ? (
         <Loader2 className="mx-auto mt-10 animate-spin text-muted-foreground" />
       ) : hits.length === 0 ? (
-        <p className="mt-6 text-sm text-muted-foreground">Nothing found.</p>
+        <Empty>Nothing found</Empty>
       ) : (
         <ul className="mt-4 flex flex-col gap-1">
           {hits.map((h) => (

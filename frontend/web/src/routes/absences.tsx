@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { Empty } from '@/components/Empty'
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { RefreshCw } from 'lucide-react'
@@ -158,7 +159,7 @@ function DaysTab({ days, syncing }: { days: AbsenceDay[]; syncing: boolean }) {
     }
   }
 
-  if (!days.length) return <p className="p-10 text-center text-muted-foreground">{syncing ? 'Loading from WebUntis' : 'No absences'}</p>
+  if (!days.length) return <Empty>{syncing ? 'Loading from WebUntis' : 'No absences'}</Empty>
 
   return (
     <>
@@ -276,7 +277,7 @@ function AttendanceTab() {
 
   if (att.isError) return <ErrorView error={att.error} retry={() => void att.refetch()} />
   if (att.isPending) return <Skeleton className="h-36 rounded-xl" />
-  if (!range || !att.data.total) return <p className="p-10 text-center text-muted-foreground">No data yet</p>
+  if (!range || !att.data.total) return <Empty>No data yet</Empty>
 
   return (
     <>
@@ -291,7 +292,7 @@ function AttendanceTab() {
         <DateRange key={`${range.start}|${range.end}`} start={range.start} end={range.end} onChange={(from, to) => go({ from, to })} />
       </div>
       {att.data.subjects.length === 0 ? (
-        <p className="p-10 text-center text-muted-foreground">No lessons held yet</p>
+        <Empty>No lessons held yet</Empty>
       ) : (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div className="sm:col-span-2">
