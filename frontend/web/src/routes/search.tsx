@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
-import { BookOpen, ClipboardList, FileText, Loader2, Search, X } from 'lucide-react'
+import { BookOpen, ClipboardList, FileText, Loader2, X } from 'lucide-react'
 import { ErrorView } from '@/components/ErrorView'
+import { SearchField } from '@/components/SearchField'
 import { Snippet } from '@/components/Snippet'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
 import { fileUrl } from '@/lib/api'
 import { q } from '@/lib/query'
 import { moodleIds, teamsIds } from '@/lib/tasks'
@@ -31,16 +31,13 @@ export function SearchPage() {
 
   return (
     <div className="tm-scroll mx-auto flex h-full max-w-3xl flex-col overflow-y-auto p-3 md:p-6">
-      <div className="relative">
-        <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-        <Input
-          autoFocus
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          placeholder={course ? 'Search this course' : 'Search course files, assignments and books'}
-          className="h-11 pl-9 text-base"
-        />
-      </div>
+      <SearchField
+        size="lg"
+        autoFocus
+        value={text}
+        onChange={setText}
+        placeholder={course ? 'Search this course' : 'Search course files, assignments and books'}
+      />
       {course && (
         <Link
           to="/search"

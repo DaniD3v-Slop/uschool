@@ -18,7 +18,6 @@ import {
   Paperclip,
   Reply,
   ReplyAll,
-  Search,
   SendHorizontal,
   SquarePen,
   Sun,
@@ -28,6 +27,7 @@ import {
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Attachments, MessageBubble, MessageList } from '@/components/Messages'
+import { SearchField } from '@/components/SearchField'
 import { ErrorView } from '@/components/ErrorView'
 import { KeyTip } from '@/components/KeyTip'
 import { Button } from '@/components/ui/button'
@@ -88,19 +88,7 @@ function MailList({ className }: { className?: string }) {
     <aside className={cn('flex min-h-0 flex-col', className)}>
       <div className="flex flex-col gap-2 p-3">
         <div className="flex gap-2">
-          <div className="relative flex-1">
-            <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-            <Input value={term} onChange={(e) => setTerm(e.target.value)} placeholder="Search" className="h-9 pr-8 pl-9" />
-            {term && (
-              <button
-                className="absolute top-1/2 right-2 -translate-y-1/2 rounded p-0.5 text-muted-foreground hover:text-foreground"
-                onClick={() => setTerm('')}
-                aria-label="Clear"
-              >
-                <X className="size-4" />
-              </button>
-            )}
-          </div>
+          <SearchField className="flex-1" value={term} onChange={setTerm} />
           <Button size="icon" className="size-9 shrink-0" aria-label="New mail" onClick={() => void navigate({ to: '/mail', search: { ...fs(folder), compose: true } })}>
             <SquarePen />
           </Button>

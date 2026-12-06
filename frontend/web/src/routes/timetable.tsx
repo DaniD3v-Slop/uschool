@@ -2,12 +2,12 @@
 // subject's color. A lesson opens its details beside the week; its classes, teachers and rooms open their timetables.
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ChevronLeft, ChevronRight, Search, X } from 'lucide-react'
+import { ChevronLeft, ChevronRight, X } from 'lucide-react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ErrorView } from '@/components/ErrorView'
+import { SearchField } from '@/components/SearchField'
 import { KeyTip } from '@/components/KeyTip'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { absencesApi, absencesQ, clock } from '@/lib/absences'
 import { ApiError } from '@/lib/api'
@@ -17,7 +17,7 @@ import { hueOf, subjectTint, tint, useSubjectIndex, type Subject } from '@/lib/s
 import { moodleIds, teamsIds } from '@/lib/tasks'
 import { merged, names, timetableQ, type Element, type Kind, type Lesson } from '@/lib/timetable'
 import type { Schemas, Task } from '@/lib/types'
-import { Kbd, useShortcutList } from '@/lib/shortcuts'
+import { useShortcutList } from '@/lib/shortcuts'
 import { cn, tabClass } from '@/lib/utils'
 import { worthDoing } from './assignments'
 
@@ -191,8 +191,6 @@ function Cell({
 
 /** Finds a timetable to open: the own one, a class, a teacher or a room. */
 function Picker({ current, onPick }: { current: string; onPick: (kind: Kind, e?: Element) => void }) {
-  const field = useRef<HTMLInputElement>(null)
-  useShortcutList([{ keys: '/', label: 'Open a timetable', run: () => field.current?.focus() }])
   const elements = useQuery(timetableQ.elements())
   const [term, setTerm] = useState('')
   const [open, setOpen] = useState(false)
@@ -218,17 +216,15 @@ function Picker({ current, onPick }: { current: string; onPick: (kind: Kind, e?:
 
   return (
     <div className="relative w-full max-w-md">
-      <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-      <Input
-        ref={field}
-        className="pl-8 pr-8"
+      <SearchField
+        shortcut="Open a timetable"
         placeholder={current}
         aria-label="Open a timetable"
         value={term}
         onFocus={() => setOpen(true)}
         onBlur={() => setTimeout(() => setOpen(false), 150)}
-        onChange={(e) => {
-          setTerm(e.target.value)
+        onChange={(v) => {
+          setTerm(v)
           setAt(0)
           setOpen(true)
         }}
@@ -241,7 +237,6 @@ function Picker({ current, onPick }: { current: string; onPick: (kind: Kind, e?:
           e.preventDefault()
         }}
       />
-      {!term && <Kbd keys="/" className="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2" />}
       {open && (
         <ul className="absolute top-full z-30 mt-1 max-h-80 w-full overflow-y-auto rounded-md border bg-popover p-1 shadow-lg">
           {hits.map((h, i) => (

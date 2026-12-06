@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Outlet, useNavigate, useRouterState } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
-import { Loader2, MessageSquare, Search } from 'lucide-react'
+import { Loader2, MessageSquare } from 'lucide-react'
 import { toast } from 'sonner'
 import { Avatar } from '@/components/Avatar'
+import { SearchField } from '@/components/SearchField'
 import { ErrorView } from '@/components/ErrorView'
 import { PrefList, Row } from '@/components/PrefList'
-import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { api, errorText } from '@/lib/api'
 import { shortTime } from '@/lib/format'
@@ -62,10 +62,7 @@ function ChatList({ className }: { className?: string }) {
   return (
     <aside className={cn('flex min-h-0 flex-col', className)}>
       <div className="flex flex-col gap-2 p-3">
-        <div className="relative">
-          <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-          <Input value={term} onChange={(e) => setTerm(e.target.value)} placeholder="Search" className="h-9 pl-9" />
-        </div>
+        <SearchField value={term} onChange={setTerm} />
         <div className="tm-scroll flex gap-4 overflow-x-auto px-1">
           {FILTERS.map((f) => (
             <button

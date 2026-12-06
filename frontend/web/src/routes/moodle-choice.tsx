@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Check, CheckCircle2, Download, FileText, Loader2, Paperclip, Search, X } from 'lucide-react'
+import { Check, CheckCircle2, Download, FileText, Loader2, Paperclip, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { ErrorView } from '@/components/ErrorView'
+import { SearchField } from '@/components/SearchField'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { api, errorText, fileUrl } from '@/lib/api'
 import { safeHtml } from '@/lib/format'
@@ -238,10 +238,7 @@ export function PublicationBody({ cmid }: { cmid: number; url: string }) {
               Published <span className="font-normal text-muted-foreground">{p.files.length}</span>
             </h3>
             {p.files.length > 8 && (
-              <div className="relative w-40">
-                <Search className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground" />
-                <Input className="h-7 pl-7 text-xs" placeholder="Filter" aria-label="Filter" value={term} onChange={(e) => setTerm(e.target.value)} />
-              </div>
+              <SearchField size="sm" className="w-40" placeholder="Filter" value={term} onChange={setTerm} />
             )}
             <a
               href={`/api/v1/moodle/publications/${cmid}/zip`}

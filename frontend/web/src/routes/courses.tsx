@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, Outlet, useNavigate, useRouterState } from '@tanstack/react-router'
 import { useQueries, useQuery } from '@tanstack/react-query'
-import { ChevronRight, GraduationCap, Hash, Search } from 'lucide-react'
+import { ChevronRight, GraduationCap, Hash } from 'lucide-react'
 import { Avatar } from '@/components/Avatar'
+import { SearchField } from '@/components/SearchField'
 import { ErrorView, FailedServices } from '@/components/ErrorView'
 import { PrefList, Row } from '@/components/PrefList'
 import { SubjectMenu } from '@/components/SubjectMenu'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { courseTitle, moodleQ } from '@/lib/moodle'
 import { q } from '@/lib/query'
@@ -192,10 +192,7 @@ function CourseList({ path, className }: { path: string; className?: string }) {
         </Button>
         {moodle.length > 0 && <ReloadButton />}
       </div>
-      <div className="relative mx-3 mb-2">
-        <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-        <Input className="pl-8" placeholder="Search" aria-label="Search" value={term} onChange={(e) => setTerm(e.target.value)} />
-      </div>
+      <SearchField className="mx-3 mb-2" value={term} onChange={setTerm} />
       <div className="tm-scroll min-h-0 flex-1 overflow-y-auto px-1.5 pb-3">
         {courses.isError && <ErrorView error={courses.error} retry={() => void courses.refetch()} />}
         <FailedServices failed={courses.data?.failed} />

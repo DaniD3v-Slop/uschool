@@ -1,16 +1,15 @@
 import { useNavigate, useSearch } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
-import { CheckCircle2, Search } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { CheckCircle2 } from 'lucide-react'
+import { useState } from 'react'
 import { ErrorView, FailedServices } from '@/components/ErrorView'
+import { SearchField } from '@/components/SearchField'
 import { PrefList, Row } from '@/components/PrefList'
-import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { fold } from '@/lib/books'
 import { dueText } from '@/lib/format'
 import { q } from '@/lib/query'
 import { subjectTint, useSubjectIndex } from '@/lib/subjects'
-import { useShortcutList } from '@/lib/shortcuts'
 import { isOpen, moodleIds, teamsIds } from '@/lib/tasks'
 import type { Task } from '@/lib/types'
 import { cn, tabClass } from '@/lib/utils'
@@ -48,8 +47,6 @@ export function AssignmentsPage() {
   const list = useQuery(q.tasks())
   const index = useSubjectIndex()
   const [term, setTerm] = useState('')
-  const field = useRef<HTMLInputElement>(null)
-  useShortcutList([{ keys: '/', label: 'Search assignments', run: () => field.current?.focus() }])
   const t = fold(term.trim())
   const shown = (list.data?.items ?? []).filter(
     (x) => (all || worthDoing(x)) && (!t || fold(`${x.title} ${x.course.name} ${index.course(x.course.id)?.name ?? ''}`).includes(t)),
@@ -73,17 +70,7 @@ export function AssignmentsPage() {
           )
         })}
       </div>
-      <div className="relative mb-3">
-        <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-        <Input
-          ref={field}
-          className="pl-8"
-          placeholder="Search assignments, courses, subjects"
-          aria-label="Search"
-          value={term}
-          onChange={(e) => setTerm(e.target.value)}
-        />
-      </div>
+      <SearchField className="mb-3" placeholder="Search assignments, courses, subjects" shortcut="Search assignments" value={term} onChange={setTerm} />
       {list.isError && <ErrorView error={list.error} retry={() => void list.refetch()} />}
       <FailedServices failed={list.data?.failed} />
       {list.isPending && Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="mb-2 h-16 rounded-lg" />)}

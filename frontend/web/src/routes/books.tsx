@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { ArrowLeft, BookOpen, ListTree, Minus, Plus, RotateCw, Search, X } from 'lucide-react'
 import { ErrorView } from '@/components/ErrorView'
+import { SearchField } from '@/components/SearchField'
 import { PrefList, Row } from '@/components/PrefList'
 import { Snippet } from '@/components/Snippet'
 import { Button } from '@/components/ui/button'
@@ -100,10 +101,7 @@ function ShelfList({ active, className }: { active: number | null; className?: s
           <RotateCw className={cn('size-4', reloading && 'animate-spin')} />
         </button>
       </div>
-      <div className="relative mx-3 mb-2">
-        <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-        <Input className="pl-8" placeholder="Search" aria-label="Search" value={term} onChange={(e) => setTerm(e.target.value)} />
-      </div>
+      <SearchField className="mx-3 mb-2" value={term} onChange={setTerm} />
       <div className="tm-scroll min-h-0 flex-1 overflow-y-auto px-1.5 pb-3">
         {shelf.isError &&
           (notConnected(shelf.error) ? (
@@ -568,8 +566,7 @@ function Reader({ bookId }: { bookId: string }) {
                     void navigate({ to: '/books/$bookId', params: { bookId }, search: { q: term.trim() || undefined }, replace: true })
                   }}
                 >
-                  <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-                  <Input autoFocus className="h-8 pl-8" placeholder="Search in book" value={term} onChange={(e) => setTerm(e.target.value)} />
+                  <SearchField autoFocus placeholder="Search in book" value={term} onChange={setTerm} />
                 </form>
               ) : (
                 <span className="flex-1 text-sm font-medium">Contents</span>

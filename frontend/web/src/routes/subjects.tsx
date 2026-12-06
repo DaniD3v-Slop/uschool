@@ -1,9 +1,10 @@
 import { Link } from '@tanstack/react-router'
-import { useMemo, useRef, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Plus, Search, Sparkles } from 'lucide-react'
+import { Plus, Sparkles } from 'lucide-react'
 import { toast } from 'sonner'
 import { ErrorView } from '@/components/ErrorView'
+import { SearchField } from '@/components/SearchField'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -51,9 +52,7 @@ export function SubjectsPage() {
   const qc = useQueryClient()
   const [term, setTerm] = useState('')
   const [open, setOpen] = useState(false)
-  const field = useRef<HTMLInputElement>(null)
   useShortcutList([
-    { keys: '/', label: 'Search subjects', run: () => field.current?.focus() },
     { keys: 'c', label: 'New subject', run: () => setOpen(true) },
   ])
   const t = fold(term.trim())
@@ -103,10 +102,7 @@ export function SubjectsPage() {
           <Plus /> New <Kbd keys="c" className="ml-1" />
         </Button>
       </div>
-      <div className="relative mb-3">
-        <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-        <Input ref={field} className="pl-8" placeholder="Search subjects, codes, courses, books" aria-label="Search" value={term} onChange={(e) => setTerm(e.target.value)} />
-      </div>
+      <SearchField className="mb-3" placeholder="Search subjects, codes, courses, books" shortcut="Search subjects" value={term} onChange={setTerm} />
 
       {subjects.isError && <ErrorView error={subjects.error} retry={() => void subjects.refetch()} />}
       {subjects.isPending && Array.from({ length: 5 }, (_, i) => <Skeleton key={i} className="mb-2 h-14 rounded-lg" />)}
@@ -204,10 +200,7 @@ export function Editor({
           From the name
         </button>
       </div>
-      <div className="relative">
-        <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-        <Input className="pl-8" placeholder="Find codes, courses and books to add" aria-label="Find parts" value={term} onChange={(e) => setTerm(e.target.value)} />
-      </div>
+      <SearchField placeholder="Find codes, courses and books to add" value={term} onChange={setTerm} />
       {KINDS.map(([kind, title]) => {
         const items = shown(kind)
         if (!items.length) return null
