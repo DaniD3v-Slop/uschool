@@ -89,7 +89,7 @@ export function SubjectsPage() {
       <div className="flex h-14 items-center gap-2">
         <h1 className="flex-1 text-xl font-semibold">Subjects</h1>
         {proposals.length > 0 && (
-          <Button variant="ghost" size="sm" onClick={() => void addAll()} title="One subject per WebUntis subject, with the courses and books whose names fit">
+          <Button variant="ghost" size="sm" onClick={() => void addAll()} title="One subject per WebUntis code, with the courses and books whose names fit">
             <Sparkles /> Add {proposals.length} from WebUntis
           </Button>
         )}
@@ -230,7 +230,7 @@ export function Editor({
                     )}
                   >
                     {p.label}
-                    {p.detail && <span className="ml-1.5 text-xs opacity-60">{p.detail}</span>}
+                    {p.detail && p.kind !== 'untis' && <span className="ml-1.5 text-xs opacity-60">{p.detail}</span>}
                     {other && !has(p) && <span className="ml-1.5 text-xs opacity-60">in {other.name}</span>}
                   </button>
                 )

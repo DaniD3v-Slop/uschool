@@ -73,8 +73,8 @@ export function useSubjectIndex() {
 const words = (s: string) => new Set(fold(s).split(/[^a-z0-9]+/).filter((w) => w.length >= 2))
 
 /**
- * Subjects for the WebUntis codes no subject has yet: codes with the same long name go together, and a course or
- * book joins when its name carries one of the codes or most words of the long name.
+ * One subject per WebUntis code no subject has yet, named by the code as WebUntis shows it. A course or book joins the
+ * code its name carries, else the code whose long name it mostly carries, when no other code shares that long name.
  */
 export function suggest(
   codes: Schemas['subjects.Code'][],
@@ -82,30 +82,26 @@ export function suggest(
   courses: { id: string; name: string; short?: string | null }[],
   books: { id: number; name: string }[],
 ): SubjectInput[] {
-  const byName = new Map<string, Schemas['subjects.Code'][]>()
-  for (const c of codes.filter((c) => !taken.has(`untis:${c.code}`))) {
-    const key = fold(c.name)
-    byName.set(key, [...(byName.get(key) ?? []), c])
-  }
-  const used = new Set(taken)
-  const fits = (name: string, group: Schemas['subjects.Code'][]) => {
-    const w = words(name)
-    if (group.some((c) => w.has(fold(c.code)))) return true
-    const long = words(group[0].name)
-    const hit = [...long].filter((x) => w.has(x)).length
-    return long.size > 0 && hit / long.size >= 0.6
-  }
-  return [...byName.values()].map((group) => {
-    const pick = <T extends { id: string | number; name: string }>(items: T[], key: (t: T) => string, name: (t: T) => string) =>
-      items.filter((t) => !used.has(key(t)) && fits(name(t), group)).map((t) => (used.add(key(t)), t))
-    const c = pick(courses, (t) => t.id, (t) => `${t.name} ${t.short ?? ''}`)
-    const b = pick(books, (t) => `book:${t.id}`, (t) => t.name)
-    return {
-      name: group[0].name,
-      hue: null,
-      untis: group.map((g) => g.code),
-      courses: c.map((t) => t.id),
-      books: b.map((t) => String(t.id)),
-    }
-  })
+  const open = codes.filter((c) => !taken.has(`untis:${c.code}`))
+  const sharing = (c: Schemas['subjects.Code']) => codes.filter((o) => fold(o.name) === fold(c.name)).length
+  const byCode = (name: string) =>
+    open.find((c) => new RegExp(`(^|[^a-z0-9])${fold(c.code).replace(/[^a-z0-9]/g, '\\$&')}($|[^a-z0-9])`).test(fold(name)))
+  const byLong = (name: string) =>
+    open.find((c) => {
+      const long = words(c.name)
+      const w = words(name)
+      return sharing(c) === 1 && long.size > 0 && [...long].filter((x) => w.has(x)).length / long.size >= 0.6
+    })
+  const owner = (name: string) => byCode(name) ?? byLong(name)
+  const free = <T,>(items: T[], key: (t: T) => string) => items.filter((t) => !taken.has(key(t)))
+  const courseOf = new Map(free(courses, (t) => t.id).map((t) => [t.id, owner(`${t.name} ${t.short ?? ''}`)]))
+  const bookOf = new Map(free(books, (t) => `book:${t.id}`).map((t) => [t.id, owner(t.name)]))
+
+  return open.map((c) => ({
+    name: c.code,
+    hue: null,
+    untis: [c.code],
+    courses: [...courseOf].filter(([, o]) => o === c).map(([id]) => id),
+    books: [...bookOf].filter(([, o]) => o === c).map(([id]) => String(id)),
+  }))
 }
