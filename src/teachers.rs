@@ -1,6 +1,8 @@
 //! The teachers of the user's school (AI-written): WebUntis codes with the full name WebUntis shows, and the school
 //! account with exactly that name. The directory is asked once a month and the result stored.
 
+use std::collections::HashMap;
+
 use axum::{Json, extract::State};
 use serde::Serialize;
 use utoipa::ToSchema;
@@ -54,7 +56,14 @@ async fn refresh(app: &App, user: UserId) -> Result<Vec<Teacher>> {
         });
         return Ok(teachers.collect());
     };
-    let matched = ms.named(&names).await?;
+    // a name two teachers share says nothing about which of them an account is
+    let mut seen = HashMap::<String, usize>::new();
+    for n in &names {
+        *seen.entry(n.to_lowercase()).or_default() += 1;
+    }
+    let unique: Vec<String> = names.iter().filter(|n| seen[&n.to_lowercase()] == 1).cloned().collect();
+    let mut found = unique.iter().cloned().zip(ms.named(&unique).await?).collect::<HashMap<_, _>>();
+    let matched: Vec<_> = names.iter().map(|n| found.remove(n).flatten()).collect();
 
     let teachers: Vec<Teacher> = elements
         .teachers
