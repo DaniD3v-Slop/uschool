@@ -185,7 +185,8 @@ async fn the_login_looks_up_the_schools_login_name() {
     let info = common::connection(&s, "untis").await;
     assert_eq!(
         info,
-        json!({"connected": true, "server": "spengergasse.webuntis.com", "school": "spengergasse", "user": "me", "place": ""})
+        json!({"connected": true, "server": "spengergasse.webuntis.com", "school": "spengergasse", "user": "me", "place": "",
+               "blocked": false})
     );
 }
 

@@ -2147,6 +2147,8 @@ export interface components {
         /** @enum {string} */
         "untis.LessonState": "normal" | "cancelled" | "changed" | "exam" | "event";
         "untis.LoginInfo": {
+            /** @description WebUntis rejected the stored login; nothing is sent with it until it changes. */
+            blocked: boolean;
             connected: boolean;
             place: string;
             school: string;

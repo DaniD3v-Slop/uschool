@@ -164,7 +164,7 @@ function LoginCard({ service, title, fields, keepsPassword, cached }: (typeof LO
   const [saving, setSaving] = useState(false)
   if (!login) return null
   const stored: Record<string, unknown> = login
-  const blocked = 'blocked' in login && login.blocked
+  const blocked = login.blocked
 
   // whatever the website kept was read with the old login
   const change = async (call: () => Promise<void>) => {

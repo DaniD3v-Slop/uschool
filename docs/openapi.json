@@ -6200,9 +6200,14 @@
           "server",
           "school",
           "user",
-          "place"
+          "place",
+          "blocked"
         ],
         "properties": {
+          "blocked": {
+            "type": "boolean",
+            "description": "WebUntis rejected the stored login; nothing is sent with it until it changes."
+          },
           "connected": {
             "type": "boolean"
           },

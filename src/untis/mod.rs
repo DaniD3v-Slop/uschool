@@ -93,6 +93,8 @@ pub struct LoginInfo {
     school: String,
     user: String,
     place: String,
+    /// WebUntis rejected the stored login; nothing is sent with it until it changes.
+    blocked: bool,
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -301,10 +303,11 @@ impl Untis {
 
     /// The stored login without the password.
     pub async fn login_info(&self, user: UserId) -> Result<LoginInfo> {
-        Ok(match self.login(user).await? {
-            Some(l) => LoginInfo { connected: true, server: l.server, school: l.school, user: l.user, place: l.place },
-            None => LoginInfo::default(),
-        })
+        let Some(l) = self.login(user).await? else {
+            return Ok(LoginInfo::default());
+        };
+        let blocked = self.status(user).await?.blocked;
+        Ok(LoginInfo { connected: true, server: l.server, school: l.school, user: l.user, place: l.place, blocked })
     }
 
     /// Stores the login after one check at WebUntis (only when the account changed).
