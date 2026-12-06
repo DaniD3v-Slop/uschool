@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import DOMPurify from 'dompurify'
 import { Link, Outlet, useBlocker, useNavigate, useParams, useRouterState, useSearch } from '@tanstack/react-router'
 import { type InfiniteData, keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query'
@@ -27,14 +27,14 @@ import {
   X,
 } from 'lucide-react'
 import { toast } from 'sonner'
-import { Avatar } from '@/components/Avatar'
+import { Attachments, MessageBubble, MessageList } from '@/components/Messages'
 import { ErrorView } from '@/components/ErrorView'
 import { KeyTip } from '@/components/KeyTip'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { api, errorText } from '@/lib/api'
-import { dayLabel, fileSize, longTime, mailHtml, shortTime, webHref } from '@/lib/format'
+import { fileSize, mailHtml, shortTime, webHref } from '@/lib/format'
 import { q, queryClient } from '@/lib/query'
 import { Kbd, useShortcutList } from '@/lib/shortcuts'
 import type { Mail, MailAddress, MailFolder, MailMode, MailPage as MailListPage } from '@/lib/types'
@@ -165,7 +165,6 @@ function MailList({ className }: { className?: string }) {
 const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/
 /** Forwards keep their quoted part open: it is the content. */
 const FORWARD = /^\s*(fwd?|wg|tr)\s*:/i
-const clock = new Intl.DateTimeFormat('de-AT', { hour: '2-digit', minute: '2-digit' })
 const same = (a?: string, b?: string) => !!a && !!b && a.toLowerCase() === b.toLowerCase()
 /** Who a reply goes to. A reply to an own sent mail goes to its recipients, like in Outlook. */
 function recipients(mode: MailMode, m: Mail, me: string): { to: MailAddress[]; cc: MailAddress[] } {
@@ -224,42 +223,46 @@ function Thread({ id }: { id: string }) {
         <h1 className="min-w-0 flex-1 truncate font-semibold">{t.data ? t.data.subject || '(no subject)' : ''}</h1>
         {msgs.length > 1 && <span className="shrink-0 text-xs text-muted-foreground">{msgs.length}</span>}
       </header>
-      <div className="tm-scroll flex min-h-0 flex-1 flex-col-reverse overflow-y-auto px-3 py-4 md:px-6">
-        <div className="mx-auto flex w-full max-w-4xl flex-col gap-3">
-          {t.isError && <ErrorView error={t.error} retry={() => void t.refetch()} />}
-          {t.isPending && (
-            <>
-              <Skeleton className="mr-16 h-40 rounded-lg" />
-              <Skeleton className="ml-16 h-24 rounded-lg" />
-            </>
-          )}
-          {msgs.map((m, i) => (
-            <Fragment key={m.id}>
-              {(i === 0 || new Date(m.time ?? 0).toDateString() !== new Date(msgs[i - 1].time ?? 0).toDateString()) && (
-                <div className="mt-1 text-center text-xs text-muted-foreground">{dayLabel(m.time)}</div>
-              )}
-              <Bubble
-                mail={m}
-                own={same(m.from.address, me)}
-                recipients={i === 0 || people(m) !== people(msgs[i - 1])}
-                images={images}
-                onImages={() => setImages(true)}
+      <MessageList
+        items={msgs}
+        top={
+          <>
+            {t.isError && <ErrorView error={t.error} retry={() => void t.refetch()} />}
+            {t.isPending && (
+              <>
+                <Skeleton className="mt-3 mr-16 h-40 rounded-lg" />
+                <Skeleton className="mt-3 ml-16 h-24 rounded-lg" />
+              </>
+            )}
+          </>
+        }
+        bottom={
+          draft &&
+          last && (
+            <div className="mt-3">
+              <Editor
+                mode={draft}
+                id={last.id}
+                init={{ ...recipients(draft, last, me), subject: '' }}
+                onDone={(sent) => {
+                  setDraft(null)
+                  if (sent) setTimeout(() => void queryClient.invalidateQueries({ queryKey: ['mail-thread', id] }), 2500) // Sent Items gets the copy a moment later
+                }}
               />
-            </Fragment>
-          ))}
-          {draft && last && (
-            <Editor
-              mode={draft}
-              id={last.id}
-              init={{ ...recipients(draft, last, me), subject: '' }}
-              onDone={(sent) => {
-                setDraft(null)
-                if (sent) setTimeout(() => void queryClient.invalidateQueries({ queryKey: ['mail-thread', id] }), 2500) // Sent Items gets the copy a moment later
-              }}
-            />
-          )}
-        </div>
-      </div>
+            </div>
+          )
+        }
+      >
+        {(m, i) => (
+          <Bubble
+            mail={m}
+            own={same(m.from.address, me)}
+            recipients={i === 0 || people(m) !== people(msgs[i - 1])}
+            images={images}
+            onImages={() => setImages(true)}
+          />
+        )}
+      </MessageList>
       {!draft && last && (
         <div className="flex shrink-0 items-center gap-2 border-t p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] md:px-6 md:py-3">
           <div className="mx-auto flex w-full max-w-4xl items-center gap-2">
@@ -322,87 +325,68 @@ function Bubble({
   const names = (l: MailAddress[]) => l.map((r) => (details && r.address && r.address !== r.name ? `${r.name} <${r.address}>` : r.name)).join(', ')
 
   return (
-    <div className={cn('flex items-start gap-2.5', own && 'justify-end')}>
-      {!own && <Avatar name={mail.from.name} className="mt-0.5 size-8 text-xs" />}
-      <div className={cn('min-w-0 flex-1 rounded-lg px-4 py-3', own ? 'ml-8 bg-accent md:ml-20' : 'mr-8 bg-card md:mr-20')}>
-        <div className="flex items-start gap-2 text-sm">
-          <button className="min-w-0 flex-1 text-left" onClick={() => setDetails(!details)} aria-expanded={details}>
-            <span className="font-semibold">{mail.from.name}</span>
-            {details && <span className="ml-2 break-all text-muted-foreground">{mail.from.address}</span>}
-            {(recipients || details) && (
-              <span className={cn('block text-xs text-muted-foreground', details ? 'break-words' : 'truncate')}>
-                To {names(mail.to)}
-                {mail.cc.length > 0 && (details ? <span className="block">Cc {names(mail.cc)}</span> : ` · Cc ${names(mail.cc)}`)}
-              </span>
-            )}
-          </button>
+    <MessageBubble
+      own={own}
+      name={mail.from.name}
+      time={mail.time}
+      wide
+      head={
+        <>
+          {recipients && !details && (
+            <button className="min-w-0 truncate hover:text-foreground" onClick={() => setDetails(true)} aria-expanded={false}>
+              To {names(mail.to)}
+              {mail.cc.length > 0 && ` · Cc ${names(mail.cc)}`}
+            </button>
+          )}
+          {!recipients && !details && (
+            <button className="hover:text-foreground" onClick={() => setDetails(true)} aria-label="Recipients">
+              <Ellipsis className="size-3.5" />
+            </button>
+          )}
           <KeyTip label={light ? 'Dark' : 'Original colors'}>
-            <button
-              className="-my-1 rounded-md p-1 text-muted-foreground opacity-60 hover:bg-white/10 hover:text-foreground hover:opacity-100"
-              onClick={() => setLight(!light)}
-              aria-label={light ? 'Dark' : 'Original colors'}
-            >
+            <button className="shrink-0 rounded-md opacity-60 hover:text-foreground hover:opacity-100" onClick={() => setLight(!light)} aria-label={light ? 'Dark' : 'Original colors'}>
               {light ? <Moon className="size-3.5" /> : <Sun className="size-3.5" />}
             </button>
           </KeyTip>
-          <KeyTip label={longTime(mail.time)}>
-            <span className="shrink-0 text-xs text-muted-foreground">{mail.time ? clock.format(new Date(mail.time)) : ''}</span>
-          </KeyTip>
-        </div>
-        {body.blocked > 0 && (
-          <button className="mt-2 flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground" onClick={onImages}>
-            <ImageOff className="size-3.5" /> Show images
-          </button>
-        )}
-        <div className={cn('mt-2', light && 'rounded-lg bg-white p-3')}>
-          <MailFrame html={body.main + (quoted ? body.quoted : '')} css={body.css} images={images} dark={!light} />
-        </div>
-        {body.quoted && (
-          <button
-            className="mt-2 flex h-4 items-center rounded-full bg-secondary px-2 text-muted-foreground hover:bg-accent hover:text-foreground"
-            onClick={() => setQuoted(!quoted)}
-            aria-expanded={quoted}
-            aria-label="Earlier mails"
-          >
-            <Ellipsis className="size-4" />
-          </button>
-        )}
-        {shown.length > 0 && (
-          <div className="mt-3 flex flex-col items-start gap-2">
-            {shown.map((f) => (
-              <a key={f.id} href={webHref(f.url)} target="_blank" rel="noopener noreferrer">
-                <img src={f.url} alt={f.name} loading="lazy" className="max-h-[32rem] max-w-full rounded-lg" />
-              </a>
-            ))}
-          </div>
-        )}
-        {mail.files.length > 0 && (
-          <div className="mt-3 flex flex-wrap gap-2">
-            {mail.files.map((f) => (
-              <a
-                key={f.id}
-                href={webHref(f.url)}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="flex max-w-64 items-center gap-2.5 rounded-lg bg-background/60 p-1.5 pr-3 text-sm hover:bg-accent"
-              >
-                {f.type.startsWith('image/') && !f.type.includes('svg') ? (
-                  <img src={f.url} alt="" loading="lazy" className="size-9 shrink-0 rounded object-cover" />
-                ) : (
-                  <span className="flex size-9 shrink-0 items-center justify-center rounded bg-secondary">
-                    <Paperclip className="size-4 text-muted-foreground" />
-                  </span>
-                )}
-                <span className="min-w-0">
-                  <span className="block truncate">{f.name}</span>
-                  <span className="block text-xs text-muted-foreground">{fileSize(f.size)}</span>
-                </span>
-              </a>
-            ))}
-          </div>
-        )}
+        </>
+      }
+    >
+      {details && (
+        <button className="mb-2 block w-full text-left text-xs break-words text-muted-foreground" onClick={() => setDetails(false)} aria-expanded>
+          <span className="block">From {names([mail.from])}</span>
+          <span className="block">To {names(mail.to)}</span>
+          {mail.cc.length > 0 && <span className="block">Cc {names(mail.cc)}</span>}
+        </button>
+      )}
+      {body.blocked > 0 && (
+        <button className="mb-2 flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground" onClick={onImages}>
+          <ImageOff className="size-3.5" /> Show images
+        </button>
+      )}
+      <div className={cn(light && 'rounded-lg bg-white p-3')}>
+        <MailFrame html={body.main + (quoted ? body.quoted : '')} css={body.css} images={images} dark={!light} />
       </div>
-    </div>
+      {body.quoted && (
+        <button
+          className="mt-2 flex h-4 items-center rounded-full bg-secondary px-2 text-muted-foreground hover:bg-accent hover:text-foreground"
+          onClick={() => setQuoted(!quoted)}
+          aria-expanded={quoted}
+          aria-label="Earlier mails"
+        >
+          <Ellipsis className="size-4" />
+        </button>
+      )}
+      {shown.length > 0 && (
+        <div className="mt-3 flex flex-col items-start gap-2">
+          {shown.map((f) => (
+            <a key={f.id} href={webHref(f.url)} target="_blank" rel="noopener noreferrer">
+              <img src={f.url} alt={f.name} loading="lazy" className="max-h-[32rem] max-w-full rounded-lg" />
+            </a>
+          ))}
+        </div>
+      )}
+      {mail.files.length > 0 && <Attachments files={mail.files} />}
+    </MessageBubble>
   )
 }
 

@@ -1,23 +1,24 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Link, useParams, useSearch } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
-import { ArrowLeft, Check, ClipboardList, ExternalLink, FileText, Loader2, Pencil, SendHorizontal, Trash2, Video, X } from 'lucide-react'
+import { ArrowLeft, Check, ClipboardList, ExternalLink, Loader2, Pencil, SendHorizontal, Trash2, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Avatar } from '@/components/Avatar'
 import { CourseSearch } from '@/components/CourseSearch'
 import { Lightbox } from '@/components/Lightbox'
 import { ErrorView } from '@/components/ErrorView'
 import { Button } from '@/components/ui/button'
-import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from '@/components/ui/context-menu'
+import { ContextMenuItem } from '@/components/ui/context-menu'
+import { Attachments, MessageBubble, MessageList } from '@/components/Messages'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Textarea } from '@/components/ui/textarea'
 import { api, errorText } from '@/lib/api'
 import { ChannelFiles } from '@/routes/files'
 import { ClassAssignments } from '@/routes/classwork'
-import { longTime, mediaSrc, safeHtml, shortTime, webHref } from '@/lib/format'
+import { mediaSrc, safeHtml, webHref } from '@/lib/format'
 import { q, queryClient } from '@/lib/query'
 import { isOpen } from '@/lib/tasks'
-import type { Card, Message, MessageFile } from '@/lib/types'
+import type { Card, Message } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
 export function ConversationPage() {
@@ -240,33 +241,34 @@ function Conversation({
         )
       ) : (
         <>
-      <div className="tm-scroll flex min-h-0 flex-1 flex-col-reverse overflow-y-auto px-3 py-3 md:px-6">
-        <div className="flex flex-col">
-          {nextCursor && (
-            <Button variant="ghost" size="sm" className="mx-auto mb-3" onClick={loadOlder} disabled={loadingOlder}>
-              {loadingOlder && <Loader2 className="animate-spin" />} Older messages
-            </Button>
-          )}
-          {latest.isPending &&
-            Array.from({ length: 6 }, (_, i) => (
-              <Skeleton key={i} className={cn('mb-3 h-12 w-2/3 rounded-xl', i % 2 && 'ml-auto')} />
-            ))}
-          {latest.isError && <ErrorView error={latest.error} retry={() => void latest.refetch()} />}
-          {messages.map((m, i) => (
-            <Bubble
-              key={m.id}
-              m={m}
-              grouped={i > 0 && messages[i - 1].fromId === m.fromId && sameBlock(messages[i - 1], m)}
-              showName={kind !== 'chat' || title.includes(',')}
-              onEdit={() => setEditing(m)}
-              onDelete={() => void remove(m)}
-            />
-          ))}
-          {pending.map((m) => (
-            <Bubble key={m.id} m={m} grouped={false} showName={false} pending />
-          ))}
-        </div>
-      </div>
+      <MessageList
+        items={messages}
+        top={
+          <>
+            {nextCursor && (
+              <Button variant="ghost" size="sm" className="mx-auto mb-3" onClick={loadOlder} disabled={loadingOlder}>
+                {loadingOlder && <Loader2 className="animate-spin" />} Older messages
+              </Button>
+            )}
+            {latest.isPending &&
+              Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className={cn('mt-3 h-12 w-2/3 rounded-xl', i % 2 && 'ml-auto')} />)}
+            {latest.isError && <ErrorView error={latest.error} retry={() => void latest.refetch()} />}
+          </>
+        }
+        bottom={pending.map((m) => (
+          <Bubble key={m.id} m={m} grouped={false} showName={false} pending />
+        ))}
+      >
+        {(m, i) => (
+          <Bubble
+            m={m}
+            grouped={i > 0 && messages[i - 1].fromId === m.fromId && sameBlock(messages[i - 1], m)}
+            showName={kind !== 'chat' || title.includes(',')}
+            onEdit={() => setEditing(m)}
+            onDelete={() => void remove(m)}
+          />
+        )}
+      </MessageList>
       <Composer onSend={editing ? edit : send} editing={editing} onCancel={() => setEditing(null)} key={id} />
         </>
       )}
@@ -301,61 +303,49 @@ function Bubble({
 }) {
   const html = useMemo(() => (m.format === 'html' ? safeHtml(m.html) : ''), [m.html, m.format])
   const [sure, setSure] = useState(false)
-  const bubble = (
-      <div
-        className={cn(
-          'max-w-[85%] rounded-lg px-3.5 py-2 text-[15px] leading-relaxed break-words md:max-w-[70%]',
-          m.mine ? 'bg-accent' : 'bg-card',
-          pending && 'opacity-60',
-        )}
-      >
-        {m.subject && <div className="mb-1 font-semibold">{m.subject}</div>}
-        {m.format === 'html' ? (
-          html && <div className="tm-msg" dangerouslySetInnerHTML={{ __html: html }} />
-        ) : (
-          <div className="whitespace-pre-wrap">{m.html}</div>
-        )}
-        {m.cards.map((c, i) => (
-          <CardView key={i} card={c} />
-        ))}
-        {m.files.length > 0 && <Files files={m.files} />}
-      </div>
-  )
   // own messages: text only is editable (the text replaces the whole message), every one deletable
+  const menu = m.mine && !pending && onDelete && (
+    <>
+      {onEdit && !m.cards.length && !m.files.length && (
+        <ContextMenuItem onSelect={onEdit}>
+          <Pencil /> Edit
+        </ContextMenuItem>
+      )}
+      <ContextMenuItem
+        className="text-destructive focus:text-destructive"
+        onSelect={(e) => {
+          if (sure) return onDelete()
+          e.preventDefault()
+          setSure(true)
+        }}
+      >
+        <Trash2 className="text-destructive" /> {sure ? 'Delete for everyone?' : 'Delete'}
+      </ContextMenuItem>
+    </>
+  )
+
   return (
-    <div className={cn('flex flex-col', m.mine ? 'items-end' : 'items-start', grouped ? 'mt-0.5' : 'mt-3')}>
-      {!grouped && (
-        <div className="mb-1 flex gap-2 px-1 text-xs text-muted-foreground" title={longTime(m.time)}>
-          {!m.mine && showName && <span className="font-medium text-foreground/80">{m.from}</span>}
-          <span>{shortTime(m.time)}</span>
-          {m.edited && <span>edited</span>}
-        </div>
-      )}
-      {m.mine && !pending && onDelete ? (
-        <ContextMenu onOpenChange={() => setSure(false)}>
-          <ContextMenuTrigger asChild>{bubble}</ContextMenuTrigger>
-          <ContextMenuContent>
-            {onEdit && !m.cards.length && !m.files.length && (
-              <ContextMenuItem onSelect={onEdit}>
-                <Pencil /> Edit
-              </ContextMenuItem>
-            )}
-            <ContextMenuItem
-              className="text-destructive focus:text-destructive"
-              onSelect={(e) => {
-                if (sure) return onDelete()
-                e.preventDefault()
-                setSure(true)
-              }}
-            >
-              <Trash2 className="text-destructive" /> {sure ? 'Delete for everyone?' : 'Delete'}
-            </ContextMenuItem>
-          </ContextMenuContent>
-        </ContextMenu>
+    <MessageBubble
+      own={m.mine}
+      name={showName ? m.from : undefined}
+      time={m.time}
+      edited={m.edited}
+      grouped={grouped}
+      pending={pending}
+      menu={menu || undefined}
+      onMenu={() => setSure(false)}
+    >
+      {m.subject && <div className="mb-1 font-semibold">{m.subject}</div>}
+      {m.format === 'html' ? (
+        html && <div className="tm-msg" dangerouslySetInnerHTML={{ __html: html }} />
       ) : (
-        bubble
+        <div className="whitespace-pre-wrap">{m.html}</div>
       )}
-    </div>
+      {m.cards.map((c, i) => (
+        <CardView key={i} card={c} />
+      ))}
+      {m.files.length > 0 && <Attachments files={m.files} />}
+    </MessageBubble>
   )
 }
 
@@ -400,40 +390,6 @@ function CardView({ card }: { card: Card }) {
           )}
         </div>
       )}
-    </div>
-  )
-}
-
-function Files({ files }: { files: MessageFile[] }) {
-  return (
-    <div className="mt-1.5 flex flex-col gap-1.5">
-      {files.map((f, i) => {
-        const body = (
-          <>
-            {f.type === 'recording' ? (
-              <Video className="size-4 shrink-0 text-muted-foreground" />
-            ) : (
-              <FileText className="size-4 shrink-0 text-muted-foreground" />
-            )}
-            <span className="truncate">{f.name}</span>
-          </>
-        )
-        return f.url ? (
-          <a
-            key={i}
-            href={webHref(f.url)}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="flex items-center gap-2 rounded-lg bg-black/20 px-3 py-2 text-sm hover:bg-black/30"
-          >
-            {body}
-          </a>
-        ) : (
-          <div key={i} className="flex items-center gap-2 rounded-lg bg-black/20 px-3 py-2 text-sm">
-            {body}
-          </div>
-        )
-      })}
     </div>
   )
 }
