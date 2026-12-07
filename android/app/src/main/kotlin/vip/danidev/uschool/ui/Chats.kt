@@ -1,6 +1,9 @@
 package vip.danidev.uschool.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.rememberTransformableState
+import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -37,24 +40,32 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import coil3.compose.AsyncImage
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import vip.danidev.uschool.Alert
 import vip.danidev.uschool.Chat
 import vip.danidev.uschool.Fetched
 import vip.danidev.uschool.Message
 import vip.danidev.uschool.Messages
+import vip.danidev.uschool.Notify
 
 @Composable
 fun ChatList(open: (Chat) -> Unit) {
@@ -133,10 +144,12 @@ fun ChatScreen(route: Nav.Chat, back: () -> Unit) {
     var sending by remember { mutableStateOf(false) }
     val list = rememberLazyListState()
 
+    val context = LocalContext.current
     LaunchedEffect(load.value?.lastOrNull()?.id) {
         val last = load.value?.lastOrNull() ?: return@LaunchedEffect
         list.scrollToItem(load.value!!.size)
         act { run("POST", "/api/v1/microsoft/chats/${enc(route.id)}/read", buildJsonObject { put("messageId", JsonPrimitive(last.id)) }) }
+        Notify.clear(context, Alert.Chats, route.id)
     }
 
     Screen(route.name, back) { modifier ->
@@ -215,12 +228,15 @@ private fun Bubble(m: Message) {
                 }
                 imgSrc.findAll(m.html).forEach { match ->
                     val src = match.groupValues[1].replace("&amp;", "&")
+                    val model = if (src.startsWith("/")) api.url(src) else src
+                    var zoomed by remember { mutableStateOf(false) }
                     AsyncImage(
-                        model = if (src.startsWith("/")) api.url(src) else src,
+                        model = model,
                         contentDescription = null,
                         contentScale = ContentScale.FillWidth,
-                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)),
+                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { zoomed = true },
                     )
+                    if (zoomed) ImageViewer(model) { zoomed = false }
                 }
                 m.cards.forEach { card ->
                     card.blocks.forEach { b ->
@@ -243,5 +259,34 @@ private fun Bubble(m: Message) {
             color = colors.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
         )
+    }
+}
+
+/** An image over the whole screen that pinches to zoom; a tap or back closes it. */
+@Composable
+private fun ImageViewer(model: Any, dismiss: () -> Unit) {
+    var scale by remember { mutableFloatStateOf(1f) }
+    var offset by remember { mutableStateOf(Offset.Zero) }
+    val zoom = rememberTransformableState { z, pan, _ ->
+        scale = (scale * z).coerceIn(1f, 5f)
+        offset = if (scale == 1f) Offset.Zero else offset + pan
+    }
+    Dialog(dismiss, DialogProperties(usePlatformDefaultWidth = false)) {
+        Box(
+            Modifier.fillMaxSize().background(Color.Black).transformable(zoom).clickable(onClick = dismiss),
+            contentAlignment = Alignment.Center,
+        ) {
+            AsyncImage(
+                model,
+                null,
+                Modifier.fillMaxWidth().graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                    translationX = offset.x
+                    translationY = offset.y
+                },
+                contentScale = ContentScale.Fit,
+            )
+        }
     }
 }

@@ -10,6 +10,8 @@ import coil3.SingletonImageLoader
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.svg.SvgDecoder
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.jsonObject
@@ -29,6 +31,8 @@ class App : Application(), SingletonImageLoader.Factory {
         super.onCreate()
         session = Session(this)
         api = Api(session)
+        Notify.channels(this)
+        MainScope().launch { session.signedIn.collect { Notify.schedule(this@App, it) } }
     }
 
     override fun newImageLoader(context: Context): ImageLoader =
@@ -108,7 +112,10 @@ object OAuth {
         val client = withContext(Dispatchers.IO) {
             api.plain.newCall(request).execute().use { res ->
                 val text = res.body.string()
-                if (!res.isSuccessful) throw ApiError(res.code, "upstream", "The server refused the app: $text")
+                if (!res.isSuccessful) {
+                    val old = "invalid_redirect_uri" in text
+                    throw ApiError(res.code, "upstream", if (old) "$base runs a uschool too old for the app. Update the server." else "The server refused the app: $text")
+                }
                 api.json.parseToJsonElement(text).jsonObject["client_id"]!!.jsonPrimitive.content
             }
         }

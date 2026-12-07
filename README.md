@@ -68,6 +68,10 @@ Next to a checkout: copy `.env.example` to `.env`, fill it in, then `docker comp
 
 `android/` is a Material You app with every tab of the website. It signs in through the server's OAuth with the `app` scope: a browser tab shows the usual login and consent, and the app keeps the bearer token. The sign-in screen takes any uschool server; the default is `https://school.danidev.vip`. Mail and Moodle HTML shows in a WebView without JavaScript that loads nothing but the server's own URLs.
 
+More holds the WebUntis timetable as on the website: the week as a time grid in subject colors with exams, homework and deadlines, the own one or any class, teacher or room, one day at a time on phones and the whole week on wide screens. Every 15 minutes with network, the app asks the server what changed and notifies about new chat messages, unread mail, new and almost due assignments, cancelled or changed lessons, and new exams and homework. There is no push server: Android may delay the checks, and Settings has *Check now*. The first check after signing in only remembers what is there. Each kind has its own channel, so the system settings mute them one by one. Chats and Mail show unread counts in the navigation bar.
+
+Sign-in needs a server with the `app` scope (this commit or newer); older ones reject the app's redirect and the app says the server is too old.
+
 Gradle runs in podman too:
 
 ```

@@ -88,9 +88,12 @@ fun TaskList(nav: NavHostController) {
     }
 }
 
-fun openTask(nav: NavHostController, t: Task) {
-    val parts = t.id.split(':')
-    if (parts[0] == "teams") nav.navigate(Nav.TeamsAssignment(parts[1], parts[2])) else nav.navigate(Nav.MoodleAssignment(parts[2].toLong(), parts[1].toLong()))
+fun openTask(nav: NavHostController, t: Task) = nav.navigate(taskRoute(t.id))
+
+/** The screen of a task id: `teams:{class}:{id}` or `moodle:{course}:{cmid}`. */
+fun taskRoute(id: String): Any {
+    val parts = id.split(':')
+    return if (parts[0] == "teams") Nav.TeamsAssignment(parts[1], parts[2]) else Nav.MoodleAssignment(parts[2].toLong(), parts[1].toLong())
 }
 
 @Composable

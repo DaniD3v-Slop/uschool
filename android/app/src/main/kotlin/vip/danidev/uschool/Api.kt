@@ -103,7 +103,9 @@ class Api(val session: Session) {
         }
 
     suspend fun text(method: String, path: String, body: JsonElement? = null, fresh: Boolean = false): Fetched<String> {
-        val res = call(method, path, body?.toString()?.toRequestBody(JSON), fresh)
+        // OkHttp refuses a POST, PUT or PATCH without a body
+        val empty = if (method == "GET" || method == "DELETE" || method == "HEAD") null else "".toRequestBody()
+        val res = call(method, path, body?.toString()?.toRequestBody(JSON) ?: empty, fresh)
         return withContext(Dispatchers.IO) {
             res.use {
                 val age = it.header("Age")?.toLongOrNull()

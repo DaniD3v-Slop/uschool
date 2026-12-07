@@ -1,6 +1,21 @@
 package vip.danidev.uschool
 
 import android.content.Intent
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
+import vip.danidev.uschool.ui.taskRoute
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -53,6 +68,7 @@ import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import vip.danidev.uschool.ui.LocalApi
 import vip.danidev.uschool.ui.LocalSnackbar
@@ -65,6 +81,9 @@ class MainActivity : ComponentActivity() {
     /** An OAuth redirect that came in and is still being handled. */
     private val redirect = MutableStateFlow<android.net.Uri?>(null)
 
+    /** A tapped notification whose screen is still to be opened. */
+    private val opened = MutableStateFlow<Intent?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
@@ -73,7 +92,7 @@ class MainActivity : ComponentActivity() {
             UschoolTheme {
                 CompositionLocalProvider(LocalApi provides app.api, LocalSnackbar provides remember { androidx.compose.material3.SnackbarHostState() }) {
                     val signedIn by app.session.signedIn.collectAsState()
-                    if (signedIn) Shell() else SignIn(redirect)
+                    if (signedIn) Shell(opened) else SignIn(redirect)
                 }
             }
         }
@@ -86,6 +105,7 @@ class MainActivity : ComponentActivity() {
 
     private fun handle(intent: Intent) {
         intent.data?.takeIf { it.scheme == "vip.danidev.uschool" }?.let { redirect.value = it }
+        if (intent.hasExtra(Open.KIND)) opened.value = intent
     }
 }
 
@@ -166,9 +186,51 @@ private val tabs = listOf(
 
 /** Bottom bar on phones, rail on tablets; each tab keeps its own back stack. */
 @Composable
-private fun Shell() {
+private fun Shell(opened: MutableStateFlow<Intent?>) {
     val nav = rememberNavController()
     val entry by nav.currentBackStackEntryAsState()
+    val context = LocalContext.current
+    val api = LocalApi.current
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    LaunchedEffect(Unit) {
+        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            ask.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
+    val open by opened.collectAsState()
+    LaunchedEffect(open) {
+        val intent = open ?: return@LaunchedEffect
+        opened.value = null
+        // on a cold start the NavHost gets its graph after this runs
+        nav.currentBackStackEntryFlow.first()
+        val id = intent.getStringExtra(Open.ID).orEmpty()
+        val (tab, screen) = when (intent.getStringExtra(Open.KIND)) {
+            "chat" -> Nav.Chats to Nav.Chat(id, intent.getStringExtra(Open.NAME).orEmpty())
+            "mail" -> Nav.Mail to Nav.MailThread(id)
+            "task" -> Nav.Tasks to taskRoute(id)
+            "timetable" -> Nav.More to Nav.Timetable(date = id)
+            else -> return@LaunchedEffect
+        }
+        nav.navigate(tab) {
+            popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+            launchSingleTop = true
+        }
+        nav.navigate(screen)
+    }
+
+    val badges = remember { mutableStateMapOf<KClass<*>, Int>() }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(Unit) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                runCatching { badges[Nav.Chats::class] = api.get<List<Chat>>("/api/v1/microsoft/chats").count { it.unread } }
+                runCatching { badges[Nav.Mail::class] = api.get<Count>("/api/v1/microsoft/mail/unread").count }
+                delay(60_000)
+            }
+        }
+    }
+
     NavigationSuiteScaffold(
         navigationSuiteItems = {
             tabs.forEach { tab ->
@@ -182,7 +244,12 @@ private fun Shell() {
                             restoreState = !selected
                         }
                     },
-                    icon = { Icon(if (selected) tab.on else tab.off, null) },
+                    icon = {
+                        val count = badges[tab.type] ?: 0
+                        BadgedBox(badge = { if (count > 0) Badge { Text(if (count > 99) "99+" else "$count") } }) {
+                            Icon(if (selected) tab.on else tab.off, null)
+                        }
+                    },
                     label = { Text(tab.label) },
                 )
             }

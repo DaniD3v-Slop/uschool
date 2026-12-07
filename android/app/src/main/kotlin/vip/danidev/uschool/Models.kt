@@ -399,3 +399,50 @@ data class Book(
 
 @Serializable
 data class BookHit(val book: Long, val page: Int, val label: String, val snippet: String, val title: String)
+
+@Serializable
+data class Ref(val id: Long, val name: String, val long: String = "", val was: String? = null)
+
+@Serializable
+data class Lesson(
+    val date: String,
+    val start: Int,
+    val end: Int,
+    val subject: String,
+    val subjectLong: String = "",
+    val classes: List<Ref> = emptyList(),
+    val teachers: List<Ref> = emptyList(),
+    val rooms: List<Ref> = emptyList(),
+    val state: String = "normal",
+    val note: String = "",
+)
+
+@Serializable
+data class Week(val name: String = "", val monday: String, val lessons: List<Lesson>)
+
+@Serializable
+data class Exam(val date: String, val start: Int, val end: Int, val subject: String, val name: String = "", val kind: String = "", val rooms: List<String> = emptyList(), val text: String = "")
+
+@Serializable
+data class Homework(val id: Long, val subject: String, val given: String, val due: String, val text: String, val remark: String = "", val completed: Boolean = false)
+
+@Serializable
+data class AgendaParts(val homework: List<Homework> = emptyList(), val exams: List<Exam> = emptyList())
+
+@Serializable
+data class Agenda(val sync: SyncStatus? = null, val agenda: AgendaParts)
+
+@Serializable
+data class Count(val count: Int)
+
+@Serializable
+data class Element(val id: Long, val name: String, val long: String = "")
+
+@Serializable
+data class Elements(val classes: List<Element> = emptyList(), val teachers: List<Element> = emptyList(), val rooms: List<Element> = emptyList())
+
+@Serializable
+data class Subject(val id: Long, val name: String, val hue: Int? = null, val hidden: Boolean = false, val untis: List<String> = emptyList())
+
+@Serializable
+data class Subjects(val subjects: List<Subject> = emptyList())

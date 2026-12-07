@@ -1,5 +1,9 @@
 package vip.danidev.uschool.ui
 
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.platform.LocalContext
+import vip.danidev.uschool.Notify
+import vip.danidev.uschool.Alert
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -164,6 +168,8 @@ private fun MailRow(m: MailSummary, sent: Boolean, onClick: () -> Unit) {
 @Composable
 fun MailThreadScreen(route: Nav.MailThread, nav: NavHostController) {
     val load = rememberLoad(route.id) { fetch<MailThread>("/api/v1/microsoft/mail/${enc(route.id)}/thread", it) }
+    val context = LocalContext.current
+    LaunchedEffect(load.value) { load.value?.messages?.forEach { Notify.clear(context, Alert.Mail, it.id) } }
     val last = load.value?.messages?.lastOrNull()
     val subject = load.value?.subject.orEmpty()
     fun answer(mode: String) {

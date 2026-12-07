@@ -33,6 +33,7 @@ object Nav {
     @Serializable data class Compose(val mode: String, val id: String? = null, val to: String = "", val subject: String = "")
     @Serializable data object MoreList
     @Serializable data object Absences
+    @Serializable data class Timetable(val kind: String = "me", val id: Long = 0, val date: String? = null)
     @Serializable data object Books
     @Serializable data class Book(val id: Long, val title: String, val page: Int = 1)
     @Serializable data object Settings
@@ -71,6 +72,9 @@ fun Nav(nav: NavHostController) {
         navigation<Nav.More>(startDestination = Nav.MoreList) {
             composable<Nav.MoreList> { MoreList(nav) }
             composable<Nav.Absences> { AbsencesScreen(back) }
+            composable<Nav.Timetable> { TimetableScreen(it.toRoute(), nav, back) }
+            composable<Nav.MoodleAssignment> { MoodleAssignmentScreen(it.toRoute(), back) }
+            composable<Nav.TeamsAssignment> { TeamsAssignmentScreen(it.toRoute(), back) }
             composable<Nav.Books> { BooksScreen(nav) }
             composable<Nav.Book> { BookScreen(it.toRoute(), back) }
             composable<Nav.Settings> { SettingsScreen(back) }

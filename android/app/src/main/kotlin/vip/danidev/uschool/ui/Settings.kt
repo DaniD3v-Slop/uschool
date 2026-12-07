@@ -1,5 +1,7 @@
 package vip.danidev.uschool.ui
 
+import androidx.compose.material.icons.filled.CalendarMonth
+import android.content.Intent
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -44,6 +46,7 @@ import kotlinx.serialization.json.buildJsonObject
 import vip.danidev.uschool.Device
 import vip.danidev.uschool.Fetched
 import vip.danidev.uschool.Me
+import vip.danidev.uschool.Notify
 
 @Composable
 fun MoreList(nav: NavHostController) {
@@ -51,6 +54,7 @@ fun MoreList(nav: NavHostController) {
         Column(modifier) {
             listOf(
                 Triple("Absences", Icons.Filled.EventBusy, Nav.Absences),
+                Triple("Timetable", Icons.Filled.CalendarMonth, Nav.Timetable()),
                 Triple("Books", Icons.AutoMirrored.Filled.MenuBook, Nav.Books),
                 Triple("Settings", Icons.Filled.Settings, Nav.Settings),
             ).forEach { (label, icon, route) ->
@@ -95,6 +99,18 @@ fun SettingsScreen(back: () -> Unit) {
                         headlineContent = { Text(me.account.name.ifBlank { "Signed in" }) },
                         supportingContent = { Text(listOf(me.account.email, api.session.server).filter { it.isNotBlank() }.joinToString("\n")) },
                     )
+                }
+                val context = LocalContext.current
+                ElevatedCard(Modifier.fillMaxWidth()) {
+                    ListItem(
+                        modifier = Modifier.clickable {
+                            context.startActivity(Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName))
+                        },
+                        headlineContent = { Text("Notifications") },
+                        supportingContent = { Text("Chats, mail, assignments and timetable changes, checked every 15 minutes. Mute each kind here.") },
+                        trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null) },
+                    )
+                    TextButton(onClick = { Notify.now(context) }, modifier = Modifier.padding(start = 8.dp, bottom = 8.dp)) { Text("Check now") }
                 }
                 Text("Connections", style = MaterialTheme.typography.titleMedium)
                 Connection(
