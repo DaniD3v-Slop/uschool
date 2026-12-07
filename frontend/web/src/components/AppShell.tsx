@@ -50,6 +50,20 @@ function useNav() {
   return { items, save }
 }
 
+const WIDE = 'nav:wide'
+const NARROW_PX = 56
+const WIDE_PX = 184
+
+/** The rail shows icons only or icons with labels; dragging its edge snaps to the nearer one, kept in this browser. */
+function useWide() {
+  const [wide, setWide] = useState(() => localStorage.getItem(WIDE) === '1')
+  const snap = (w: boolean) => {
+    localStorage.setItem(WIDE, w ? '1' : '0')
+    setWide(w)
+  }
+  return [wide, snap] as const
+}
+
 function Draggable({ id, children }: { id: string; children: React.ReactNode }) {
   const { setNodeRef, listeners, transform, transition, isDragging } = useSortable({ id })
   return (
@@ -70,29 +84,82 @@ function Draggable({ id, children }: { id: string; children: React.ReactNode }) 
 const covers = (to: string, path: string) =>
   path === to || path.startsWith(`${to}/`) || (to === '/courses' && /^\/(teams|moodle|books)(\/|$)/.test(path))
 
-function RailLink({ item, keys, badge, active, busy }: { item: NavItem; keys: string; badge: number; active: boolean; busy: boolean }) {
+// the icon keeps its place while the rail widens, so it doesn't jump
+const row =
+  'relative flex h-11 w-full items-center gap-3 overflow-hidden px-[17px] text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring'
+
+/** The label beside an icon: it fades in after the rail has widened and out before it narrows. */
+function Label({ wide, children }: { wide: boolean; children: React.ReactNode }) {
+  return (
+    <span
+      className={cn(
+        'truncate text-sm transition-[opacity,visibility] motion-reduce:transition-none',
+        wide ? 'visible opacity-100 delay-75 duration-200' : 'invisible opacity-0 duration-100',
+      )}
+    >
+      {children}
+    </span>
+  )
+}
+
+/** Names the item and its keys; on the wide rail the label already names it. */
+function RailTip({ wide, label, keys, children }: { wide: boolean; label: string; keys: string; children: React.ReactNode }) {
+  return (
+    <Tooltip open={wide ? false : undefined}>
+      <TooltipTrigger asChild>{children}</TooltipTrigger>
+      <TooltipContent side="right" className="flex items-center gap-2">
+        {label} <Kbd keys={keys} />
+      </TooltipContent>
+    </Tooltip>
+  )
+}
+
+function RailLink({ item, keys, badge, active, busy, wide }: { item: NavItem; keys: string; badge: number; active: boolean; busy: boolean; wide: boolean }) {
   const Icon = item.icon
   return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <Link
-          to={item.to}
-          aria-label={item.label}
-          className={cn(
-            'relative flex h-11 w-full items-center justify-center text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring',
-            active && 'text-foreground',
-          )}
-        >
-          <span className={cn('absolute left-0 h-full w-0.5 bg-primary opacity-0', active && 'opacity-100')} />
+    <RailTip wide={wide} label={item.label} keys={keys}>
+      <Link to={item.to} aria-label={item.label} className={cn(row, active && 'text-foreground')}>
+        <span className={cn('absolute left-0 h-full w-0.5 bg-primary opacity-0', active && 'opacity-100')} />
+        <span className="relative shrink-0">
           <Icon className="size-[22px]" strokeWidth={1.75} />
           {badge > 0 && <Badge n={badge} />}
           {busy && <Busy />}
-        </Link>
-      </TooltipTrigger>
-      <TooltipContent side="right" className="flex items-center gap-2">
-        {item.label} <Kbd keys={keys} />
-      </TooltipContent>
-    </Tooltip>
+        </span>
+        <Label wide={wide}>{item.label}</Label>
+      </Link>
+    </RailTip>
+  )
+}
+
+/** The rail's right edge: dragging it, or the arrow keys while it has focus, snap the rail narrow or wide. */
+function RailEdge({ wide, snap }: { wide: boolean; snap: (wide: boolean) => void }) {
+  return (
+    <div
+      role="separator"
+      aria-label="Show or hide the page names"
+      aria-orientation="vertical"
+      aria-valuemin={NARROW_PX}
+      aria-valuemax={WIDE_PX}
+      aria-valuenow={wide ? WIDE_PX : NARROW_PX}
+      tabIndex={0}
+      onPointerDown={(e) => {
+        e.preventDefault()
+        e.currentTarget.setPointerCapture(e.pointerId)
+      }}
+      onPointerMove={(e) => {
+        if (!e.currentTarget.hasPointerCapture(e.pointerId)) return
+        const left = e.currentTarget.parentElement!.getBoundingClientRect().left
+        const w = e.clientX - left > (NARROW_PX + WIDE_PX) / 2
+        if (w !== wide) snap(w)
+      }}
+      onPointerUp={(e) => e.currentTarget.releasePointerCapture(e.pointerId)}
+      onKeyDown={(e) => {
+        if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return
+        e.preventDefault()
+        snap(e.key === 'ArrowRight' || e.key === 'End')
+      }}
+      className="absolute inset-y-0 -right-2 z-10 w-4 cursor-col-resize touch-none outline-none after:absolute after:top-1/2 after:left-1.5 after:h-12 after:w-1 after:-translate-y-1/2 after:rounded-sm after:bg-border after:transition-colors hover:after:bg-primary focus-visible:after:bg-primary"
+    />
   )
 }
 
@@ -106,6 +173,7 @@ export function AppShell() {
   useShortcutKeys()
   const [reloading, setReloading] = useState(false)
   const { items, save } = useNav()
+  const [wide, snap] = useWide()
   const { help, toggle } = useGlobalShortcuts(items)
   const sensors = useSensors(useSensor(MouseSensor, { activationConstraint: { distance: 6 } }))
   const unblock = useRef<() => void>(undefined)
@@ -129,8 +197,11 @@ export function AppShell() {
 
   return (
     <div className="flex h-full flex-col md:flex-row">
-      <nav className="hidden w-14 shrink-0 flex-col items-center gap-1 border-r border-sidebar-border bg-sidebar pb-2 md:flex">
-        <img src="/favicon.svg" alt="" className="my-3 size-7" />
+      <nav
+        style={{ width: wide ? WIDE_PX : NARROW_PX }}
+        className="relative hidden shrink-0 flex-col gap-1 border-r border-sidebar-border bg-sidebar pb-2 transition-[width] duration-[220ms] ease-in-out motion-reduce:transition-none md:flex"
+      >
+        <img src="/favicon.svg" alt="" className="my-3 ml-3.5 size-7" />
         <DndContext
           sensors={sensors}
           collisionDetection={closestCenter}
@@ -141,44 +212,33 @@ export function AppShell() {
           <SortableContext items={pages.map((p) => p.to)} strategy={verticalListSortingStrategy}>
             {pages.map((item, i) => (
               <Draggable key={item.to} id={item.to}>
-                <RailLink item={item} keys={navKey(i)} badge={badge(item.to)} active={covers(item.to, path)} busy={busy(item.to)} />
+                <RailLink item={item} keys={navKey(i)} badge={badge(item.to)} active={covers(item.to, path)} busy={busy(item.to)} wide={wide} />
               </Draggable>
             ))}
           </SortableContext>
         </DndContext>
         <div className="flex-1" />
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <button
-              onClick={() => {
-                setReloading(true)
-                void reload().finally(() => setReloading(false))
-              }}
-              aria-label="Reload from school"
-              className="flex h-11 w-full items-center justify-center text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <RefreshCw className={cn('size-[22px]', reloading && 'animate-spin')} strokeWidth={1.75} />
-            </button>
-          </TooltipTrigger>
-          <TooltipContent side="right" className="flex items-center gap-2">
-            Reload from school <Kbd keys="g r" />
-          </TooltipContent>
-        </Tooltip>
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <button
-              onClick={toggle}
-              aria-label="Keyboard shortcuts"
-              className="flex h-11 w-full items-center justify-center text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <Keyboard className="size-[22px]" strokeWidth={1.75} />
-            </button>
-          </TooltipTrigger>
-          <TooltipContent side="right" className="flex items-center gap-2">
-            Keyboard shortcuts <Kbd keys="?" />
-          </TooltipContent>
-        </Tooltip>
-        <RailLink item={settings} keys={navKey(items.length - 1)} badge={0} active={covers(settings.to, path)} busy={false} />
+        <RailTip wide={wide} label="Reload from school" keys="g r">
+          <button
+            onClick={() => {
+              setReloading(true)
+              void reload().finally(() => setReloading(false))
+            }}
+            aria-label="Reload from school"
+            className={row}
+          >
+            <RefreshCw className={cn('size-[22px] shrink-0', reloading && 'animate-spin')} strokeWidth={1.75} />
+            <Label wide={wide}>Reload</Label>
+          </button>
+        </RailTip>
+        <RailTip wide={wide} label="Keyboard shortcuts" keys="?">
+          <button onClick={toggle} aria-label="Keyboard shortcuts" className={row}>
+            <Keyboard className="size-[22px] shrink-0" strokeWidth={1.75} />
+            <Label wide={wide}>Shortcuts</Label>
+          </button>
+        </RailTip>
+        <RailLink item={settings} keys={navKey(items.length - 1)} badge={0} active={covers(settings.to, path)} busy={false} wide={wide} />
+        <RailEdge wide={wide} snap={snap} />
       </nav>
       <main className="min-h-0 min-w-0 flex-1">
         <Outlet />
@@ -198,9 +258,11 @@ export function AppShell() {
             className={cn('relative flex flex-1 justify-center py-3 text-muted-foreground', covers(to, path) && 'text-foreground')}
           >
             {covers(to, path) && <span className="absolute top-0 h-0.5 w-6 bg-primary" />}
-            <Icon className="size-[22px]" strokeWidth={1.75} />
-            {badge(to) > 0 && <Badge n={badge(to)} />}
-            {busy(to) && <Busy />}
+            <span className="relative">
+              <Icon className="size-[22px]" strokeWidth={1.75} />
+              {badge(to) > 0 && <Badge n={badge(to)} />}
+              {busy(to) && <Busy />}
+            </span>
           </Link>
         ))}
       </nav>
@@ -210,12 +272,12 @@ export function AppShell() {
 
 /** The search is still reading files or embedding texts. */
 function Busy() {
-  return <Loader2 aria-label="Indexing" className="absolute right-2 bottom-1.5 size-3 animate-spin text-primary" />
+  return <Loader2 aria-label="Indexing" className="absolute -right-1.5 -bottom-1.5 size-3 animate-spin text-primary" />
 }
 
 function Badge({ n }: { n: number }) {
   return (
-    <span className="absolute top-1 right-1.5 min-w-4 rounded-sm bg-primary px-1 text-center font-mono text-[10px] leading-4 font-medium text-primary-foreground">
+    <span className="absolute -top-2 left-3.5 min-w-4 rounded-sm bg-primary px-1 text-center font-mono text-[10px] leading-4 font-medium text-primary-foreground">
       {n > 99 ? '99+' : n}
     </span>
   )
