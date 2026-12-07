@@ -17,7 +17,7 @@ import { q } from '@/lib/query'
 import { Kbd, useShortcutList } from '@/lib/shortcuts'
 import { hueOf, subjectsApi, subjectsQ, suggest, tint, type Subject, type SubjectInput } from '@/lib/subjects'
 import { worthDoing } from '@/lib/tasks'
-import { isoDay, names, useComing, type Lesson } from '@/lib/timetable'
+import { heldFrom, isoDay, names, useComing, type Block } from '@/lib/timetable'
 import { cn } from '@/lib/utils'
 
 const weekday = new Intl.DateTimeFormat('en-GB', { weekday: 'short' })
@@ -50,7 +50,7 @@ export function SubjectsPage() {
     const name = subjects.data?.untis.find((c) => s.untis.includes(c.code))?.name
     return name && fold(name) !== fold(s.name) ? name : undefined
   }
-  const next = (s: Subject) => coming.lessons.find((l) => s.untis.includes(l.subject) && l.state !== 'cancelled')
+  const next = (s: Subject) => coming.lessons.find((l) => s.untis.includes(l.subject) && heldFrom(l) != null)
 
   const run = async (action: () => Promise<unknown>) => {
     try {
@@ -147,7 +147,7 @@ export function SubjectsPage() {
 }
 
 /** One subject: its name in its color, when it is next and how much is due. */
-function Card({ s, long, next, todo }: { s: Subject; long?: string; next?: Lesson; todo: number }) {
+function Card({ s, long, next, todo }: { s: Subject; long?: string; next?: Block; todo: number }) {
   return (
     <Link
       to="/subjects/$id"
@@ -162,7 +162,7 @@ function Card({ s, long, next, todo }: { s: Subject; long?: string; next?: Lesso
       <span className="mt-auto flex items-baseline gap-3 text-[13px] text-(--subject-text)/80 tabular-nums">
         {next ? (
           <span className="min-w-0 flex-1 truncate">
-            {dayMonth(next.date)} <span className="font-mono">{clock(next.start)}</span> <span className="font-mono">{names(next.rooms)}</span>
+            {dayMonth(next.date)} <span className="font-mono">{clock(heldFrom(next)!)}</span> <span className="font-mono">{names(next.rooms)}</span>
           </span>
         ) : (
           <span className="flex-1">{s.untis.length ? 'No lessons soon' : 'No WebUntis code'}</span>

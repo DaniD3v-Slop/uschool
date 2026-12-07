@@ -4,7 +4,7 @@ import { queryOptions, useQuery } from '@tanstack/react-query'
 import { useMemo } from 'react'
 import { request } from './api'
 import { hueOf, tint, useSubjectIndex, type Subject } from './subjects'
-import { mondayIn, timetableQ } from './timetable'
+import { blocks, mondayIn, timetableQ } from './timetable'
 import type { Schemas } from './types'
 
 export type Teacher = Schemas['teachers.Teacher']
@@ -26,7 +26,7 @@ export function useTeachers() {
   return useMemo(() => {
     const by = new Map((list.data ?? []).map((t) => [t.code, t]))
     const counts = new Map<string, Map<Subject, number>>()
-    for (const l of [...(now?.lessons ?? []), ...(next?.lessons ?? [])]) {
+    for (const l of blocks([...(now?.lessons ?? []), ...(next?.lessons ?? [])])) {
       const s = subjects.untis(l.subject)
       if (!s) continue
       for (const t of l.teachers) {

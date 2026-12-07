@@ -22,7 +22,7 @@ import { Kbd, useShortcutList } from '@/lib/shortcuts'
 import { hueOf, subjectsApi, subjectsQ, tint, type Subject } from '@/lib/subjects'
 import { worthDoing } from '@/lib/tasks'
 import { useTeachers } from '@/lib/teachers'
-import { isoDay, names, useComing, type Lesson } from '@/lib/timetable'
+import { heldFrom, isoDay, names, oddParts, useComing, type Block } from '@/lib/timetable'
 import { cn } from '@/lib/utils'
 import { useOpenChat } from './chats'
 import { courseLink } from './courses'
@@ -51,6 +51,7 @@ export function SubjectPage() {
 function Room({ s, long }: { s: Subject; long?: string }) {
   const coming = useComing()
   const lessons = coming.lessons.filter((l) => s.untis.includes(l.subject))
+  const next = lessons.find((l) => heldFrom(l) != null)
   const [editing, setEditing] = useState(false)
   const navigate = useNavigate()
   useShortcutList([
@@ -64,7 +65,7 @@ function Room({ s, long }: { s: Subject; long?: string }) {
         <div className="mx-auto max-w-5xl">
           <div className="flex flex-wrap items-baseline gap-x-6 gap-y-2">
             <h1 className="text-3xl font-semibold tracking-tight text-(--subject-text)">{s.name}</h1>
-            {lessons[0] && <Next l={lessons[0]} />}
+            {next && <Next l={next} />}
             <Button variant="ghost" size="sm" className="ml-auto self-center" onClick={() => setEditing(!editing)} aria-expanded={editing}>
               <Pencil /> Edit <Kbd keys="e" className="ml-1 max-md:hidden" />
             </Button>
@@ -90,14 +91,15 @@ function Room({ s, long }: { s: Subject; long?: string }) {
 }
 
 /** The next lesson as one line on the cover: day, time, room, teachers. */
-function Next({ l }: { l: Lesson }) {
+function Next({ l }: { l: Block }) {
   const teachers = useTeachers()
   const now = new Date()
-  const running = l.date === isoDay(now) && l.start <= now.getHours() * 60 + now.getMinutes()
+  const start = heldFrom(l)!
+  const running = l.date === isoDay(now) && start <= now.getHours() * 60 + now.getMinutes()
   return (
     <p className="order-last flex w-full flex-wrap items-baseline gap-x-3 text-sm text-(--subject-text) md:order-none md:w-auto" aria-label="Next lesson">
       <span>{running ? 'Now' : dayName(l.date)}</span>
-      <span className="font-mono text-lg font-medium">{clock(l.start)}</span>
+      <span className="font-mono text-lg font-medium">{clock(start)}</span>
       <span className="font-mono">{names(l.rooms)}</span>
       <span>{l.teachers.map((t) => teachers.get(t.name)?.name ?? t.name).join(', ')}</span>
     </p>
@@ -225,7 +227,7 @@ function Main({ s }: { s: Subject }) {
 }
 
 /** The coming lessons, cancelled ones struck out, and how much of the subject was attended. */
-function Lessons({ s, lessons, pending }: { s: Subject; lessons: Lesson[]; pending: boolean }) {
+function Lessons({ s, lessons, pending }: { s: Subject; lessons: Block[]; pending: boolean }) {
   const attendance = useQuery(absencesQ.attendance())
   const stats = (attendance.data?.subjects ?? []).find((r) => r.subject === s.name || s.untis.includes(r.subject))
   if (!s.untis.length) return <p className="text-sm text-muted-foreground">Add its WebUntis codes under Edit to see its lessons</p>
@@ -235,12 +237,22 @@ function Lessons({ s, lessons, pending }: { s: Subject; lessons: Lesson[]; pendi
       {lessons.length ? (
         <ul className="space-y-1.5 text-sm tabular-nums">
           {lessons.slice(0, 6).map((l) => (
-            <li key={`${l.date}${l.start}${l.subject}`} className={cn('flex gap-4', l.state === 'cancelled' && 'text-muted-foreground line-through')}>
-              <span className="w-20 shrink-0">{dayMonth(l.date)}</span>
-              <span className="shrink-0 font-mono text-muted-foreground">
-                {clock(l.start)}–{clock(l.end)}
-              </span>
-              <span className="min-w-0 flex-1 truncate text-right font-mono">{names(l.rooms)}</span>
+            <li key={`${l.date}${l.start}${l.subject}`}>
+              <p className={cn('flex gap-4', l.state === 'cancelled' && 'text-muted-foreground line-through')}>
+                <span className="w-20 shrink-0">{dayMonth(l.date)}</span>
+                <span className="shrink-0 font-mono text-muted-foreground">
+                  {clock(l.start)}–{clock(l.end)}
+                </span>
+                <span className="min-w-0 flex-1 truncate text-right font-mono">{names(l.rooms)}</span>
+              </p>
+              {oddParts(l).map((p) => (
+                <p key={p.start} className="pl-24 text-xs text-muted-foreground">
+                  <span className="font-mono">
+                    {clock(p.start)}–{clock(p.end)}
+                  </span>{' '}
+                  {p.state}
+                </p>
+              ))}
             </li>
           ))}
         </ul>
