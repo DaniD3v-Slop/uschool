@@ -24,6 +24,9 @@ export const booksApi = {
   remove: (id: number) => request<void>(`/api/v1/books/${id}`, { method: 'DELETE' }),
 }
 
+/** Where the reader stores the page a book was last read at. */
+export const lastPageKey = (id: number) => `books:page:${id}`
+
 export const pageUrl = (id: number, n: number) => `/api/v1/books/${id}/pages/${n}.svg`
 export const coverUrl = (id: number) => `/api/v1/books/${id}/cover.jpg`
 

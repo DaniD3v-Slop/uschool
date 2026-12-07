@@ -17,6 +17,7 @@ import {
   booksQ,
   coverUrl,
   fold,
+  lastPageKey,
   pageUrl,
   runMatches,
   searchWords,
@@ -35,7 +36,6 @@ const activeBook = (path: string) => {
 
 const notConnected = (e: unknown) => e instanceof ApiError && e.code === 'not_connected'
 const LAST = 'books:last'
-const lastPageKey = (id: number) => `books:page:${id}`
 
 export function BooksLayout() {
   const active = useRouterState({ select: (s) => activeBook(s.location.pathname) })

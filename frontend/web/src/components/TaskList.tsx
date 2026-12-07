@@ -22,7 +22,7 @@ function DueMark({ t }: { t: Task }) {
 function TaskRow({ t, bare, ...menu }: { t: Task & { name: string }; bare?: boolean } & React.HTMLAttributes<HTMLElement>) {
   const subject = useSubjectIndex().course(t.course.id)
   const mark = bare ? { className: '' } : subjectTint(subject)
-  const props = { ...menu, ...mark, className: cn('px-3', mark.className), lead: null, name: t.name, sub: bare ? undefined : t.course.name, end: <DueMark t={t} /> }
+  const props = { ...menu, ...mark, className: cn(!bare && 'px-3', mark.className), lead: null, name: t.name, sub: bare ? undefined : t.course.name, end: <DueMark t={t} /> }
   if (t.source === 'moodle') {
     const { courseId, cmid } = moodleIds(t)
     return <Row {...props} link={{ to: '/moodle/$courseId', params: { courseId }, search: { a: cmid } }} />
