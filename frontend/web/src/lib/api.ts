@@ -183,6 +183,9 @@ export const api = {
     request<MailPage>(`/api/v1/microsoft/mail?folder=${folder}${q ? `&q=${enc(q)}` : ''}${cursor ? `&cursor=${enc(cursor)}` : ''}`),
   /** The whole conversation of a mail, oldest first. Marks its unread mails read. */
   mailThread: (id: string) => request<MailThread>(`/api/v1/microsoft/mail/${enc(id)}/thread`),
+  /** Marks a mail read or unread or moves it, without opening it. */
+  mailChange: (id: string, change: Schemas['microsoft.MailChange']) =>
+    request<void>(`/api/v1/microsoft/mail/${enc(id)}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(change) }),
   mailUnread: () => request<{ count: number }>('/api/v1/microsoft/mail/unread'),
   /** `files` are upload ids. */
   mailCompose: (m: { mode: MailMode; id?: string; to: string[]; cc: string[]; subject: string; html: string; files: string[] }) =>

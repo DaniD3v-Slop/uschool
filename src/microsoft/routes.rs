@@ -67,7 +67,7 @@ pub fn routes() -> OpenApiRouter<App> {
         .routes(routes!(unread))
         // Attachments come base64-encoded in the JSON body.
         .routes(routes!(compose))
-        .routes(routes!(mail))
+        .routes(routes!(mail, change_mail))
         .routes(routes!(thread))
         .routes(routes!(mail_attachment))
         .routes(routes!(signed_part))
@@ -114,6 +114,35 @@ async fn unread(Ms(ms): Ms) -> Result<Json<Unread>> {
 async fn mail(Ms(ms): Ms, Path(mid): Path<String>) -> Result<Json<Mail>> {
     mail_ids(&[&mid])?;
     Ok(Json(ms.mail(&mid).await?))
+}
+
+#[derive(Deserialize, ToSchema)]
+#[schema(as = microsoft::MailChange)]
+struct MailChange {
+    read: Option<bool>,
+    /// inbox, archive or deleted; deleted mails stay in Outlook's deleted items.
+    folder: Option<String>,
+}
+
+/// Marks a mail read or unread, or moves it.
+#[utoipa::path(
+    patch,
+    path = "/api/v1/microsoft/mail/{mid}",
+    params(("mid" = String, Path)),
+    request_body = MailChange,
+    responses((status = 204, description = "Changed"))
+)]
+async fn change_mail(Ms(ms): Ms, Path(mid): Path<String>, Payload(p): Payload<MailChange>) -> Result<StatusCode> {
+    mail_ids(&[&mid])?;
+    if let Some(read) = p.read {
+        ms.set_read(&mid, read).await?;
+    }
+    match p.folder.as_deref() {
+        None => {}
+        Some(to @ ("inbox" | "archive" | "deleted")) => ms.move_mail(&mid, to).await?,
+        Some(_) => return Err(Error::bad("folder is inbox, archive or deleted")),
+    }
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// The mail's conversation, oldest first.

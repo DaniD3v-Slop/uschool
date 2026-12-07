@@ -3,7 +3,9 @@ import DOMPurify from 'dompurify'
 import { Link, Outlet, useBlocker, useNavigate, useParams, useRouterState, useSearch } from '@tanstack/react-router'
 import { type InfiniteData, keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import {
+  Archive,
   ArrowLeft,
+  Copy,
   Bold,
   Ellipsis,
   Forward,
@@ -13,7 +15,9 @@ import {
   List,
   ListOrdered,
   Loader2,
+  Inbox,
   Mail as MailIcon,
+  MailOpen,
   Moon,
   Paperclip,
   Reply,
@@ -31,13 +35,14 @@ import { SearchField } from '@/components/SearchField'
 import { ErrorView } from '@/components/ErrorView'
 import { KeyTip } from '@/components/KeyTip'
 import { Button } from '@/components/ui/button'
+import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from '@/components/ui/context-menu'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { api, errorText } from '@/lib/api'
 import { fileSize, mailHtml, shortTime, webHref } from '@/lib/format'
 import { q, queryClient } from '@/lib/query'
 import { Kbd, useShortcutList } from '@/lib/shortcuts'
-import type { Mail, MailAddress, MailFolder, MailMode, MailPage as MailListPage } from '@/lib/types'
+import type { Mail, MailAddress, MailFolder, MailMode, MailPage as MailListPage, MailSummary } from '@/lib/types'
 import { cn, tabClass } from '@/lib/utils'
 
 const FOLDERS: { key: MailFolder; label: string }[] = [
@@ -131,28 +136,86 @@ function MailList({ className }: { className?: string }) {
         {items.map((m) => {
           const who = folder === 'sent' ? m.to.map((r) => r.name).join(', ') : m.from.name
           return (
-            <Link
-              key={m.id}
-              to="/mail/$id"
-              params={{ id: m.id }}
-              search={fs(folder)}
-              className="block rounded-lg px-2.5 py-2 transition-colors hover:bg-white/5"
-              activeProps={{ className: 'bg-white/10' }}
-            >
-              <span className="flex items-baseline gap-2">
-                {!m.read && <span className="size-2 shrink-0 self-center rounded-full bg-primary" />}
-                <span className={cn('flex-1 truncate text-sm', m.read ? 'font-medium' : 'font-semibold')}>{who}</span>
-                {m.attachments && <Paperclip className="size-3.5 shrink-0 self-center text-muted-foreground" />}
-                <span className="shrink-0 text-xs text-muted-foreground">{shortTime(m.time)}</span>
-              </span>
-              <span className={cn('block truncate text-[13px]', m.read ? 'text-muted-foreground' : 'text-foreground')}>{m.subject || '(no subject)'}</span>
-              <span className="block truncate text-xs text-muted-foreground">{m.preview}</span>
-            </Link>
+            <MailMenu key={m.id} mail={m} folder={folder}>
+              <Link
+                to="/mail/$id"
+                params={{ id: m.id }}
+                search={fs(folder)}
+                className="block rounded-lg px-2.5 py-2 transition-colors hover:bg-white/5"
+                activeProps={{ className: 'bg-white/10' }}
+              >
+                <span className="flex items-baseline gap-2">
+                  {!m.read && <span className="size-2 shrink-0 self-center rounded-full bg-primary" />}
+                  <span className={cn('flex-1 truncate text-sm', m.read ? 'font-medium' : 'font-semibold')}>{who}</span>
+                  {m.attachments && <Paperclip className="size-3.5 shrink-0 self-center text-muted-foreground" />}
+                  <span className="shrink-0 text-xs text-muted-foreground">{shortTime(m.time)}</span>
+                </span>
+                <span className={cn('block truncate text-[13px]', m.read ? 'text-muted-foreground' : 'text-foreground')}>{m.subject || '(no subject)'}</span>
+                <span className="block truncate text-xs text-muted-foreground">{m.preview}</span>
+              </Link>
+            </MailMenu>
           )
         })}
         {list.isFetchingNextPage && <Loader2 className="mx-auto my-3 animate-spin text-muted-foreground" />}
       </div>
     </aside>
+  )
+}
+
+/** Changes every cached mail list; `null` takes the mail out. */
+function patchLists(id: string, f: (m: MailSummary) => MailSummary | null) {
+  queryClient.setQueriesData<InfiniteData<MailListPage>>({ queryKey: ['mail'] }, (d) =>
+    d && { ...d, pages: d.pages.map((p) => ({ ...p, messages: p.messages.flatMap((m) => (m.id === id ? (f(m) ?? []) : [m])) })) },
+  )
+}
+
+function MailMenu({ mail, folder, children }: { mail: MailSummary; folder: MailFolder; children: React.ReactNode }) {
+  const navigate = useNavigate()
+  const open = useParams({ strict: false }).id === mail.id
+
+  const change = async (c: { read?: boolean; folder?: 'inbox' | 'archive' | 'deleted' }, done: string) => {
+    patchLists(mail.id, (m) => (c.folder ? null : { ...m, read: c.read ?? m.read }))
+    if (c.folder && open) void navigate({ to: '/mail', search: fs(folder) })
+    try {
+      await api.mailChange(mail.id, c)
+      toast(done)
+    } catch (e) {
+      toast.error(errorText(e))
+    }
+    void queryClient.invalidateQueries({ queryKey: ['mail'] })
+    void queryClient.invalidateQueries({ queryKey: ['mail-unread'] })
+  }
+
+  return (
+    <ContextMenu>
+      <ContextMenuTrigger asChild>{children}</ContextMenuTrigger>
+      <ContextMenuContent onCloseAutoFocus={(e) => e.preventDefault()}>
+        <ContextMenuItem onSelect={() => void change({ read: !mail.read }, mail.read ? 'Marked unread' : 'Marked read')}>
+          {mail.read ? <MailIcon /> : <MailOpen />} Mark {mail.read ? 'unread' : 'read'}
+        </ContextMenuItem>
+        {folder === 'inbox' && (
+          <ContextMenuItem onSelect={() => void change({ folder: 'archive' }, 'Archived')}>
+            <Archive /> Archive
+          </ContextMenuItem>
+        )}
+        {folder === 'archive' && (
+          <ContextMenuItem onSelect={() => void change({ folder: 'inbox' }, 'Moved to the inbox')}>
+            <Inbox /> Move to inbox
+          </ContextMenuItem>
+        )}
+        <ContextMenuItem onSelect={() => void change({ folder: 'deleted' }, 'Moved to deleted items')}>
+          <Trash2 /> Delete
+        </ContextMenuItem>
+        {mail.from.address && (
+          <>
+            <ContextMenuSeparator />
+            <ContextMenuItem onSelect={() => void navigator.clipboard.writeText(mail.from.address).then(() => toast('Address copied'))}>
+              <Copy /> Copy sender address
+            </ContextMenuItem>
+          </>
+        )}
+      </ContextMenuContent>
+    </ContextMenu>
   )
 }
 

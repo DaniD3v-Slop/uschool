@@ -431,6 +431,19 @@ impl Microsoft {
         Ok(Mail { summary: summary(&m), cc: addresses(&m["ccRecipients"]), html: body, files })
     }
 
+    /// Marks a mail read or unread.
+    pub async fn set_read(&self, mid: &str, read: bool) -> Result<()> {
+        self.outlook(Method::PATCH, &["me", "messages", mid], None, Some(&json!({"isRead": read}))).await?;
+        self.cache.forget(self.user, "microsoft:mail").await
+    }
+
+    /// Moves a mail to the inbox, the archive or deleted items, where Outlook keeps it until the bin is emptied.
+    pub async fn move_mail(&self, mid: &str, to: &str) -> Result<()> {
+        let to = json!({"destinationId": folder(to)});
+        self.outlook(Method::POST, &["me", "messages", mid, "move"], None, Some(&to)).await?;
+        self.cache.forget(self.user, "microsoft:mail").await
+    }
+
     async fn message(&self, mid: &str) -> Result<Value> {
         self.outlook_json(&["me", "messages", mid], &format!("$select={LIST_FIELDS},ccRecipients,body")).await
     }

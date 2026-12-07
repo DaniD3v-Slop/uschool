@@ -356,3 +356,29 @@ async fn binary_files_are_not_compressed_again() {
         assert_eq!(res.headers().contains_key("content-encoding"), gzip, "{aid}");
     }
 }
+
+#[tokio::test]
+async fn a_mail_is_marked_and_moved_without_opening_it() {
+    let (mock, s) = mailbox().await;
+    let change = |body| json("PATCH", "/api/v1/microsoft/mail/m0000000001", body);
+    assert_eq!(s.send(change(json!({"read": false, "folder": "archive"}))).await.status(), 204);
+    assert_eq!(s.send(change(json!({"folder": "deleted"}))).await.status(), 204);
+    assert_eq!(s.send(change(json!({"folder": "drafts"}))).await.status(), 400);
+
+    let expected = [
+        ("PATCH", "/me/messages/m0000000001"),
+        ("POST", "/me/messages/m0000000001/move"),
+        ("POST", "/me/messages/m0000000001/move"),
+    ];
+    assert_eq!(calls(&mock).await, expected.map(|(m, p)| (m.to_owned(), p.to_owned())));
+    assert_eq!(sent_json(&mock, "/graph/me/messages/m0000000001").await, json!({"isRead": false}));
+    let moves: Vec<Value> = mock
+        .received_requests()
+        .await
+        .unwrap()
+        .iter()
+        .filter(|r| r.url.path().ends_with("/move"))
+        .map(|r| serde_json::from_slice(&r.body).unwrap())
+        .collect();
+    assert_eq!(moves, [json!({"destinationId": "archive"}), json!({"destinationId": "deleteditems"})]);
+}

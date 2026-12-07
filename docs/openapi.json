@@ -1051,6 +1051,38 @@
             "$ref": "#/components/responses/ErrorBody"
           }
         }
+      },
+      "patch": {
+        "summary": "Marks a mail read or unread, or moves it.",
+        "operationId": "change_mail",
+        "parameters": [
+          {
+            "name": "mid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/microsoft.MailChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Changed"
+          },
+          "default": {
+            "$ref": "#/components/responses/ErrorBody"
+          }
+        }
       }
     },
     "/api/v1/microsoft/mail/{mid}/attachments/{aid}": {
@@ -3955,6 +3987,24 @@
             }
           }
         ]
+      },
+      "microsoft.MailChange": {
+        "type": "object",
+        "properties": {
+          "folder": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "inbox, archive or deleted; deleted mails stay in Outlook's deleted items."
+          },
+          "read": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          }
+        }
       },
       "microsoft.MailFile": {
         "type": "object",

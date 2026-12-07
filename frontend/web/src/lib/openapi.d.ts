@@ -464,7 +464,8 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        patch?: never;
+        /** Marks a mail read or unread, or moves it. */
+        patch: operations["change_mail"];
         trace?: never;
     };
     "/api/v1/microsoft/mail/{mid}/attachments/{aid}": {
@@ -1504,6 +1505,11 @@ export interface components {
             cc: components["schemas"]["microsoft.Address"][];
             files: components["schemas"]["microsoft.MailFile"][];
             html: string;
+        };
+        "microsoft.MailChange": {
+            /** @description inbox, archive or deleted; deleted mails stay in Outlook's deleted items. */
+            folder?: string | null;
+            read?: boolean | null;
         };
         "microsoft.MailFile": {
             id: string;
@@ -3022,6 +3028,31 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["microsoft.Mail"];
                 };
+            };
+            default: components["responses"]["ErrorBody"];
+        };
+    };
+    change_mail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                mid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["microsoft.MailChange"];
+            };
+        };
+        responses: {
+            /** @description Changed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             default: components["responses"]["ErrorBody"];
         };
