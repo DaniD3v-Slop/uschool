@@ -97,6 +97,9 @@ pub struct Upstreams {
     pub teams_authz: Url,
     pub graph: Url,
     pub assignments: Url,
+    /// Trouter, Teams' notification socket, and the registrar that points chat events at it.
+    pub trouter: Url,
+    pub teams_registrar: Url,
     /// Replaces every school's `https://{server}/WebUntis/` (tests).
     pub untis: Option<Url>,
     /// WebUntis' public school search.
@@ -114,6 +117,8 @@ impl Default for Upstreams {
             teams_authz: url("https://teams.microsoft.com/api/authsvc/v1.0/authz"),
             graph: url("https://graph.microsoft.com/v1.0/"),
             assignments: url("https://assignments.onenote.com/api/v1.0/edu/"),
+            trouter: url("https://go.trouter.teams.microsoft.com/v4/a"),
+            teams_registrar: url("https://teams.microsoft.com/registrar/prod/V2/registrations"),
             untis: None,
             untis_schools: url("https://mobile.webuntis.com/ms/schoolquery2"),
             books: digi4school::Sites::default(),

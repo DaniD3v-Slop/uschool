@@ -85,8 +85,10 @@ pub struct Microsoft {
     /// Ids of the mail folders a conversation view leaves out.
     mail_skip: Mutex<Vec<String>>,
     signed: mail::SignedCache,
-    chat_versions: tokio::sync::watch::Sender<chats::Versions>,
+    chat_changes: chats::Changes,
     chat_watching: std::sync::atomic::AtomicBool,
+    /// This server's endpoint at the chat service, which Trouter pushes to.
+    endpoint: String,
 }
 
 /// Python's `quote(s, safe="")`: everything but letters, digits and `_.-~`.
@@ -94,6 +96,13 @@ pub struct Microsoft {
 const NEW_ENUMS: &str = "include-unknown-enum-members";
 
 pub(crate) const COMPONENT: &AsciiSet = &NON_ALPHANUMERIC.remove(b'_').remove(b'.').remove(b'-').remove(b'~');
+
+/// A random UUID in its usual text form.
+fn uuid() -> String {
+    let b: [u8; 16] = rand::random();
+    let hex: String = b.iter().map(|b| format!("{b:02x}")).collect();
+    format!("{}-{}-4{}-a{}-{}", &hex[..8], &hex[8..12], &hex[13..16], &hex[17..20], &hex[20..32])
+}
 
 /// `base` with the path segments appended (each percent-encoded, so ids can't add path or query) and `query`.
 pub fn join(base: &Url, segments: &[&str], query: Option<&str>) -> Url {
@@ -188,8 +197,9 @@ impl Microsoft {
             device: Mutex::default(),
             mail_skip: Mutex::default(),
             signed: accounts.signed.clone(),
-            chat_versions: tokio::sync::watch::Sender::default(),
+            chat_changes: tokio::sync::broadcast::channel(16).0,
             chat_watching: Default::default(),
+            endpoint: uuid(),
         }
     }
 

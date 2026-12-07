@@ -21,7 +21,7 @@ use crate::{
 };
 pub use read::{media_allowed, text_of};
 use read::{message, oid, preview};
-pub use watch::{Versions, chat_events};
+pub use watch::{Changes, chat_events};
 
 #[derive(Clone, Serialize, Deserialize, ToSchema)]
 #[schema(as = microsoft::Me)]

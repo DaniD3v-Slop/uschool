@@ -18,6 +18,8 @@ pub async fn connected(mock: &MockServer, refresh: Option<&str>) -> Server {
         c.upstreams.teams_authz = url("/authz");
         c.upstreams.graph = url("/graph/");
         c.upstreams.assignments = url("/edu/");
+        c.upstreams.trouter = url("/trouter/v4/a");
+        c.upstreams.teams_registrar = url("/registrar");
     })
     .await;
     if let Some(refresh) = refresh {
