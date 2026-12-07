@@ -9,6 +9,7 @@ import { Empty } from '@/components/Empty'
 import { ErrorView } from '@/components/ErrorView'
 import { Row } from '@/components/PrefList'
 import { SearchField } from '@/components/SearchField'
+import { useSearchFilters } from '@/components/SearchFilters'
 import { Section } from '@/components/Section'
 import { Editor, useParts } from '@/components/SubjectEditor'
 import { TaskList } from '@/components/TaskList'
@@ -59,6 +60,7 @@ function Page({ s, long }: { s: Subject; long?: string }) {
   const term = useDebounced(text, 250)
   const found = useInfiniteQuery(q.search(term, { subject: s.id }))
   const cursor = useCursor(found.data?.pages.flatMap((p) => p.hits).length ?? 0, term)
+  const filters = useSearchFilters(text, setText, { subjects: false })
   const navigate = useNavigate()
   useShortcutList([
     { keys: 'e', label: 'Edit the subject', run: () => setEditing((x) => !x) },
@@ -84,14 +86,20 @@ function Page({ s, long }: { s: Subject; long?: string }) {
 
       {editing && <Edit s={s} done={() => setEditing(false)} />}
 
-      <SearchField
-        className="mb-4 px-2"
-        value={text}
-        onChange={setText}
-        placeholder={`Search ${s.name}`}
-        shortcut={`Search ${s.name}`}
-        onKeyDown={cursor.keys}
-      />
+      <div className="mb-4 px-2">
+        <div className="relative">
+          <SearchField
+            value={text}
+            onChange={setText}
+            placeholder={`Search ${s.name}`}
+            shortcut={`Search ${s.name}`}
+            onKeyDown={(e) => filters.onKey(e) || cursor.keys(e)}
+            {...filters.field}
+          />
+          {filters.menu}
+        </div>
+        {filters.chips && <div className="mt-2">{filters.chips}</div>}
+      </div>
 
       {term.trim().length >= 2 ? (
         <Hits s={s} term={term} at={cursor.at} />

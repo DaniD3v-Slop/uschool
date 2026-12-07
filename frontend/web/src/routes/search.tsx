@@ -5,6 +5,7 @@ import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { BookOpen, ClipboardList, FileText, Loader2, X } from 'lucide-react'
 import { ErrorView } from '@/components/ErrorView'
 import { SearchField } from '@/components/SearchField'
+import { useSearchFilters } from '@/components/SearchFilters'
 import { Snippet } from '@/components/Snippet'
 import { Taught } from '@/components/Teachers'
 import { Button } from '@/components/ui/button'
@@ -55,20 +56,26 @@ export function SearchPage() {
   const subjects = useSubjectIndex()
   const places = usePlaces(course ? '' : text.split(/\s+/).filter((w) => !TAG.test(w)).join(' '))
   const cursor = useCursor(places.length + hits.length, text)
+  const filters = useSearchFilters(text, setText, { subjects: !course })
   const picked = (i: number) => ({ 'data-pick': i, 'data-active': cursor.at === i })
   const subjectOf = (h: Hit) =>
     subjects.list.find((s) => s.id === h.subject?.id) ?? (h.kind === 'book' ? subjects.book(h.id) : h.course ? subjects.course(h.course) : undefined)
 
   return (
     <div className="tm-scroll mx-auto flex h-full max-w-3xl flex-col overflow-y-auto p-3 md:p-6">
-      <SearchField
-        size="lg"
-        autoFocus
-        value={text}
-        onChange={setText}
-        placeholder={course ? 'Search this course' : 'Search or go to'}
-        onKeyDown={cursor.keys}
-      />
+      <div className="relative">
+        <SearchField
+          size="lg"
+          autoFocus
+          value={text}
+          onChange={setText}
+          placeholder={course ? 'Search this course' : 'Search or go to'}
+          onKeyDown={(e) => filters.onKey(e) || cursor.keys(e)}
+          {...filters.field}
+        />
+        {filters.menu}
+      </div>
+      {filters.chips && <div className="mt-2">{filters.chips}</div>}
       {course && (
         <Link
           to="/search"
