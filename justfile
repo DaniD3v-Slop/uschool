@@ -27,7 +27,7 @@ cargo-rw *args:
 # A throwaway Postgres with pgvector for the tests, on a network without internet.
 test-db:
     podman network exists uschool-test || podman network create --internal uschool-test
-    podman start uschool-test-postgres 2>/dev/null || podman run -d --name uschool-test-postgres --network uschool-test -e POSTGRES_PASSWORD=test --tmpfs /var/lib/postgresql {{pg}}
+    podman start uschool-test-postgres 2>/dev/null || podman run -d --name uschool-test-postgres --network uschool-test -e POSTGRES_PASSWORD=test --tmpfs /var/lib/postgresql {{pg}} -c max_connections=500
     until podman exec uschool-test-postgres pg_isready -q -U postgres; do sleep 1; done
 
 test_db := "TEST_DATABASE_URL=host=uschool-test-postgres user=postgres password=test"
