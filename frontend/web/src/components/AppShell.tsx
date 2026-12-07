@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { closestCenter, DndContext, MouseSensor, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core'
-import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
+import { arrayMove, SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { Link, Outlet, useRouterState } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
 import { CalendarClock, CalendarX, ClipboardList, GraduationCap, Keyboard, Layers, Loader2, Mail, MessageSquare, RefreshCw, Search, Settings } from 'lucide-react'
@@ -29,8 +29,13 @@ const nav = [
 type NavItem = (typeof nav)[number]
 
 const ORDER = 'nav:order'
+const RELOAD = 'reload'
+const SHORTCUTS = 'shortcuts'
+/** The empty space that pushes what follows it to the bottom of the rail. */
+const GAP = 'gap'
+const rail = [...nav.slice(0, -1).map((p) => p.to as string), GAP, RELOAD, SHORTCUTS, '/settings']
 
-/** The pages in the order dragged into in this browser, so a phone keeps its own; Settings stays last. */
+/** The rail in the order dragged into in this browser, so a phone keeps its own pages' order. */
 function useNav() {
   const [order, setOrder] = useState<string[]>(() => {
     try {
@@ -39,15 +44,15 @@ function useNav() {
       return []
     }
   })
-  const pages: NavItem[] = nav.slice(0, -1)
-  // pages not dragged yet keep their place after the dragged ones
-  const rank = (to: string) => (order.includes(to) ? order.indexOf(to) : order.length + pages.findIndex((p) => p.to === to))
-  const items = [...pages.sort((a, b) => rank(a.to) - rank(b.to)), nav[nav.length - 1]]
+  // entries not dragged yet keep their place after the dragged ones
+  const rank = (id: string) => (order.includes(id) ? order.indexOf(id) : order.length + rail.indexOf(id))
+  const ids = [...rail].sort((a, b) => rank(a) - rank(b))
+  const items = ids.flatMap((id) => nav.filter((p) => p.to === id))
   const save = (ids: string[]) => {
     localStorage.setItem(ORDER, JSON.stringify(ids))
     setOrder(ids)
   }
-  return { items, save }
+  return { ids, items, save }
 }
 
 const WIDE = 'nav:wide'
@@ -64,8 +69,10 @@ function useWide() {
   return [wide, snap] as const
 }
 
-function Draggable({ id, children }: { id: string; children: React.ReactNode }) {
-  const { setNodeRef, listeners, transform, transition, isDragging } = useSortable({ id })
+/** The gap itself can't be picked up, only dropped beside. */
+function Draggable({ id, children }: { id: string; children?: React.ReactNode }) {
+  const gap = id === GAP
+  const { setNodeRef, listeners, transform, transition, isDragging } = useSortable({ id, disabled: { draggable: gap, droppable: false } })
   return (
     <div
       ref={setNodeRef}
@@ -73,7 +80,7 @@ function Draggable({ id, children }: { id: string; children: React.ReactNode }) 
       // a link would start the browser's own drag
       onDragStart={(e) => e.preventDefault()}
       style={{ transform: transform ? `translate3d(0, ${transform.y}px, 0)` : undefined, transition }}
-      className={cn('w-full', isDragging && 'relative z-10 bg-sidebar')}
+      className={cn(gap ? 'min-h-6 flex-1' : 'w-full', isDragging && 'relative z-10 bg-sidebar')}
     >
       {children}
     </div>
@@ -169,31 +176,56 @@ export function AppShell() {
   const mailUnread = useQuery(q.mailUnread()).data?.count ?? 0
   const searchStatus = useQuery(q.searchStatus()).data
   const badge = (to: string) => (to === '/chats' ? unread : to === '/mail' ? mailUnread : 0)
+  const busy = (to: string) => to === '/search' && indexing(searchStatus)
   useNotifications(chats.data)
   useShortcutKeys()
   const [reloading, setReloading] = useState(false)
-  const { items, save } = useNav()
+  const { ids, items, save } = useNav()
+  // On phones a detail page covers the whole screen, without the bottom bar
+  const path = useRouterState({ select: (s) => s.location.pathname })
+  const detail = /^\/(chats|teams|mail|moodle|books|assignments\/[^/]+)\/[^/]+/.test(path)
   const [wide, snap] = useWide()
   const { help, toggle } = useGlobalShortcuts(items)
   const sensors = useSensors(useSensor(MouseSensor, { activationConstraint: { distance: 6 } }))
   const unblock = useRef<() => void>(undefined)
-  const pages = items.slice(0, -1)
-  const settings = items[items.length - 1]
   const drop = ({ active, over }: DragEndEvent) => {
     unblock.current?.()
     if (!over || active.id === over.id) return
-    const ids = pages.map((p) => p.to as string).filter((to) => to !== active.id)
-    ids.splice(pages.findIndex((p) => p.to === over.id), 0, String(active.id))
-    save(ids)
+    save(arrayMove(ids, ids.indexOf(String(active.id)), ids.indexOf(String(over.id))))
+  }
+  const entry = (id: string) => {
+    const i = items.findIndex((p) => p.to === id)
+    if (i >= 0) return <RailLink item={items[i]} keys={navKey(i)} badge={badge(id)} active={covers(id, path)} busy={busy(id)} wide={wide} />
+    if (id === RELOAD)
+      return (
+        <RailTip wide={wide} label="Reload from school" keys="g r">
+          <button
+            onClick={() => {
+              setReloading(true)
+              void reload().finally(() => setReloading(false))
+            }}
+            aria-label="Reload from school"
+            className={row}
+          >
+            <RefreshCw className={cn('size-[22px] shrink-0', reloading && 'animate-spin')} strokeWidth={1.75} />
+            <Label wide={wide}>Reload</Label>
+          </button>
+        </RailTip>
+      )
+    if (id === SHORTCUTS)
+      return (
+        <RailTip wide={wide} label="Keyboard shortcuts" keys="?">
+          <button onClick={toggle} aria-label="Keyboard shortcuts" className={row}>
+            <Keyboard className="size-[22px] shrink-0" strokeWidth={1.75} />
+            <Label wide={wide}>Shortcuts</Label>
+          </button>
+        </RailTip>
+      )
   }
   useServerEvents()
-  const busy = (to: string) => to === '/search' && indexing(searchStatus)
   useEffect(() => {
     document.title = unread ? `(${unread}) uschool` : 'uschool'
   }, [unread])
-  // On phones a detail page covers the whole screen, without the bottom bar
-  const path = useRouterState({ select: (s) => s.location.pathname })
-  const detail = /^\/(chats|teams|mail|moodle|books|assignments\/[^/]+)\/[^/]+/.test(path)
 
   return (
     <div className="flex h-full flex-col md:flex-row">
@@ -209,35 +241,14 @@ export function AppShell() {
           onDragEnd={drop}
           onDragCancel={() => unblock.current?.()}
         >
-          <SortableContext items={pages.map((p) => p.to)} strategy={verticalListSortingStrategy}>
-            {pages.map((item, i) => (
-              <Draggable key={item.to} id={item.to}>
-                <RailLink item={item} keys={navKey(i)} badge={badge(item.to)} active={covers(item.to, path)} busy={busy(item.to)} wide={wide} />
+          <SortableContext items={ids} strategy={verticalListSortingStrategy}>
+            {ids.map((id) => (
+              <Draggable key={id} id={id}>
+                {entry(id)}
               </Draggable>
             ))}
           </SortableContext>
         </DndContext>
-        <div className="flex-1" />
-        <RailTip wide={wide} label="Reload from school" keys="g r">
-          <button
-            onClick={() => {
-              setReloading(true)
-              void reload().finally(() => setReloading(false))
-            }}
-            aria-label="Reload from school"
-            className={row}
-          >
-            <RefreshCw className={cn('size-[22px] shrink-0', reloading && 'animate-spin')} strokeWidth={1.75} />
-            <Label wide={wide}>Reload</Label>
-          </button>
-        </RailTip>
-        <RailTip wide={wide} label="Keyboard shortcuts" keys="?">
-          <button onClick={toggle} aria-label="Keyboard shortcuts" className={row}>
-            <Keyboard className="size-[22px] shrink-0" strokeWidth={1.75} />
-            <Label wide={wide}>Shortcuts</Label>
-          </button>
-        </RailTip>
-        <RailLink item={settings} keys={navKey(items.length - 1)} badge={0} active={covers(settings.to, path)} busy={false} wide={wide} />
         <RailEdge wide={wide} snap={snap} />
       </nav>
       <main className="min-h-0 min-w-0 flex-1">
