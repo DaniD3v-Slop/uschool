@@ -158,7 +158,7 @@ function Cell({
       onClick={onOpen}
       style={tint(hue)}
       className={cn(
-        'block h-full w-full overflow-hidden rounded-sm border-l-3 border-(--subject-line) bg-(--subject-bg) px-1.5 py-1 text-left text-xs leading-tight',
+        'flex h-full w-full flex-col justify-start overflow-hidden rounded-sm border-l-3 border-(--subject-line) bg-(--subject-bg) px-1.5 py-1 text-left text-xs leading-tight',
         cancelled(s) && 'bg-[repeating-linear-gradient(135deg,var(--subject-bg)_0_6px,transparent_6px_12px)] opacity-60',
         isExam && 'ring-1 ring-primary ring-inset',
         past && !open && 'opacity-50',
