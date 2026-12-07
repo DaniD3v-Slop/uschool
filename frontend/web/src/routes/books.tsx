@@ -1,4 +1,5 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { RowsSkeleton } from '@/components/Skeletons'
 import { Empty } from '@/components/Empty'
 import { Link, Outlet, useNavigate, useParams, useRouterState, useSearch } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -124,7 +125,7 @@ function ShelfList({ active, className }: { active: number | null; className?: s
             </Button>
           </div>
         )}
-        {shelf.isPending && Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="mx-2 mb-2 h-16 rounded-lg" />)}
+        {shelf.isPending && <RowsSkeleton lead="cover" />}
 
         <PrefList
           kind="book"
@@ -156,7 +157,7 @@ function ShelfList({ active, className }: { active: number | null; className?: s
               )}
             </div>
           ))}
-        {searching && hits.isFetching && !hits.data && <Skeleton className="mx-2 mt-2 h-12 rounded-lg" />}
+        {searching && hits.isFetching && !hits.data && <RowsSkeleton count={3} />}
         {searching && hits.data && !hits.data.length && !titleHits.length && <Empty>Nothing found</Empty>}
       </div>
     </aside>
@@ -672,7 +673,7 @@ function Toc({ book, current, onGo }: { book: Book; current: number; onGo: (n: n
 function BookHits({ bookId, q, onPick }: { bookId: number; q: string; onPick: (page: number) => void }) {
   const hits = useQuery(booksQ.search(q, bookId))
   if (q.length < 2) return null
-  if (hits.isPending) return <Skeleton className="m-2 h-12 rounded-lg" />
+  if (hits.isPending) return <RowsSkeleton count={3} />
   if (!hits.data?.length) return <Empty>Nothing found</Empty>
   return (
     <>

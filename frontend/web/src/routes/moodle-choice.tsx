@@ -2,10 +2,10 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Check, CheckCircle2, Download, FileText, Loader2, Paperclip, X } from 'lucide-react'
 import { toast } from 'sonner'
+import { RowsSkeleton } from '@/components/Skeletons'
 import { ErrorView } from '@/components/ErrorView'
 import { SearchField } from '@/components/SearchField'
 import { Button } from '@/components/ui/button'
-import { Skeleton } from '@/components/ui/skeleton'
 import { api, errorText, fileUrl } from '@/lib/api'
 import { safeHtml } from '@/lib/format'
 import { moodleApi, moodleQ } from '@/lib/moodle'
@@ -22,7 +22,7 @@ export function ChoiceBody({ cmid, courseId }: { cmid: number; courseId: number 
   useEffect(() => setPicked(mine), [mine])
   const intro = useMemo(() => safeHtml(c?.intro ?? ''), [c?.intro])
 
-  if (choice.isPending) return <Skeleton className="my-2 ml-12 h-24 rounded-lg" />
+  if (choice.isPending) return <RowsSkeleton count={3} lead="icon" lines={1} className="my-2 ml-12" />
   if (choice.isError || !c) return <ErrorView error={choice.error} retry={() => void choice.refetch()} />
 
   const changed = picked.length > 0 && (picked.length !== mine.length || picked.some((id) => !mine.includes(id)))
@@ -136,7 +136,7 @@ export function PublicationBody({ cmid }: { cmid: number; url: string }) {
   const [busy, setBusy] = useState<string[]>([])
   const [drag, setDrag] = useState(false)
   const [term, setTerm] = useState('')
-  if (pub.isPending) return <Skeleton className="my-2 ml-12 h-24 rounded-lg" />
+  if (pub.isPending) return <RowsSkeleton count={3} lines={1} className="my-2 ml-12" />
   if (pub.isError || !pub.data) return <ErrorView error={pub.error} retry={() => void pub.refetch()} />
   const p = pub.data
   const t = term.trim().toLowerCase()

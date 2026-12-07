@@ -26,6 +26,15 @@ export function mainChannel<T extends { original: string }>(channels: T[]): T | 
 export const useStoredOpen = (key: string, initial: boolean) => useSetting(`open:${key}`, initial)
 
 /** A text tab that switches a list's filter or a page's view; the chosen one is underlined. */
+/** The box of a segmented control, as in a course's header; its buttons take `segmentClass`. */
+export const SEGMENTS = 'flex shrink-0 rounded-lg bg-secondary p-0.5 text-sm'
+
+export const segmentClass = (active: boolean) =>
+  cn(
+    'rounded-md px-3 py-1 transition-colors',
+    active ? 'bg-background font-medium text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground',
+  )
+
 export const tabClass = (active: boolean) =>
   cn(
     'shrink-0 border-b-2 py-1 text-sm transition-colors',

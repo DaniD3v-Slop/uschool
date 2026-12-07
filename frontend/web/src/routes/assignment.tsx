@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from 'react'
+import { PageSkeleton } from '@/components/Skeletons'
 import { OpenOutside } from '@/components/OpenOutside'
 import { Link, useParams } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
@@ -6,7 +7,6 @@ import { ArrowLeft, CalendarClock, FileText, Link2, Loader2, Paperclip, Star, Un
 import { toast } from 'sonner'
 import { ErrorView } from '@/components/ErrorView'
 import { Button } from '@/components/ui/button'
-import { Skeleton } from '@/components/ui/skeleton'
 import { api, errorText, fileUrl } from '@/lib/api'
 import { dueText, longTime, safeHtml, webHref } from '@/lib/format'
 import { q, queryClient } from '@/lib/query'
@@ -49,9 +49,7 @@ export function AssignmentView({ classId, id, compact }: { classId: string; id: 
         {a.isError && <ErrorView error={a.error} retry={() => void a.refetch()} />}
         {a.isPending && (
           <>
-            <Skeleton className="h-7 w-2/3" />
-            <Skeleton className="mt-3 h-4 w-1/3" />
-            <Skeleton className="mt-6 h-40" />
+            <PageSkeleton />
           </>
         )}
         {a.data && (

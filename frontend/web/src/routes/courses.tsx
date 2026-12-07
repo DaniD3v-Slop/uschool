@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { RowsSkeleton } from '@/components/Skeletons'
 import { Empty } from '@/components/Empty'
 import { Link, Outlet, useNavigate, useRouterState } from '@tanstack/react-router'
 import { useQueries, useQuery } from '@tanstack/react-query'
@@ -9,7 +10,6 @@ import { ErrorView, FailedServices } from '@/components/ErrorView'
 import { PrefList, Row } from '@/components/PrefList'
 import { SubjectMenu } from '@/components/SubjectMenu'
 import { Button } from '@/components/ui/button'
-import { Skeleton } from '@/components/ui/skeleton'
 import { courseTitle, moodleQ } from '@/lib/moodle'
 import { q } from '@/lib/query'
 import type { Channel, Course } from '@/lib/types'
@@ -194,7 +194,7 @@ function CourseList({ path, className }: { path: string; className?: string }) {
       <div className="tm-scroll min-h-0 flex-1 overflow-y-auto px-1.5 pb-3">
         {courses.isError && <ErrorView error={courses.error} retry={() => void courses.refetch()} />}
         <FailedServices failed={courses.data?.failed} />
-        {courses.isPending && Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="mx-2 mb-2 h-12 rounded-lg" />)}
+        {courses.isPending && <RowsSkeleton lead="square" lines={1} />}
         {courses.data && !items.length && !courses.data.failed && (
           <div className="flex flex-col items-center gap-3 p-10 text-center text-muted-foreground">
             <p>Connect Teams or Moodle to see your courses</p>

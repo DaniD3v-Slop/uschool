@@ -30,6 +30,7 @@ import {
   X,
 } from 'lucide-react'
 import { toast } from 'sonner'
+import { BubblesSkeleton } from '@/components/Skeletons'
 import { Attachments, MessageBubble, MessageList } from '@/components/Messages'
 import { MailFrame } from '@/components/MailFrame'
 import { SearchField } from '@/components/SearchField'
@@ -288,8 +289,7 @@ function Thread({ id }: { id: string }) {
             {t.isError && <ErrorView error={t.error} retry={() => void t.refetch()} />}
             {t.isPending && (
               <>
-                <Skeleton className="mt-3 mr-16 h-40 rounded-lg" />
-                <Skeleton className="mt-3 ml-16 h-24 rounded-lg" />
+                <BubblesSkeleton count={2} />
               </>
             )}
           </>

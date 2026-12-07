@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { ArrowLeft, CheckCircle2, ChevronRight, X } from 'lucide-react'
+import { RowsSkeleton } from '@/components/Skeletons'
 import { ErrorView } from '@/components/ErrorView'
-import { Skeleton } from '@/components/ui/skeleton'
 import { dueText } from '@/lib/format'
 import { q } from '@/lib/query'
 import { isOpen, teamsIds } from '@/lib/tasks'
@@ -47,7 +47,7 @@ export function ClassAssignments({ classId, onClose }: { classId: string; onClos
         ) : (
           <>
             {list.isError && <ErrorView error={list.error} retry={() => void list.refetch()} />}
-            {list.isPending && Array.from({ length: 4 }, (_, i) => <Skeleton key={i} className="mb-2 h-12 rounded-lg" />)}
+            {list.isPending && <RowsSkeleton count={4} />}
             {list.data && !open.length && <p className="py-6 text-center text-sm text-muted-foreground">Nothing open</p>}
             {open.map((a) => (
               <Item key={a.id} a={a} onClick={() => setSelected(teamsIds(a).id)} />

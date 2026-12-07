@@ -1,4 +1,5 @@
 import { useNavigate, useSearch } from '@tanstack/react-router'
+import { RowsSkeleton } from '@/components/Skeletons'
 import { Empty } from '@/components/Empty'
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
@@ -7,7 +8,6 @@ import { SearchField } from '@/components/SearchField'
 import { TaskList } from '@/components/TaskList'
 import { worthDoing } from '@/lib/tasks'
 import { useSubjectIndex } from '@/lib/subjects'
-import { Skeleton } from '@/components/ui/skeleton'
 import { fold } from '@/lib/books'
 import { q } from '@/lib/query'
 import { tabClass } from '@/lib/utils'
@@ -44,7 +44,7 @@ export function AssignmentsPage() {
       <SearchField className="mb-3" placeholder="Search assignments, courses, subjects" shortcut="Search assignments" value={term} onChange={setTerm} />
       {list.isError && <ErrorView error={list.error} retry={() => void list.refetch()} />}
       <FailedServices failed={list.data?.failed} />
-      {list.isPending && Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="mb-2 h-16 rounded-lg" />)}
+      {list.isPending && <RowsSkeleton lead="stripe" trail />}
       {list.data && ordered.every((x) => x.hidden) && <Empty>{t ? 'Nothing found' : 'Nothing open'}</Empty>}
       <TaskList items={ordered} />
     </div>

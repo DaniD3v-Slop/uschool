@@ -5,12 +5,12 @@ import { useNavigate } from '@tanstack/react-router'
 import { ChevronRight, Plus } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
+import { RowsSkeleton } from '@/components/Skeletons'
 import { ErrorView } from '@/components/ErrorView'
 import { Row } from '@/components/PrefList'
 import { Section } from '@/components/Section'
 import { Editor, useParts } from '@/components/SubjectEditor'
 import { Button } from '@/components/ui/button'
-import { Skeleton } from '@/components/ui/skeleton'
 import { absencesQ, clock } from '@/lib/absences'
 import { errorText } from '@/lib/api'
 import { fold } from '@/lib/books'
@@ -93,7 +93,7 @@ export function SubjectsPage() {
         />
       )}
 
-      {subjects.isPending && Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="mb-2 h-12 rounded-lg" />)}
+      {subjects.isPending && <RowsSkeleton lines={1} />}
       {shown.map((s) => (
         <SubjectRow key={s.id} s={s} long={long(s)} next={next(s)} due={due(s)} />
       ))}

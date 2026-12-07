@@ -3,6 +3,7 @@ import { Link, useParams, useSearch } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
 import { ArrowLeft, Check, ClipboardList, ExternalLink, Loader2, Pencil, SendHorizontal, Trash2, X } from 'lucide-react'
 import { toast } from 'sonner'
+import { RowsSkeleton, BubblesSkeleton } from '@/components/Skeletons'
 import { Avatar } from '@/components/Avatar'
 import { CourseSearch } from '@/components/CourseSearch'
 import { Lightbox } from '@/components/Lightbox'
@@ -10,7 +11,6 @@ import { ErrorView } from '@/components/ErrorView'
 import { Button } from '@/components/ui/button'
 import { ContextMenuItem } from '@/components/ui/context-menu'
 import { Attachments, MessageBubble, MessageList } from '@/components/Messages'
-import { Skeleton } from '@/components/ui/skeleton'
 import { Textarea } from '@/components/ui/textarea'
 import { api, errorText } from '@/lib/api'
 import { ChannelFiles } from '@/routes/files'
@@ -21,7 +21,7 @@ import { isOpen } from '@/lib/tasks'
 import { hueOf, tint } from '@/lib/subjects'
 import { useTeachers } from '@/lib/teachers'
 import type { Card, Message } from '@/lib/types'
-import { cn } from '@/lib/utils'
+import { cn, SEGMENTS, segmentClass } from '@/lib/utils'
 import { useSetting } from '@/lib/settings'
 
 export function ConversationPage() {
@@ -211,7 +211,7 @@ function Conversation({
           </button>
         )}
         {channelTab && (
-          <div className="flex shrink-0 rounded-lg bg-secondary p-0.5 text-sm">
+          <div className={SEGMENTS}>
             {(['Posts', 'Files'] as const).map((label) => {
               const active = (label === 'Files') === channelTab.files
               return (
@@ -221,10 +221,7 @@ function Conversation({
                   params={{ id }}
                   search={label === 'Files' ? { tab: 'files' } : {}}
                   replace
-                  className={cn(
-                    'rounded-md px-3 py-1 transition-colors',
-                    active ? 'bg-background font-medium text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground',
-                  )}
+                  className={segmentClass(active)}
                 >
                   {label}
                 </Link>
@@ -240,7 +237,7 @@ function Conversation({
           <ChannelFiles teamId={channelTab.teamId} channelId={id} />
         ) : (
           <div className="p-6">
-            <Skeleton className="h-10 rounded-lg" />
+            <RowsSkeleton lead="icon" />
           </div>
         )
       ) : (
@@ -255,7 +252,7 @@ function Conversation({
               </Button>
             )}
             {latest.isPending &&
-              Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className={cn('mt-3 h-12 w-2/3 rounded-xl', i % 2 && 'ml-auto')} />)}
+              <BubblesSkeleton />}
             {latest.isError && <ErrorView error={latest.error} retry={() => void latest.refetch()} />}
           </>
         }

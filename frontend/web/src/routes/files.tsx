@@ -1,9 +1,9 @@
 import { useState } from 'react'
+import { RowsSkeleton } from '@/components/Skeletons'
 import { OpenOutside } from '@/components/OpenOutside'
 import { useQuery } from '@tanstack/react-query'
 import { ChevronRight, Download, File, FileImage, FileSpreadsheet, FileText, FileVideo, Folder, Presentation } from 'lucide-react'
 import { ErrorView } from '@/components/ErrorView'
-import { Skeleton } from '@/components/ui/skeleton'
 import { shortTime } from '@/lib/format'
 import { fileUrl } from '@/lib/api'
 import { q } from '@/lib/query'
@@ -56,7 +56,7 @@ export function ChannelFiles({ teamId, channelId }: { teamId: string; channelId:
       </div>
       <div className="tm-scroll min-h-0 flex-1 overflow-y-auto px-1.5 pb-3 md:px-4">
         {list.isError && <ErrorView error={list.error} retry={() => void list.refetch()} />}
-        {list.isPending && Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="mx-2 mb-2 h-10 rounded-lg" />)}
+        {list.isPending && <RowsSkeleton lead="icon" />}
         {list.data && !list.data.items.length && <p className="p-10 text-center text-muted-foreground">Empty</p>}
         {list.data?.items.map((it) => (
           <Row key={it.id} it={it} open={() => setPath([...path, { id: it.id, name: it.name }])} />

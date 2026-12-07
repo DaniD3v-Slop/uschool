@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { RowsSkeleton, LinesSkeleton, SectionsSkeleton } from '@/components/Skeletons'
 import { OpenOutside } from '@/components/OpenOutside'
 import { Link, useNavigate, useParams, useRouterState, useSearch } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -23,7 +24,6 @@ import {
 import { CourseSearch } from '@/components/CourseSearch'
 import { ErrorView } from '@/components/ErrorView'
 import { Lightbox } from '@/components/Lightbox'
-import { Skeleton } from '@/components/ui/skeleton'
 import { fileUrl } from '@/lib/api'
 import { dueText, safeHtml, webHref } from '@/lib/format'
 import { q } from '@/lib/query'
@@ -37,7 +37,7 @@ import {
   type MoodleModule,
 } from '@/lib/moodle'
 import { ChoiceBody, PublicationBody } from '@/routes/moodle-choice'
-import { cn, tabClass, useStoredOpen } from '@/lib/utils'
+import { cn, SEGMENTS, segmentClass, useStoredOpen } from '@/lib/utils'
 import { MoodleAssignmentView } from '@/routes/moodle-assignment'
 
 /** A Moodle activity or file whose name matches a search. */
@@ -141,19 +141,17 @@ export function CoursePage() {
             {code && title !== code && <span className="ml-2 hidden text-sm font-normal text-muted-foreground md:inline">{code}</span>}
           </h1>
           <CourseSearch course={`moodle:${id}`} />
-          {(['Course', 'Grades'] as const).map((label) => {
-            const on = (label === 'Grades') === (tab === 'grades')
-            return (
-              <button
-                key={label}
-                onClick={() => go(label === 'Grades' ? { tab: 'grades' } : {})}
-                className={cn(tabClass(on), 'mx-1.5')}
-              >
-                {label}
-                {label === 'Grades' && total && <span className="ml-1.5 font-semibold text-primary tabular-nums">{total}</span>}
-              </button>
-            )
-          })}
+          <div className={SEGMENTS}>
+            {(['Course', 'Grades'] as const).map((label) => {
+              const on = (label === 'Grades') === (tab === 'grades')
+              return (
+                <button key={label} onClick={() => go(label === 'Grades' ? { tab: 'grades' } : {})} className={segmentClass(on)}>
+                  {label}
+                  {label === 'Grades' && total && <span className="ml-1.5 font-semibold text-primary tabular-nums">{total}</span>}
+                </button>
+              )
+            })}
+          </div>
           {course.data && <OpenOutside href={course.data.url} label="Open in Moodle" />}
         </header>
         <div className="tm-scroll min-h-0 flex-1 overflow-y-auto">
@@ -163,7 +161,7 @@ export function CoursePage() {
             ) : (
               <>
                 {course.isError && !course.data && <ErrorView error={course.error} retry={() => void course.refetch()} />}
-                {course.isPending && Array.from({ length: 8 }, (_, i) => <Skeleton key={i} className="mt-2 h-10 rounded-lg" />)}
+                {course.isPending && <SectionsSkeleton />}
                 {course.data && (
                   <Sections
                     course={course.data}
@@ -391,7 +389,7 @@ function ModuleRow({
 
 function PageBody({ file }: { file: string }) {
   const page = useQuery(moodleQ.page(file))
-  if (page.isPending) return <Skeleton className="mx-2 my-2 ml-12 h-16 rounded-lg" />
+  if (page.isPending) return <LinesSkeleton count={3} className="mx-2 my-2 ml-12" />
   if (page.isError) return <ErrorView error={page.error} retry={() => void page.refetch()} />
   return <Html html={page.data.html} className="mb-2 ml-12 rounded-lg bg-card p-3 text-sm" />
 }
@@ -399,7 +397,7 @@ function PageBody({ file }: { file: string }) {
 function Grades({ courseId, open }: { courseId: number; open: (cmid: number) => void }) {
   const grades = useQuery(moodleQ.grades(courseId))
   if (grades.isError && !grades.data) return <ErrorView error={grades.error} retry={() => void grades.refetch()} />
-  if (grades.isPending) return <>{Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="mt-2 h-12 rounded-lg" />)}</>
+  if (grades.isPending) return <RowsSkeleton lines={1} />
   if (!grades.data.length) return <p className="p-10 text-center text-muted-foreground">No grades</p>
   return (
     <section className="rounded-xl border bg-card/40 p-2">

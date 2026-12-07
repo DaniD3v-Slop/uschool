@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { PageSkeleton } from '@/components/Skeletons'
 import { OpenOutside } from '@/components/OpenOutside'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, CalendarClock, FileText, Loader2, Paperclip, Star, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { ErrorView } from '@/components/ErrorView'
 import { Button } from '@/components/ui/button'
-import { Skeleton } from '@/components/ui/skeleton'
 import { Textarea } from '@/components/ui/textarea'
 import { api, errorText, fileUrl } from '@/lib/api'
 import { dueText, longTime, safeHtml } from '@/lib/format'
@@ -43,9 +43,7 @@ export function MoodleAssignmentView({ cmid, courseId, onClose }: { cmid: number
         {a.isError && <ErrorView error={a.error} retry={() => void a.refetch()} />}
         {a.isPending && (
           <>
-            <Skeleton className="h-6 w-2/3" />
-            <Skeleton className="mt-3 h-4 w-1/3" />
-            <Skeleton className="mt-6 h-32" />
+            <PageSkeleton />
           </>
         )}
         {a.data && (
