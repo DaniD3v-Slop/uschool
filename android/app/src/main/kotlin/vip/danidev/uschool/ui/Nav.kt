@@ -10,10 +10,10 @@ import kotlinx.serialization.Serializable
 
 /** The routes: one graph per tab, so each tab keeps its own back stack. */
 object Nav {
-    @Serializable data object Chats
     @Serializable data object Courses
     @Serializable data object Schedule
     @Serializable data object Tasks
+    @Serializable data object Mail
     @Serializable data object More
 
     @Serializable data object ChatList
@@ -43,10 +43,6 @@ object Nav {
 fun Nav(nav: NavHostController) {
     val back: () -> Unit = { nav.popBackStack() }
     NavHost(nav, startDestination = Nav.Courses) {
-        navigation<Nav.Chats>(startDestination = Nav.ChatList) {
-            composable<Nav.ChatList> { ChatList(open = { nav.navigate(Nav.Chat(it.id, it.name)) }) }
-            composable<Nav.Chat> { ChatScreen(it.toRoute(), back) }
-        }
         navigation<Nav.Courses>(startDestination = Nav.CourseList) {
             composable<Nav.CourseList> { CourseList(nav) }
             composable<Nav.Team> { TeamScreen(it.toRoute(), nav) }
@@ -70,11 +66,15 @@ fun Nav(nav: NavHostController) {
             composable<Nav.TeamsAssignment> { TeamsAssignmentScreen(it.toRoute(), back) }
             composable<Nav.MoodleAssignment> { MoodleAssignmentScreen(it.toRoute(), back) }
         }
-        navigation<Nav.More>(startDestination = Nav.MoreList) {
-            composable<Nav.MoreList> { MoreList(nav) }
-            composable<Nav.MailList> { MailList(nav, back) }
+        navigation<Nav.Mail>(startDestination = Nav.MailList) {
+            composable<Nav.MailList> { MailList(nav) }
             composable<Nav.MailThread> { MailThreadScreen(it.toRoute(), nav) }
             composable<Nav.Compose> { ComposeScreen(it.toRoute(), back) }
+        }
+        navigation<Nav.More>(startDestination = Nav.MoreList) {
+            composable<Nav.MoreList> { MoreList(nav) }
+            composable<Nav.ChatList> { ChatList(open = { nav.navigate(Nav.Chat(it.id, it.name)) }, back) }
+            composable<Nav.Chat> { ChatScreen(it.toRoute(), back) }
             composable<Nav.Absences> { AbsencesScreen(back) }
             composable<Nav.Books> { BooksScreen(nav) }
             composable<Nav.Book> { BookScreen(it.toRoute(), back) }

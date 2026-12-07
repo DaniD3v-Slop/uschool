@@ -77,10 +77,10 @@ import vip.danidev.uschool.Messages
 import vip.danidev.uschool.Notify
 
 @Composable
-fun ChatList(open: (Chat) -> Unit) {
+fun ChatList(open: (Chat) -> Unit, back: (() -> Unit)? = null) {
     val load = rememberLoad { fetch<List<Chat>>("/api/v1/microsoft/chats", it) }
     var showHidden by remember { mutableStateOf(false) }
-    Screen("Chats") { modifier ->
+    Screen("Chats", back) { modifier ->
         Loaded(load, modifier) { chats ->
             val (hidden, shown) = chats.partition { it.hidden }
             LazyColumn(Modifier.fillMaxSize()) {
