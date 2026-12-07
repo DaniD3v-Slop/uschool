@@ -1,3 +1,4 @@
+import type { MailSearch } from '@/routes/mail'
 import { createRootRoute, createRoute, createRouter, lazyRouteComponent, Outlet, redirect } from '@tanstack/react-router'
 import { AppShell } from '@/components/AppShell'
 import { RouteError } from '@/components/ErrorView'
@@ -99,10 +100,11 @@ const channelRoute = createRoute({
   component: lazyRouteComponent(() => import('@/routes/conversation'), 'ChannelPage'),
 })
 
-const mailSearch = (s: Record<string, unknown>): { folder?: 'sent' | 'archive'; compose?: boolean } => {
-  const out: { folder?: 'sent' | 'archive'; compose?: boolean } = {}
+const mailSearch = (s: Record<string, unknown>): MailSearch => {
+  const out: MailSearch = {}
   if (s.folder === 'sent' || s.folder === 'archive') out.folder = s.folder
   if (s.compose === true || s.compose === 'true') out.compose = true
+  if (out.compose && typeof s.to === 'string' && s.to.includes('@')) out.to = s.to
   return out
 }
 

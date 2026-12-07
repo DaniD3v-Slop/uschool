@@ -46,7 +46,13 @@ const FOLDERS: { key: MailFolder; label: string }[] = [
   { key: 'archive', label: 'Archive' },
 ]
 
-export type MailSearch = { folder?: 'sent' | 'archive'; compose?: boolean }
+/** `to` prefills a new mail's recipient, as `Name <address>` or a bare address. */
+export type MailSearch = { folder?: 'sent' | 'archive'; compose?: boolean; to?: string }
+
+const addressOf = (to: string): MailAddress => {
+  const m = /^(.*?)\s*<([^>]+)>$/.exec(to)
+  return m ? { name: m[1], address: m[2] } : { name: to, address: to }
+}
 
 /** Search params for a folder (inbox is the default and stays out of the URL). */
 const fs = (f: MailFolder | undefined): { folder?: 'sent' | 'archive' } => (f && f !== 'inbox' ? { folder: f } : {})
@@ -781,7 +787,7 @@ function Editor({
 
 function Compose() {
   const navigate = useNavigate()
-  const { folder } = useSearch({ strict: false }) as MailSearch
+  const { folder, to } = useSearch({ strict: false }) as MailSearch
   const close = () => void navigate({ to: '/mail', search: fs(folder) })
   return (
     <div className="flex h-full flex-col">
@@ -792,7 +798,7 @@ function Compose() {
         </button>
       </header>
       <div className="mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col p-3 md:p-6">
-        <Editor mode="new" page init={{ to: [], cc: [], subject: '' }} onDone={close} />
+        <Editor key={to} mode="new" page init={{ to: to ? [addressOf(to)] : [], cc: [], subject: '' }} onDone={close} />
       </div>
     </div>
   )
