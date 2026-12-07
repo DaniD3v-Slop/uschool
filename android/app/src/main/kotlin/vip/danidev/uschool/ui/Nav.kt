@@ -37,6 +37,8 @@ object Nav {
     @Serializable data object Books
     @Serializable data class Book(val id: Long, val title: String, val page: Int = 1)
     @Serializable data object Settings
+    @Serializable data object SubjectList
+    @Serializable data class SubjectEdit(val id: Long = 0)
 }
 
 @Composable
@@ -79,6 +81,8 @@ fun Nav(nav: NavHostController) {
             composable<Nav.Books> { BooksScreen(nav) }
             composable<Nav.Book> { BookScreen(it.toRoute(), back) }
             composable<Nav.Settings> { SettingsScreen(back) }
+            composable<Nav.SubjectList> { SubjectsScreen(nav, back) }
+            composable<Nav.SubjectEdit> { SubjectEditScreen(it.toRoute(), back) }
         }
     }
 }

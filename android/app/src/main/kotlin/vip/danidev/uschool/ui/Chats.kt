@@ -82,17 +82,21 @@ fun ChatList(open: (Chat) -> Unit, back: (() -> Unit)? = null) {
     var showHidden by remember { mutableStateOf(false) }
     Screen("Chats", back) { modifier ->
         Loaded(load, modifier) { chats ->
-            val (hidden, shown) = chats.partition { it.hidden }
+            // a channel's own name and place belong to its team, so channels only rename and hide here
+            val kind = { c: Chat -> if (c.kind == "channel") "channel" else "chat" }
+            val (hidden, shown) = chats.prefs("chat") { Pref(kind(it), it.id, it.name, it.original, it.hidden) }.partition { it.second.hidden }
+            val order = chats.filter { kind(it) == "chat" }.map { it.id }
+            val shownIds = shown.filter { it.second.kind == "chat" }.map { it.second.id }
             LazyColumn(Modifier.fillMaxSize()) {
-                items(shown, key = { it.id }) { ChatRow(it) { open(it) } }
+                items(shown, key = { it.first.id }) { (c, p) ->
+                    PrefRow(p, { open(c.copy(name = p.name)) }, { load.refresh() }, order.takeIf { p.kind == "chat" }, shownIds) { ChatRow(c.copy(name = p.name), it) }
+                }
                 if (shown.isEmpty()) item { Empty("No chats yet") }
                 if (hidden.isNotEmpty()) {
-                    item {
-                        TextButton(onClick = { showHidden = !showHidden }, Modifier.padding(8.dp)) {
-                            Text(if (showHidden) "Fold hidden (${hidden.size})" else "Hidden (${hidden.size})")
-                        }
+                    item { HiddenHeader(hidden.size, showHidden) { showHidden = !showHidden } }
+                    if (showHidden) items(hidden, key = { "h" + it.first.id }) { (c, p) ->
+                        PrefRow(p, { open(c.copy(name = p.name)) }, { load.refresh() }) { ChatRow(c.copy(name = p.name), it) }
                     }
-                    if (showHidden) items(hidden, key = { "h" + it.id }) { ChatRow(it) { open(it) } }
                 }
             }
         }
@@ -100,10 +104,10 @@ fun ChatList(open: (Chat) -> Unit, back: (() -> Unit)? = null) {
 }
 
 @Composable
-private fun ChatRow(chat: Chat, onClick: () -> Unit) {
+private fun ChatRow(chat: Chat, modifier: Modifier) {
     val bold = if (chat.unread) FontWeight.Bold else FontWeight.Normal
     ListItem(
-        modifier = Modifier.clickable(onClick = onClick),
+        modifier = modifier,
         leadingContent = { Avatar(chat.name, chat.kind) },
         headlineContent = { Text(chat.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = bold) },
         supportingContent = chat.last?.let { last ->

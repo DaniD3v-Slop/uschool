@@ -53,6 +53,7 @@ data class Chat(
     val id: String,
     val kind: String,
     val name: String,
+    val original: String = "",
     val hidden: Boolean,
     val unread: Boolean,
     val last: Last? = null,
@@ -103,6 +104,7 @@ data class Course(
     val id: String,
     val source: String,
     val name: String,
+    val original: String = "",
     val hidden: Boolean,
     val short: String? = null,
     val grade: String? = null,
@@ -198,6 +200,7 @@ data class Task(
     val id: String,
     val source: String,
     val title: String,
+    val original: String = "",
     val hidden: Boolean,
     val course: CourseRef,
     val due: String? = null,
@@ -369,6 +372,7 @@ data class Attendance(val total: Stats? = null, val subjects: List<Stats> = empt
 data class ShelfBook(
     val id: Long,
     val name: String,
+    val original: String = "",
     val publisher: String = "",
     val hidden: Boolean,
     val cover: Boolean,
@@ -442,7 +446,31 @@ data class Element(val id: Long, val name: String, val long: String = "")
 data class Elements(val classes: List<Element> = emptyList(), val teachers: List<Element> = emptyList(), val rooms: List<Element> = emptyList())
 
 @Serializable
-data class Subject(val id: Long, val name: String, val hue: Int? = null, val hidden: Boolean = false, val untis: List<String> = emptyList())
+data class Subject(
+    val id: Long,
+    val name: String,
+    val hue: Int? = null,
+    val hidden: Boolean = false,
+    val untis: List<String> = emptyList(),
+    val courses: List<String> = emptyList(),
+    val books: List<String> = emptyList(),
+)
+
+/** A subject as it is saved: [Subject] without the id. */
+@Serializable
+data class SubjectInput(
+    val name: String,
+    val hue: Int? = null,
+    val hidden: Boolean = false,
+    val untis: List<String> = emptyList(),
+    val courses: List<String> = emptyList(),
+    val books: List<String> = emptyList(),
+)
+
+fun Subject.input() = SubjectInput(name, hue, hidden, untis, courses, books)
 
 @Serializable
-data class Subjects(val subjects: List<Subject> = emptyList())
+data class Code(val code: String, val name: String = "")
+
+@Serializable
+data class Subjects(val subjects: List<Subject> = emptyList(), val untis: List<Code> = emptyList())

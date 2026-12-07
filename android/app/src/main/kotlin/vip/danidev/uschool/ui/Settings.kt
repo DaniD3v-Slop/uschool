@@ -16,6 +16,7 @@ import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.EventBusy
 import androidx.compose.material.icons.filled.Chat
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
@@ -57,6 +58,7 @@ fun MoreList(nav: NavHostController) {
         Column(modifier) {
             listOf(
                 Triple("Chats", Icons.Filled.Chat, Nav.ChatList),
+                Triple("Subjects", Icons.Filled.Palette, Nav.SubjectList),
                 Triple("Absences", Icons.Filled.EventBusy, Nav.Absences),
                 Triple("Books", Icons.AutoMirrored.Filled.MenuBook, Nav.Books),
                 Triple("Settings", Icons.Filled.Settings, Nav.Settings),

@@ -22,6 +22,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Search
@@ -64,11 +65,12 @@ import vip.danidev.uschool.Book
 import vip.danidev.uschool.BookHit
 import vip.danidev.uschool.Fetched
 import vip.danidev.uschool.Shelf
+import vip.danidev.uschool.ShelfBook
 
 @Composable
 fun BooksScreen(nav: NavHostController) {
     val load = rememberLoad { fetch<Shelf>("/api/v1/books", it) }
-    val api = LocalApi.current
+    var showHidden by rememberSaveable { mutableStateOf(false) }
     Screen("Books", { nav.popBackStack() }) { modifier ->
         Loaded(load, modifier) { shelf ->
             when {
@@ -80,22 +82,38 @@ fun BooksScreen(nav: NavHostController) {
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
-                    items(shelf.books.filterNot { it.hidden }, key = { it.id }) { b ->
-                        Column(Modifier.clickable { nav.navigate(Nav.Book(b.id, b.name)) }) {
-                            Box(Modifier.fillMaxWidth().aspectRatio(0.71f).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh)) {
-                                if (b.cover) {
-                                    AsyncImage(api.url("/api/v1/books/${b.id}/cover.jpg"), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                                } else {
-                                    Icon(Icons.AutoMirrored.Filled.MenuBook, null, Modifier.align(Alignment.Center).size(48.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                            }
-                            Text(b.name, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 6.dp))
-                            if (b.state == "loading" && b.pages > 0) LinearProgressIndicator(progress = { b.done.toFloat() / b.pages }, Modifier.fillMaxWidth().padding(top = 4.dp))
+                    val (hidden, shown) = shelf.books.prefs("book") { Pref("book", "${it.id}", it.name, it.original, it.hidden) }.partition { it.second.hidden }
+                    val order = shelf.books.map { "${it.id}" }
+                    val shownIds = shown.map { it.second.id }
+                    val cell = @Composable { b: ShelfBook, p: Pref, inOrder: List<String>? ->
+                        PrefRow(p, { nav.navigate(Nav.Book(b.id, p.name)) }, { load.refresh() }, inOrder, shownIds) { modifier ->
+                            Cover(b.copy(name = p.name), modifier)
                         }
+                    }
+                    items(shown, key = { it.first.id }) { (b, p) -> cell(b, p, order) }
+                    if (hidden.isNotEmpty()) {
+                        item(span = { GridItemSpan(maxLineSpan) }) { HiddenHeader(hidden.size, showHidden) { showHidden = !showHidden } }
+                        if (showHidden) items(hidden, key = { -it.first.id - 1 }) { (b, p) -> cell(b, p, null) }
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun Cover(b: ShelfBook, modifier: Modifier) {
+    val api = LocalApi.current
+    Column(modifier) {
+        Box(Modifier.fillMaxWidth().aspectRatio(0.71f).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh)) {
+            if (b.cover) {
+                AsyncImage(api.url("/api/v1/books/${b.id}/cover.jpg"), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            } else {
+                Icon(Icons.AutoMirrored.Filled.MenuBook, null, Modifier.align(Alignment.Center).size(48.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        Text(b.name, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 6.dp))
+        if (b.state == "loading" && b.pages > 0) LinearProgressIndicator(progress = { b.done.toFloat() / b.pages }, Modifier.fillMaxWidth().padding(top = 4.dp))
     }
 }
 

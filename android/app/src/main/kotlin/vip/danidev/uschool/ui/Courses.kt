@@ -43,6 +43,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -71,26 +73,51 @@ import vip.danidev.uschool.Task
 @Composable
 fun CourseList(nav: NavHostController) {
     val load = rememberLoad { fetch<Page<Course>>("/api/v1/courses", it) }
+    var showHidden by rememberSaveable { mutableStateOf(false) }
+    var subjectOf by remember { mutableStateOf<Pref?>(null) }
     Screen("Courses") { modifier ->
         Loaded(load, modifier) { page ->
-            LazyColumn(Modifier.fillMaxSize()) {
-                page.failed.forEach { item { Failed(it.service, it.detail) } }
-                items(page.items.filterNot { it.hidden }, key = { it.id }) { c ->
+            val (hidden, shown) = page.items.prefs("course") { Pref("course", it.id, it.name, it.original, it.hidden) }.partition { it.second.hidden }
+            val order = page.items.map { it.id }
+            val shownIds = shown.map { it.second.id }
+            val row = @Composable { c: Course, p: Pref, inOrder: List<String>? ->
+                PrefRow(
+                    p,
+                    onClick = {
+                        val (source, id) = c.id.split(':', limit = 2)
+                        if (source == "teams") nav.navigate(Nav.Team(id, p.name)) else nav.navigate(Nav.MoodleCourse(id.toLong(), p.name))
+                    },
+                    refresh = { load.refresh() },
+                    order = inOrder,
+                    shown = shownIds,
+                    extra = { close ->
+                        DropdownMenuItem({ Text("Subject") }, {
+                            close()
+                            subjectOf = p
+                        }, leadingIcon = { Icon(Icons.Filled.Palette, null) })
+                    },
+                ) { modifier ->
                     ListItem(
-                        modifier = Modifier.clickable {
-                            val (source, id) = c.id.split(':', limit = 2)
-                            if (source == "teams") nav.navigate(Nav.Team(id, c.name)) else nav.navigate(Nav.MoodleCourse(id.toLong(), c.name))
-                        },
+                        modifier = modifier,
                         leadingContent = { Icon(if (c.source == "moodle") Icons.Filled.School else Icons.Filled.Groups, null) },
-                        headlineContent = { Text(c.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                        headlineContent = { Text(p.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
                         supportingContent = { Text(if (c.source == "moodle") "Moodle" else "Teams · ${c.channels.size} " + if (c.channels.size == 1) "channel" else "channels") },
                         trailingContent = c.grade?.let { { Text(it, style = MaterialTheme.typography.labelLarge) } },
                     )
                 }
+            }
+            LazyColumn(Modifier.fillMaxSize()) {
+                page.failed.forEach { item { Failed(it.service, it.detail) } }
+                items(shown, key = { it.first.id }) { (c, p) -> row(c, p, order) }
                 if (page.items.isEmpty()) item { Empty("No courses: connect Microsoft or Moodle under More › Settings") }
+                if (hidden.isNotEmpty()) {
+                    item { HiddenHeader(hidden.size, showHidden) { showHidden = !showHidden } }
+                    if (showHidden) items(hidden, key = { "h" + it.first.id }) { (c, p) -> row(c, p, null) }
+                }
             }
         }
     }
+    subjectOf?.let { SubjectPicker(it.id, it.name) { subjectOf = null } }
 }
 
 @Composable
@@ -112,6 +139,7 @@ fun TeamScreen(route: Nav.Team, nav: NavHostController) {
         Fetched(all.value.items.filter { it.course.id == "teams:${route.id}" }, all.stale)
     }
     var tab by rememberSaveable { mutableStateOf(0) }
+    var showHidden by rememberSaveable { mutableStateOf(false) }
     Screen(route.name, { nav.popBackStack() }) { modifier ->
         Column(modifier) {
             SecondaryTabRow(selectedTabIndex = tab) {
@@ -119,19 +147,29 @@ fun TeamScreen(route: Nav.Team, nav: NavHostController) {
                 Tab(tab == 1, { tab = 1 }, text = { Text("Assignments") })
             }
             if (tab == 0) Loaded(load) { team ->
-                val channels = team?.channels.orEmpty().filterNot { it.hidden }
-                LazyColumn(Modifier.fillMaxSize()) {
-                    items(channels, key = { it.id }) { ch ->
+                val all = team?.channels.orEmpty()
+                val (hidden, shown) = all.prefs("channel") { Pref("channel", it.id, it.name, it.original, it.hidden) }.partition { it.second.hidden }
+                val order = all.map { it.id }
+                val shownIds = shown.map { it.second.id }
+                val row = @Composable { p: Pref, inOrder: List<String>? ->
+                    PrefRow(p, { nav.navigate(Nav.Chat(p.id, "${route.name} › ${p.name}")) }, { load.refresh() }, inOrder, shownIds) { modifier ->
                         ListItem(
-                            modifier = Modifier.clickable { nav.navigate(Nav.Chat(ch.id, "${route.name} › ${ch.name}")) },
+                            modifier = modifier,
                             leadingContent = { Icon(Icons.Filled.Tag, null) },
-                            headlineContent = { Text(ch.name) },
+                            headlineContent = { Text(p.name) },
                             trailingContent = {
-                                androidx.compose.material3.IconButton(onClick = { nav.navigate(Nav.ChannelFiles(route.id, ch.id, ch.name)) }) {
+                                androidx.compose.material3.IconButton(onClick = { nav.navigate(Nav.ChannelFiles(route.id, p.id, p.name)) }) {
                                     Icon(Icons.Filled.Folder, "Files")
                                 }
                             },
                         )
+                    }
+                }
+                LazyColumn(Modifier.fillMaxSize()) {
+                    items(shown, key = { it.first.id }) { row(it.second, order) }
+                    if (hidden.isNotEmpty()) {
+                        item { HiddenHeader(hidden.size, showHidden) { showHidden = !showHidden } }
+                        if (showHidden) items(hidden, key = { "h" + it.first.id }) { row(it.second, null) }
                     }
                 }
             } else Loaded(tasks) { list ->

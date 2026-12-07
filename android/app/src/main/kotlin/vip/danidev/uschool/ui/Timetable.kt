@@ -567,15 +567,15 @@ private class Hues(subjects: List<Subject>) {
 
 private data class Tint(val bg: Color, val line: Color, val text: Color)
 
-private fun oklch(l: Float, c: Float, hue: Int): Color {
+internal fun oklch(l: Float, c: Float, hue: Int): Color {
     val h = hue * PI / 180
     return Color(l, (c * cos(h)).toFloat(), (c * sin(h)).toFloat(), 1f, ColorSpaces.Oklab).convert(ColorSpaces.Srgb)
 }
 
 /** As the website: the own hue, else consecutive ids a golden angle apart, else a hash of the name. */
-private fun hueOf(s: Subject) = s.hue ?: ((s.id * 137.508) % 360).roundToInt()
+internal fun hueOf(s: Subject) = s.hue ?: ((s.id * 137.508) % 360).roundToInt()
 
-private fun hueOf(name: String): Int {
+internal fun hueOf(name: String): Int {
     var h = 0L
     for (c in name) h = (h * 31 + c.code) and 0xFFFFFFFFL
     return (h % 360).toInt()

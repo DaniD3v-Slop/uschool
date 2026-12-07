@@ -66,12 +66,16 @@ import java.time.Instant
 fun TaskList(nav: NavHostController) {
     val load = rememberLoad { fetch<Page<Task>>("/api/v1/tasks", it) }
     var done by rememberSaveable { mutableStateOf(false) }
+    var showHidden by rememberSaveable { mutableStateOf(false) }
     Screen("Assignments") { modifier ->
         Loaded(load, modifier) { page ->
             val now = Instant.now()
-            val shown = page.items.filter { t ->
+            val (hidden, shown) = page.items.filter { t ->
                 val open = t.state == "open" && (instant(t.closes)?.isAfter(now) ?: true)
-                !t.hidden && open != done
+                open != done
+            }.prefs("task") { Pref("task", it.id, it.title, it.original, it.hidden) }.partition { it.second.hidden }
+            val row = @Composable { t: Task, p: Pref ->
+                PrefRow(p, { openTask(nav, t) }, { load.refresh() }) { TaskRow(t.copy(title = p.name), it) { openTask(nav, t) } }
             }
             LazyColumn(Modifier.fillMaxSize()) {
                 item {
@@ -81,8 +85,12 @@ fun TaskList(nav: NavHostController) {
                     }
                 }
                 page.failed.forEach { item { Failed(it.service, it.detail) } }
-                items(if (done) shown.reversed() else shown, key = { it.id }) { TaskRow(it) { openTask(nav, it) } }
+                items(if (done) shown.reversed() else shown, key = { it.first.id }) { (t, p) -> row(t, p) }
                 if (shown.isEmpty()) item { Empty(if (done) "Nothing here yet" else "Nothing to do") }
+                if (hidden.isNotEmpty()) {
+                    item { HiddenHeader(hidden.size, showHidden) { showHidden = !showHidden } }
+                    if (showHidden) items(hidden, key = { "h" + it.first.id }) { (t, p) -> row(t, p) }
+                }
             }
         }
     }
@@ -97,10 +105,13 @@ fun taskRoute(id: String): Any {
 }
 
 @Composable
-fun TaskRow(t: Task, onClick: () -> Unit) {
+fun TaskRow(t: Task, onClick: () -> Unit) = TaskRow(t, Modifier.clickable(onClick = onClick), onClick)
+
+@Composable
+fun TaskRow(t: Task, modifier: Modifier, onClick: () -> Unit = {}) {
     val late = t.state == "open" && instant(t.due)?.isBefore(Instant.now()) == true
     ListItem(
-        modifier = Modifier.clickable(onClick = onClick),
+        modifier = modifier,
         headlineContent = { Text(t.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
         supportingContent = { Text(t.course.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         overlineContent = t.due?.let { { Text("Due ${long(it)}", color = if (late) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant) } },
