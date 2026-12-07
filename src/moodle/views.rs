@@ -5,7 +5,7 @@ use std::{cmp::Reverse, collections::HashMap, sync::LazyLock};
 use futures_util::{StreamExt, stream};
 use moodle::ws::{self, FileInfo};
 use regex::Regex;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
 use super::{
@@ -55,7 +55,7 @@ fn courses(course: i64) -> Vec<i64> {
     if course == 0 { vec![] } else { vec![course] }
 }
 
-#[derive(Serialize, ToSchema)]
+#[derive(Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 #[schema(as = moodle::FileLink)]
 pub struct FileLink {
@@ -85,7 +85,7 @@ fn links<'a>(html: &Html, files: impl IntoIterator<Item = &'a FileInfo>) -> Vec<
     files.into_iter().filter_map(link).collect()
 }
 
-#[derive(Serialize, ToSchema)]
+#[derive(Serialize, Deserialize, ToSchema)]
 #[schema(as = moodle::Section)]
 pub struct Section {
     pub id: i64,
@@ -95,7 +95,7 @@ pub struct Section {
     pub modules: Vec<Module>,
 }
 
-#[derive(Serialize, ToSchema)]
+#[derive(Serialize, Deserialize, ToSchema)]
 #[schema(as = moodle::Module)]
 pub struct Module {
     pub cmid: i64,
@@ -123,7 +123,7 @@ impl Module {
     }
 }
 
-#[derive(Serialize, ToSchema)]
+#[derive(Serialize, Deserialize, ToSchema)]
 #[schema(as = moodle::ModuleDate)]
 pub struct ModuleDate {
     /// Moodle's name for the date, such as duedate or timeopen; the label is in the site's language.
@@ -132,7 +132,7 @@ pub struct ModuleDate {
     time: Option<String>,
 }
 
-#[derive(Serialize, ToSchema)]
+#[derive(Serialize, Deserialize, ToSchema)]
 #[schema(as = moodle::CourseDetail)]
 pub struct CourseDetail {
     pub id: i64,
@@ -145,7 +145,7 @@ pub struct CourseDetail {
     pub sections: Vec<Section>,
 }
 
-#[derive(Serialize, Clone, ToSchema)]
+#[derive(Serialize, Deserialize, Clone, ToSchema)]
 #[serde(rename_all = "camelCase")]
 #[schema(as = moodle::GradeRow)]
 pub struct GradeRow {
@@ -457,6 +457,13 @@ impl Moodle {
 
     /// The course's sections; assignments carry the user's submission status and grade.
     pub async fn course(&self, user: UserId, id: i64) -> Result<CourseDetail> {
+        let this = self.clone();
+        self.stored
+            .get(user, &cache::MOODLE_COURSE, &id.to_string(), async move { this.fetch_course(user, id).await })
+            .await
+    }
+
+    async fn fetch_course(&self, user: UserId, id: i64) -> Result<CourseDetail> {
         let contents_query = ws::CourseContents { courseid: id };
         let (contents, enrolled, items) =
             tokio::try_join!(self.get(user, &contents_query), self.enrolled(user), async {
@@ -507,7 +514,13 @@ impl Moodle {
     }
 
     /// The user's visible grade items in a course, totals included.
-    pub async fn grade_items(&self, user: UserId, course: i64) -> Result<Vec<GradeRow>> {
+    pub async fn grades(&self, user: UserId, course: i64) -> Result<Vec<GradeRow>> {
+        let this = self.clone();
+        let fetch = async move { this.grade_items(user, course).await };
+        self.stored.get(user, &cache::MOODLE_GRADES, &course.to_string(), fetch).await
+    }
+
+    async fn grade_items(&self, user: UserId, course: i64) -> Result<Vec<GradeRow>> {
         let userid = self.userid(user).await?;
         let out = self.get(user, &ws::GradeItems { courseid: course, userid }).await?;
         let items = out.usergrades.first().map_or(&[][..], |g| &g.gradeitems);

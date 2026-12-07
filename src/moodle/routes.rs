@@ -61,7 +61,7 @@ async fn course(State(app): State<App>, user: UserId, Path(id): Path<i64>) -> Re
     responses((status = 200, body = Vec<GradeRow>))
 )]
 async fn grades(State(app): State<App>, user: UserId, Path(id): Path<i64>) -> Result<Json<Vec<GradeRow>>> {
-    Ok(Json(app.moodle.grade_items(user, id).await?))
+    Ok(Json(app.moodle.grades(user, id).await?))
 }
 
 /// The website passes the course when it knows it, which narrows Moodle's search.

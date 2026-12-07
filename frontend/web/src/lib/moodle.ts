@@ -30,52 +30,20 @@ export const moodleApi = {
   submit: (cmid: number, course: number) => post<MoodleAssignment>(`${base}/assignments/${cmid}/submit?course=${course}`),
 }
 
-// The last answer of the slow-changing reads stays in the browser, so the tab paints at once after a reload
-// and the fresh data replaces it in the background.
-const KEEP = 'moodle:2:'
-
-function kept<T>(key: string): { initialData?: T; initialDataUpdatedAt?: number } {
-  try {
-    const raw = localStorage.getItem(KEEP + key)
-    if (!raw) return {}
-    const { at, data } = JSON.parse(raw) as { at: number; data: T }
-    return { initialData: data, initialDataUpdatedAt: at }
-  } catch {
-    return {}
-  }
-}
-
-async function keep<T>(key: string, load: () => Promise<T>): Promise<T> {
-  const data = await load()
-  try {
-    localStorage.setItem(KEEP + key, JSON.stringify({ at: Date.now(), data }))
-  } catch {
-    /* storage full or off */
-  }
-  return data
-}
-
-/** Forgets what the browser kept: the Moodle login changed, or the user signed out. */
-export function forgetMoodle() {
-  for (const k of Object.keys(localStorage)) if (k.startsWith('moodle:')) localStorage.removeItem(k)
-}
-
 const STALE = 60_000
 
 export const moodleQ = {
   course: (id: number) =>
     queryOptions({
       queryKey: ['moodle', 'course', id],
-      queryFn: () => keep(`course:${id}`, () => moodleApi.course(id)),
+      queryFn: () => moodleApi.course(id),
       staleTime: STALE,
-      ...kept<MoodleCourseContent>(`course:${id}`),
     }),
   grades: (id: number) =>
     queryOptions({
       queryKey: ['moodle', 'grades', id],
-      queryFn: () => keep(`grades:${id}`, () => moodleApi.grades(id)),
+      queryFn: () => moodleApi.grades(id),
       staleTime: STALE,
-      ...kept<MoodleGrade[]>(`grades:${id}`),
     }),
   assignment: (cmid: number, course: number) =>
     queryOptions({ queryKey: ['moodle', 'assignment', cmid], queryFn: () => moodleApi.assignment(cmid, course), staleTime: STALE }),

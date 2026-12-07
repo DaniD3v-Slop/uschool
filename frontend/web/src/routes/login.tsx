@@ -2,7 +2,6 @@ import { useEffect } from 'react'
 import { useNavigate, useSearch } from '@tanstack/react-router'
 import { Loader2 } from 'lucide-react'
 import { api, ApiError } from '@/lib/api'
-import { forgetMoodle } from '@/lib/moodle'
 
 /** A path on this site, the server's `back_to` rule: visible ASCII without `\`, and not `//host`. */
 const sameSite = /^\/(?!\/)[!-[\]-~]*$/
@@ -19,8 +18,6 @@ export function LoginPage() {
       .then(() => void navigate({ href: to, replace: true }))
       .catch((e) => {
         if (!(e instanceof ApiError && e.code === 'login_required')) return
-        // Whoever signs in next may be someone else on this browser.
-        forgetMoodle()
         window.location.replace(`/auth/login?redirect=${encodeURIComponent(to)}`)
       })
   }, [redirect]) // eslint-disable-line react-hooks/exhaustive-deps

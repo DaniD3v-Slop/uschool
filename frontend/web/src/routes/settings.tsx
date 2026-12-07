@@ -10,7 +10,6 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { api, errorText, SCOPES, type Scope, type Service } from '@/lib/api'
 import { shortTime } from '@/lib/format'
-import { forgetMoodle } from '@/lib/moodle'
 import { q, queryClient } from '@/lib/query'
 import { cn, useDebounced } from '@/lib/utils'
 
@@ -164,7 +163,6 @@ function LoginCard({ service, title, fields, keepsPassword, cached }: (typeof LO
     try {
       await call()
       setForm(null)
-      if (service === 'moodle') forgetMoodle()
       qc.removeQueries({ queryKey: [cached] })
       await qc.invalidateQueries({ queryKey: ['me'] })
     } catch (e) {
@@ -282,7 +280,6 @@ function Account() {
     try {
       const { to } = await api.logout()
       queryClient.clear()
-      forgetMoodle()
       window.location.assign(to)
     } catch (e) {
       toast.error(errorText(e))
@@ -357,7 +354,6 @@ function DeleteAccount() {
     try {
       await api.deleteAccount()
       queryClient.clear()
-      forgetMoodle()
       window.location.assign('/')
     } catch (e) {
       toast.error(errorText(e))
