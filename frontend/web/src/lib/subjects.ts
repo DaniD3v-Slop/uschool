@@ -31,8 +31,6 @@ export const subjectsQ = {
 }
 
 /** The hues a subject can take, evenly around the circle so neighbours stay apart. */
-export const HUES = [25, 55, 85, 115, 145, 175, 205, 235, 265, 295, 325, 355]
-
 /**
  * The own hue, else one from the id: consecutive subjects step by the golden angle, so any few in a row stay far apart
  * on the circle. Without an id (not saved yet, or a lesson without a subject) the name picks one.
@@ -45,11 +43,16 @@ export function hueOf(s: Pick<Subject, 'name' | 'hue'> & { id?: number }) {
   return h % 360
 }
 
+const LINE = '0.76 0.13'
+
+/** The hue circle in the subjects' line color, as a slider track. */
+export const hueTrack = `linear-gradient(to right, ${Array.from({ length: 13 }, (_, i) => `oklch(${LINE} ${i * 30})`).join(', ')})`
+
 /** CSS colors of a subject on the dark theme: a quiet tint behind, a line and readable text. */
 export function tint(hue: number) {
   return {
     '--subject-bg': `oklch(0.265 0.04 ${hue})`,
-    '--subject-line': `oklch(0.76 0.13 ${hue})`,
+    '--subject-line': `oklch(${LINE} ${hue})`,
     '--subject-text': `oklch(0.9 0.07 ${hue})`,
   } as React.CSSProperties
 }

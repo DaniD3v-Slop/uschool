@@ -8,7 +8,7 @@ import { Input } from '@/components/ui/input'
 import { booksQ, fold } from '@/lib/books'
 import { courseTitle } from '@/lib/moodle'
 import { q } from '@/lib/query'
-import { HUES, hueOf, subjectsQ, tint, type Subject, type SubjectInput } from '@/lib/subjects'
+import { hueOf, hueTrack, subjectsQ, tint, type Subject, type SubjectInput } from '@/lib/subjects'
 import { cn } from '@/lib/utils'
 
 /** Something a subject can hold: a WebUntis code, a course or a book, under one key as the server stores it. */
@@ -40,7 +40,9 @@ export function useParts() {
   }, [subjects.data, courses.data, books.data])
 }
 
+/** `id` is the saved subject's, whose automatic hue comes from it. */
 export function Editor({
+  id,
   value,
   parts,
   owner,
@@ -48,6 +50,7 @@ export function Editor({
   onDelete,
   onCancel,
 }: {
+  id?: number
   value: SubjectInput
   parts: Part[]
   owner: (p: Part) => Subject | undefined
@@ -59,7 +62,7 @@ export function Editor({
   const [term, setTerm] = useState('')
   const [sure, setSure] = useState(false)
   const t = fold(term.trim())
-  const hue = hueOf(v)
+  const hue = hueOf({ ...v, id })
 
   const has = (p: Part) => v[p.kind].includes(p.key)
   const flip = (p: Part) => setV({ ...v, [p.kind]: has(p) ? v[p.kind].filter((k) => k !== p.key) : [...v[p.kind], p.key] })
@@ -77,21 +80,31 @@ export function Editor({
       }}
     >
       <Input autoFocus value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} maxLength={80} placeholder="Name" aria-label="Name" />
-      <div className="flex flex-wrap items-center gap-1.5" role="radiogroup" aria-label="Color">
-        {HUES.map((h) => (
-          <button
-            key={h}
-            type="button"
-            role="radio"
-            aria-checked={v.hue === h}
-            aria-label={`Hue ${h}`}
-            onClick={() => setV({ ...v, hue: h })}
-            style={tint(h)}
-            className={cn('size-6 rounded-sm bg-(--subject-line)', v.hue === h && 'ring-2 ring-foreground ring-offset-2 ring-offset-card')}
-          />
-        ))}
-        <button type="button" onClick={() => setV({ ...v, hue: null })} className={cn('ml-1 text-xs text-muted-foreground', v.hue == null && 'text-foreground')}>
-          From the name
+      <div className="flex items-center gap-3">
+        <input
+          type="range"
+          min={0}
+          max={359}
+          value={hue}
+          aria-label="Color"
+          aria-valuetext={v.hue == null ? `Hue ${hue}, automatic` : `Hue ${hue}`}
+          onChange={(e) => setV({ ...v, hue: Number(e.target.value) })}
+          onKeyDown={(e) => {
+            if (e.key !== 'PageUp' && e.key !== 'PageDown') return
+            e.preventDefault()
+            setV({ ...v, hue: Math.min(359, Math.max(0, hue + (e.key === 'PageUp' ? 15 : -15))) })
+          }}
+          style={{ background: hueTrack }}
+          className="h-2 min-w-0 flex-1 cursor-pointer appearance-none rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card [&::-moz-range-thumb]:size-4 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-2 [&::-moz-range-thumb]:border-foreground [&::-moz-range-thumb]:bg-(--subject-line) [&::-webkit-slider-thumb]:size-4 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:border-2 [&::-webkit-slider-thumb]:border-foreground [&::-webkit-slider-thumb]:bg-(--subject-line)"
+        />
+        <button
+          type="button"
+          tabIndex={v.hue == null ? -1 : 0}
+          aria-pressed={v.hue == null}
+          onClick={() => setV({ ...v, hue: null })}
+          className={cn('shrink-0 text-xs', v.hue == null ? 'text-foreground' : 'text-muted-foreground hover:text-foreground')}
+        >
+          Automatic
         </button>
       </div>
       <SearchField placeholder="Find codes, courses and books to add" value={term} onChange={setTerm} />
