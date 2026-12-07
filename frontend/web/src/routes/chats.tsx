@@ -18,7 +18,6 @@ const FILTERS = [
   { key: 'all', label: 'All' },
   { key: 'unread', label: 'Unread' },
   { key: 'chat', label: 'Chats' },
-  { key: 'meeting', label: 'Meetings' },
 ] as const
 
 type Filter = (typeof FILTERS)[number]['key']
