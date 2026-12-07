@@ -4,7 +4,7 @@ Personal school hub for HTL Spengergasse at **https://school.galsever.com** (tai
 
 - Server: Rust, axum, reqwest, Postgres. Talks to Microsoft, WebUntis, Moodle and digi4school directly, no browser, no app registration. The clients for WebUntis, Moodle and digi4school are their own crates in `crates/`.
 - Website: React 19, TypeScript, Tailwind, shadcn/ui, TanStack Router / Query (same stack as earworm). Contract: [docs/API.md](docs/API.md).
-- Android app: planned, native Kotlin like earworm, same API.
+- Android app: Kotlin, Jetpack Compose with Material You, same API (see [Android app](#android-app)).
 
 ## What it does
 
@@ -63,6 +63,21 @@ Next to a checkout: copy `.env.example` to `.env`, fill it in, then `docker comp
 - The port listens on loopback; put a TLS reverse proxy in front, since the login cookies need https.
 - Back up the database and the `data` volume: the database holds every user's school logins.
 - Search by meaning is optional: `docker compose --profile rag up -d` runs an embedder on the CPU (hours for the first pass), or `EMBED_URL` points at any OpenAI-compatible one, such as [TEI](https://github.com/huggingface/text-embeddings-inference) on a GPU or Mac. See `.env.example`.
+
+## Android app
+
+`android/` is a Material You app with every tab of the website. It signs in through the server's OAuth with the `app` scope: a browser tab shows the usual login and consent, and the app keeps the bearer token. The sign-in screen takes any uschool server; the default is `https://school.danidev.vip`. Mail and Moodle HTML shows in a WebView without JavaScript that loads nothing but the server's own URLs.
+
+Gradle runs in podman too:
+
+```
+just android-image    # Android SDK and Gradle
+just android-fetch    # dependencies, the only networked Gradle step
+just android-build    # android/out/uschool.apk
+adb install -r android/out/uschool.apk
+```
+
+The release is signed with the debug key in the `slop-evaluate-uschool-android-home` volume, so builds from that volume install over each other.
 
 ## How it runs (galsever.com)
 

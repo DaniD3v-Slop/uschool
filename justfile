@@ -105,3 +105,20 @@ local: (container local_image) local-services
     podman network exists uschool-local-extract || podman network create --internal uschool-local-extract
     podman run -d --name uschool-local-extract --network uschool-local-extract --read-only --cap-drop ALL --security-opt no-new-privileges --memory 1g -e XBERG_API_TOKEN=local {{xberg}}
     podman run -d --name uschool-local --network uschool-local,uschool-local-extract,uschool-local-rag --read-only --cap-drop ALL --security-opt no-new-privileges --memory 512m -p 127.0.0.1:8788:8000 -v school-local-data:/data -e APP_AUTH=none -e SECURE_COOKIES=0 -e PUBLIC_URL=http://127.0.0.1:8788 -e EXTRACT_URL=http://uschool-local-extract:8000 -e EXTRACT_TOKEN=local {{ if embed_url != "" { "-e EMBED_URL=" + embed_url + " -e EMBED_MODEL=" + embed_model } else { "" } }} -e DATABASE_URL=postgres://postgres@uschool-local-postgres/postgres {{local_image}}
+
+android_image := "localhost/slop-evaluate-uschool-android"
+android_run := "nice -n 19 podman run --rm -v slop-evaluate-uschool-gradle:/gradle -v slop-evaluate-uschool-android-home:/root/.android -v " + justfile_directory() / "android" + ":/src:O -w /src"
+
+# The Android SDK and Gradle image.
+android-image:
+    nice -n 19 podman build -t {{android_image}} android
+
+# Gradle with network, to fill its cache: a build whose output is thrown away.
+android-fetch:
+    {{android_run}} {{android_image}} gradle --no-daemon -q assembleRelease
+
+# The release APK to android/out/uschool.apk, offline. The signing key lives in a volume, so updates install over
+# each other.
+android-build:
+    mkdir -p android/out
+    {{android_run}} --network none -v {{justfile_directory()}}/android/out:/out:Z {{android_image}} sh -c 'gradle --no-daemon -q --offline assembleRelease && cp app/build/outputs/apk/release/app-release.apk /out/uschool.apk'
