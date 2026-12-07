@@ -96,11 +96,12 @@ const row =
   'relative flex h-11 w-full items-center gap-3 overflow-hidden px-[17px] text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring'
 
 /** The label beside an icon: it fades in after the rail has widened and out before it narrows. */
-function Label({ wide, children }: { wide: boolean; children: React.ReactNode }) {
+function Label({ wide, className, children }: { wide: boolean; className?: string; children: React.ReactNode }) {
   return (
     <span
       className={cn(
         'truncate text-sm transition-[opacity,visibility] motion-reduce:transition-none',
+        className,
         wide ? 'visible opacity-100 delay-75 duration-200' : 'invisible opacity-0 duration-100',
       )}
     >
@@ -216,7 +217,12 @@ export function AppShell() {
         style={{ width: wide ? WIDE_PX : NARROW_PX }}
         className="relative hidden shrink-0 flex-col gap-1 border-r border-sidebar-border bg-sidebar pb-2 transition-[width] duration-[220ms] ease-in-out motion-reduce:transition-none md:flex"
       >
-        <img src="/favicon.svg" alt="" className="my-3 ml-3.5 size-7" />
+        <div className="my-3 flex items-center gap-2.5 overflow-hidden pl-3.5">
+          <img src="/favicon.svg" alt="" className="size-7 shrink-0" />
+          <Label wide={wide} className="text-base font-semibold text-foreground">
+            uschool
+          </Label>
+        </div>
         <DndContext
           sensors={sensors}
           collisionDetection={closestCenter}

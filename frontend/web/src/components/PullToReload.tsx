@@ -1,5 +1,6 @@
 // Pulling down at the top of a page reloads it from school, as on Android. Browsers do that only for a scrolling
 // document, and here each page scrolls in its own box. A trackpad or wheel pulls by scrolling up past the top.
+import { useRouterState } from '@tanstack/react-router'
 import { RefreshCw } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { reload, useReloading } from '@/lib/query'
@@ -21,7 +22,13 @@ function atTop(target: EventTarget | null, root: HTMLElement) {
 export function PullToReload({ children }: { children: React.ReactNode }) {
   const root = useRef<HTMLDivElement>(null)
   const [pull, setPull] = useState(0)
-  const reloading = useReloading()
+  const path = useRouterState({ select: (s) => s.location.pathname })
+  // a reload belongs to the page it started on: another page doesn't show it spinning on
+  const running = useReloading()
+  const [startedOn, setStartedOn] = useState<string | null>(null)
+  if (running && startedOn === null) setStartedOn(path)
+  if (!running && startedOn !== null) setStartedOn(null)
+  const reloading = running && startedOn === path
 
   useEffect(() => {
     const el = root.current!
