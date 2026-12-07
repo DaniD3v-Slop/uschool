@@ -226,9 +226,11 @@ impl Microsoft {
 
     /// Display names for user object ids. Unknown ids give "".
     async fn names(&self, ids: &[String]) -> Result<HashMap<String, String>> {
-        let mut known: HashMap<String, String> =
-            self.cache.fresh(self.user, &cache::NAMES, "").await?.unwrap_or_default();
-        let mut missing: Vec<&String> = ids.iter().filter(|i| !i.is_empty() && !known.contains_key(*i)).collect();
+        // a reload asks for every name again, but keeps the old one when the lookup fails
+        let (mut known, fresh): (HashMap<String, String>, bool) =
+            self.cache.stored(self.user, &cache::NAMES, "").await?.unwrap_or_default();
+        let mut missing: Vec<&String> =
+            ids.iter().filter(|i| !i.is_empty() && (!fresh || !known.contains_key(*i))).collect();
         missing.sort();
         missing.dedup();
 
@@ -243,6 +245,7 @@ impl Microsoft {
             for r in body["responses"].as_array().into_iter().flatten() {
                 // a failed lookup, e.g. when Graph throttles, is asked again next time
                 if r["status"] != 200 {
+                    tracing::warn!(status = %r["status"], code = %r["body"]["error"]["code"], "name lookup failed");
                     continue;
                 }
                 if let Some(oid) = r["id"].as_str().and_then(|i| i.parse::<usize>().ok()).and_then(|i| chunk.get(i)) {
@@ -320,30 +323,52 @@ impl Microsoft {
             });
         }
 
-        Ok(stream::iter(out)
+        // The chat service allows 20 calls in 10 seconds, so members are kept and a failed fetch falls back to them.
+        let (known, fresh): (HashMap<String, Vec<String>>, bool) =
+            self.cache.stored(self.user, &cache::CHAT_MEMBERS, "").await?.unwrap_or_default();
+        let listed: Vec<Listed> = stream::iter(out)
             .map(|chat| async {
+                let stored = known.get(&chat.id);
                 if !chat.name.is_empty() {
                     return Listed { chat, members: vec![] };
                 }
-                let id = chat.id.clone();
-                let url = |b: &Url| Ok(join(b, &["v1", "threads", &id], Some("view=msnp24Equivalent")));
-                let thread: Value = match self.chat(Method::GET, url, None).await {
-                    Ok(res) => res.json_capped().await.unwrap_or_default(),
-                    Err(_) => Value::Null,
+                if fresh && let Some(members) = stored {
+                    return Listed { members: members.clone(), chat };
+                }
+                let members = match self.members(&chat.id, &my).await {
+                    Ok(m) if !m.is_empty() => m,
+                    Ok(_) => stored.cloned().unwrap_or_default(),
+                    Err(e) => {
+                        tracing::warn!("chat members failed: {e}");
+                        stored.cloned().unwrap_or_default()
+                    }
                 };
-                let ids = thread["members"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .map(|m| oid(m["id"].as_str().unwrap_or_default()))
-                    .filter(|o| !o.is_empty() && *o != my)
-                    .map(str::to_owned)
-                    .collect();
-                Listed { chat, members: ids }
+                Listed { chat, members }
             })
             .buffered(8)
             .collect()
-            .await)
+            .await;
+
+        let members: HashMap<String, Vec<String>> =
+            listed.iter().filter(|l| !l.members.is_empty()).map(|l| (l.chat.id.clone(), l.members.clone())).collect();
+        if members != known {
+            self.cache.put(self.user, &cache::CHAT_MEMBERS, "", &members).await?;
+        }
+        Ok(listed)
+    }
+
+    /// The other members of a chat.
+    async fn members(&self, id: &str, my: &str) -> Result<Vec<String>> {
+        let url = |b: &Url| Ok(join(b, &["v1", "threads", id], Some("view=msnp24Equivalent")));
+        let thread: Value = self.chat(Method::GET, url, None).await?.json_capped().await?;
+        Ok(thread["members"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|m| oid(m["id"].as_str().unwrap_or_default()))
+            .filter(|o| !o.is_empty() && *o != my)
+            .map(str::to_owned)
+            .collect())
     }
 
     /// Untitled chats are named after up to four other members.

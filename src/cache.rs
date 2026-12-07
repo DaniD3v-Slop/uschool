@@ -43,6 +43,7 @@ const DAY: u64 = 24 * 60 * MINUTE;
 
 pub const ME: Kind = kind("microsoft", "me", 30 * DAY);
 pub const NAMES: Kind = kind("microsoft", "names", 30 * DAY);
+pub const CHAT_MEMBERS: Kind = kind("microsoft", "chat-members", DAY);
 pub const TEAMS: Kind = kind("microsoft", "teams", DAY);
 pub const MAIL: Kind = kind("microsoft", "mail", 0);
 pub const ASSIGNMENTS: Kind = kind("microsoft", "assignments", 0);
@@ -190,6 +191,13 @@ impl Cache {
             return Ok(None);
         }
         Ok(self.load(user, &full(kind, key)).await?.filter(|(_, age)| *age <= kind.fresh).map(|(v, _)| v))
+    }
+
+    /// The answer stored under `key` of any age, also during a reload: what a caller falls back to when asking anew
+    /// fails, and whether it is still fresh.
+    pub async fn stored<T: DeserializeOwned>(&self, user: UserId, kind: &Kind, key: &str) -> Result<Option<(T, bool)>> {
+        let fresh = |age| !reloading() && age <= kind.fresh;
+        Ok(self.load(user, &full(kind, key)).await?.map(|(v, age)| (v, fresh(age))))
     }
 
     pub async fn put<T: Serialize>(&self, user: UserId, kind: &Kind, key: &str, value: &T) -> Result<()> {
