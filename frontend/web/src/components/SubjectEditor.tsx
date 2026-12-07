@@ -57,6 +57,7 @@ export function Editor({
 }) {
   const [v, setV] = useState(value)
   const [term, setTerm] = useState('')
+  const [sure, setSure] = useState(false)
   const t = fold(term.trim())
   const hue = hueOf(v)
 
@@ -138,8 +139,8 @@ export function Editor({
           </label>
         )}
         {onDelete && (
-          <Button type="button" variant="ghost" className="text-destructive" onClick={() => void onDelete()}>
-            Delete
+          <Button type="button" variant="ghost" className="text-destructive" onClick={() => (sure ? void onDelete() : setSure(true))}>
+            {sure ? 'Delete for good' : 'Delete'}
           </Button>
         )}
       </div>
