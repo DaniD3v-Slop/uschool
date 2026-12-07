@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Link, type RegisteredRouter, type ValidateLinkOptions } from '@tanstack/react-router'
 import { closestCenter, DndContext, MouseSensor, TouchSensor, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core'
 import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
@@ -33,7 +33,39 @@ async function save(kind: PrefKind, call: () => Promise<void>) {
   }
 }
 
-const setPref = (kind: PrefKind, id: string, p: { name?: string | null; hidden?: boolean }) => save(kind, () => api.setPref(kind, id, p))
+type Change = { name?: string | null; hidden?: boolean }
+
+// A change shows at once and stays laid over the lists until they come back from the server, which can take seconds.
+const pending = new Map<string, Change>()
+const listeners = new Set<() => void>()
+let version = 0
+const notify = () => {
+  version++
+  listeners.forEach((f) => f())
+}
+const usePending = () =>
+  useSyncExternalStore(
+    (f) => {
+      listeners.add(f)
+      return () => listeners.delete(f)
+    },
+    () => version,
+  )
+
+function withPending<T extends PrefItem>(kind: PrefKind, item: T): T {
+  const c = pending.get(`${kind}:${item.id}`)
+  if (!c) return item
+  return { ...item, hidden: c.hidden ?? item.hidden, name: c.name === undefined ? item.name : (c.name ?? item.original) }
+}
+
+async function setPref(kind: PrefKind, id: string, p: Change) {
+  const key = `${kind}:${id}`
+  pending.set(key, { ...pending.get(key), ...p })
+  notify()
+  await save(kind, () => api.setPref(kind, id, p))
+  pending.delete(key)
+  notify()
+}
 
 /**
  * Puts `id` where `over` is in `all` (the whole list in the server's order) and returns it up to the lower of the
@@ -264,7 +296,7 @@ function Sortable({ id, row, below }: { id: string; row: React.ReactNode; below:
  */
 export function PrefList<T extends PrefItem>({
   kind,
-  items,
+  items: listed,
   order,
   openHidden,
   nested,
@@ -296,8 +328,10 @@ export function PrefList<T extends PrefItem>({
     useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 5 } }),
   )
   const unblock = useRef<() => void>(undefined)
+  usePending()
+  const items = listed.map((i) => withPending(kind, i))
 
-  const ids = dropped?.from === items ? dropped.ids : null
+  const ids = dropped?.from === listed ? dropped.ids : null
   const shown = items.filter((i) => !i.hidden).sort((a, b) => (ids ? ids.indexOf(String(a.id)) - ids.indexOf(String(b.id)) : 0))
   const hidden = items.filter((i) => i.hidden)
   const shownIds = shown.map((i) => String(i.id))
@@ -322,7 +356,7 @@ export function PrefList<T extends PrefItem>({
     const [id, to] = [String(active.id), String(over.id)]
     const next = shownIds.filter((x) => x !== id)
     next.splice(shownIds.indexOf(to), 0, id)
-    setDropped({ from: items, ids: next })
+    setDropped({ from: listed, ids: next })
     void save(kind, () => api.setOrder(kind, moved(order, id, to)))
   }
 
