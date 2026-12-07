@@ -34,12 +34,10 @@ import androidx.compose.material.icons.automirrored.filled.Assignment
 import androidx.compose.material.icons.automirrored.outlined.Assignment
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Chat
-import androidx.compose.material.icons.filled.Mail
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Chat
-import androidx.compose.material.icons.outlined.Mail
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.School
 import androidx.compose.material3.Button
@@ -179,10 +177,9 @@ private fun SignIn(redirect: MutableStateFlow<android.net.Uri?>) {
 private data class Tab(val route: Any, val type: KClass<*>, val label: String, val on: ImageVector, val off: ImageVector)
 
 private val tabs = listOf(
-    Tab(Nav.Courses, Nav.Courses::class, "Courses", Icons.Filled.School, Icons.Outlined.School),
     Tab(Nav.Schedule, Nav.Schedule::class, "Timetable", Icons.Filled.CalendarMonth, Icons.Outlined.CalendarMonth),
     Tab(Nav.Tasks, Nav.Tasks::class, "Tasks", Icons.AutoMirrored.Filled.Assignment, Icons.AutoMirrored.Outlined.Assignment),
-    Tab(Nav.Mail, Nav.Mail::class, "Mail", Icons.Filled.Mail, Icons.Outlined.Mail),
+    Tab(Nav.Courses, Nav.Courses::class, "Courses", Icons.Filled.School, Icons.Outlined.School),
     Tab(Nav.Chats, Nav.Chats::class, "Chats", Icons.Filled.Chat, Icons.Outlined.Chat),
     Tab(Nav.More, Nav.More::class, "More", Icons.Filled.MoreHoriz, Icons.Outlined.MoreHoriz),
 )
@@ -210,7 +207,7 @@ private fun Shell(opened: MutableStateFlow<Intent?>) {
         val id = intent.getStringExtra(Open.ID).orEmpty()
         val (tab, screen) = when (intent.getStringExtra(Open.KIND)) {
             "chat" -> Nav.Chats to Nav.Chat(id, intent.getStringExtra(Open.NAME).orEmpty())
-            "mail" -> Nav.Mail to Nav.MailThread(id)
+            "mail" -> Nav.More to Nav.MailThread(id)
             "task" -> Nav.Tasks to taskRoute(id)
             "timetable" -> Nav.Schedule to Nav.Timetable(date = id)
             else -> return@LaunchedEffect
@@ -228,7 +225,7 @@ private fun Shell(opened: MutableStateFlow<Intent?>) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             while (true) {
                 runCatching { badges[Nav.Chats::class] = api.get<List<Chat>>("/api/v1/microsoft/chats").count { it.unread } }
-                runCatching { badges[Nav.Mail::class] = api.get<Count>("/api/v1/microsoft/mail/unread").count }
+                runCatching { badges[Nav.More::class] = api.get<Count>("/api/v1/microsoft/mail/unread").count }
                 delay(60_000)
             }
         }

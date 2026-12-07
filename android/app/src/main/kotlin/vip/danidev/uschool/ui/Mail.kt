@@ -73,7 +73,7 @@ import vip.danidev.uschool.Upload
 private val folders = listOf("inbox" to "Inbox", "sent" to "Sent", "archive" to "Archive")
 
 @Composable
-fun MailList(nav: NavHostController) {
+fun MailList(nav: NavHostController, back: () -> Unit) {
     var folder by rememberSaveable { mutableStateOf("inbox") }
     var query by rememberSaveable { mutableStateOf("") }
     var searched by rememberSaveable { mutableStateOf("") }
@@ -87,6 +87,7 @@ fun MailList(nav: NavHostController) {
     val act = rememberAction()
     Screen(
         "Mail",
+        back,
         fab = {
             ExtendedFloatingActionButton(
                 onClick = { nav.navigate(Nav.Compose("new")) },

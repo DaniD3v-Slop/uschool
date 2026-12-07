@@ -14,7 +14,6 @@ object Nav {
     @Serializable data object Courses
     @Serializable data object Schedule
     @Serializable data object Tasks
-    @Serializable data object Mail
     @Serializable data object More
 
     @Serializable data object ChatList
@@ -71,13 +70,11 @@ fun Nav(nav: NavHostController) {
             composable<Nav.TeamsAssignment> { TeamsAssignmentScreen(it.toRoute(), back) }
             composable<Nav.MoodleAssignment> { MoodleAssignmentScreen(it.toRoute(), back) }
         }
-        navigation<Nav.Mail>(startDestination = Nav.MailList) {
-            composable<Nav.MailList> { MailList(nav) }
-            composable<Nav.MailThread> { MailThreadScreen(it.toRoute(), nav) }
-            composable<Nav.Compose> { ComposeScreen(it.toRoute(), back) }
-        }
         navigation<Nav.More>(startDestination = Nav.MoreList) {
             composable<Nav.MoreList> { MoreList(nav) }
+            composable<Nav.MailList> { MailList(nav, back) }
+            composable<Nav.MailThread> { MailThreadScreen(it.toRoute(), nav) }
+            composable<Nav.Compose> { ComposeScreen(it.toRoute(), back) }
             composable<Nav.Absences> { AbsencesScreen(back) }
             composable<Nav.Books> { BooksScreen(nav) }
             composable<Nav.Book> { BookScreen(it.toRoute(), back) }

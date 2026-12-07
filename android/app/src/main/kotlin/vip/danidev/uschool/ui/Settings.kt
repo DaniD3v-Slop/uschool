@@ -15,8 +15,10 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.EventBusy
+import androidx.compose.material.icons.filled.Mail
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Badge
 import androidx.compose.material3.Button
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.Icon
@@ -42,6 +44,7 @@ import androidx.navigation.NavHostController
 import kotlinx.coroutines.delay
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import vip.danidev.uschool.Count
 import vip.danidev.uschool.Device
 import vip.danidev.uschool.Fetched
 import vip.danidev.uschool.Me
@@ -49,9 +52,11 @@ import vip.danidev.uschool.Notify
 
 @Composable
 fun MoreList(nav: NavHostController) {
+    val unread = rememberLoad { fetch<Count>("/api/v1/microsoft/mail/unread", it) }.value?.count ?: 0
     Screen("More") { modifier ->
         Column(modifier) {
             listOf(
+                Triple("Mail", Icons.Filled.Mail, Nav.MailList),
                 Triple("Absences", Icons.Filled.EventBusy, Nav.Absences),
                 Triple("Books", Icons.AutoMirrored.Filled.MenuBook, Nav.Books),
                 Triple("Settings", Icons.Filled.Settings, Nav.Settings),
@@ -60,7 +65,10 @@ fun MoreList(nav: NavHostController) {
                     modifier = Modifier.clickable { nav.navigate(route) },
                     leadingContent = { Icon(icon, null) },
                     headlineContent = { Text(label) },
-                    trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null) },
+                    trailingContent = {
+                        if (route == Nav.MailList && unread > 0) Badge { Text(if (unread > 99) "99+" else "$unread") }
+                        else Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null)
+                    },
                 )
             }
         }
