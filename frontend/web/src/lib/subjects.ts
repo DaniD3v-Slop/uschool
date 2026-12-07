@@ -48,9 +48,9 @@ export function hueOf(s: Pick<Subject, 'name' | 'hue'> & { id?: number }) {
 /** CSS colors of a subject on the dark theme: a quiet tint behind, a line and readable text. */
 export function tint(hue: number) {
   return {
-    '--subject-bg': `oklch(0.3 0.07 ${hue})`,
-    '--subject-line': `oklch(0.72 0.16 ${hue})`,
-    '--subject-text': `oklch(0.88 0.1 ${hue})`,
+    '--subject-bg': `oklch(0.265 0.04 ${hue})`,
+    '--subject-line': `oklch(0.76 0.13 ${hue})`,
+    '--subject-text': `oklch(0.9 0.07 ${hue})`,
   } as React.CSSProperties
 }
 
