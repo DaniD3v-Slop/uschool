@@ -5,7 +5,7 @@ import { useMemo } from 'react'
 import { request } from './api'
 import { hueOf, tint, useSubjectIndex, type Subject } from './subjects'
 import { blocks, mondayIn, timetableQ } from './timetable'
-import type { Schemas } from './types'
+import type { Chat, Schemas } from './types'
 
 export type Teacher = Schemas['teachers.Teacher']
 
@@ -15,6 +15,8 @@ export const teachersQ = {
 
 /** Props for a teacher's code in the color of the subject they teach the user. */
 export const taught = (s?: Subject) => (s ? { style: { ...tint(hueOf(s)), color: 'var(--subject-text)' } } : {})
+
+const nameKey = (name: string) => name.toLowerCase().split(/\s+/).sort().join(' ')
 
 /** A teacher code's full name and account, and the subject they teach the user most in this and next week. */
 export function useTeachers() {
@@ -35,12 +37,25 @@ export function useTeachers() {
         counts.set(t.name, c)
       }
     }
-    const subject = new Map([...counts].map(([code, c]) => [code, [...c].sort((a, b) => b[1] - a[1])[0][0]]))
+    const taughtBy = new Map([...counts].map(([code, c]) => [code, [...c].sort((a, b) => b[1] - a[1]).map(([s]) => s)]))
+    // the chat service writes names surname first, WebUntis forename first
+    const named = new Map<string, string>()
+    for (const code of counts.keys()) {
+      const name = by.get(code)?.name
+      if (name) named.set(nameKey(name), code)
+    }
     return {
       /** The codes of the user's own teachers, by code. */
       codes: [...counts.keys()].sort(),
       get: (code: string) => by.get(code),
-      subject: (code: string) => subject.get(code),
+      subject: (code: string) => taughtBy.get(code)?.[0],
+      /** The subjects a teacher teaches the user, most lessons first. */
+      subjects: (code: string) => taughtBy.get(code) ?? [],
+      /** The subjects of the own teacher a one-to-one chat is with. */
+      ofChat: (c: Pick<Chat, 'kind' | 'original'>) => {
+        const code = c.kind === 'chat' && !c.original.includes(',') ? named.get(nameKey(c.original)) : undefined
+        return (code && taughtBy.get(code)) || []
+      },
     }
   }, [list.data, subjects, now, next])
 }

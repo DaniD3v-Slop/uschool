@@ -8,9 +8,12 @@ import { SearchField } from '@/components/SearchField'
 import { ErrorView } from '@/components/ErrorView'
 import { PrefList, Row } from '@/components/PrefList'
 import { Skeleton } from '@/components/ui/skeleton'
+import { Taught } from '@/components/Teachers'
 import { api, errorText } from '@/lib/api'
 import { shortTime } from '@/lib/format'
 import { q, queryClient } from '@/lib/query'
+import type { Subject } from '@/lib/subjects'
+import { useTeachers } from '@/lib/teachers'
 import type { Chat } from '@/lib/types'
 import { cn, tabClass } from '@/lib/utils'
 
@@ -46,6 +49,7 @@ function ChatList({ className }: { className?: string }) {
   const chats = useQuery(q.chats())
   const [filter, setFilter] = useState<Filter>('all')
   const [term, setTerm] = useState('')
+  const teachers = useTeachers()
 
   // channels have their own tab
   const all = useMemo(() => (chats.data ?? []).filter((c) => c.kind !== 'channel'), [chats.data])
@@ -92,7 +96,7 @@ function ChatList({ className }: { className?: string }) {
           order={all.map((c) => c.id)}
           openHidden={!!term.trim()}
           lead={(c) => <Avatar name={c.name} kind={c.kind} />}
-          row={(c, lead) => <ChatRow c={c} lead={lead} />}
+          row={(c, lead) => <ChatRow c={c} lead={lead} subjects={teachers.ofChat(c)} />}
         />
         <People term={term} chats={all} />
       </div>
@@ -162,7 +166,7 @@ function People({ term, chats }: { term: string; chats: Chat[] }) {
 }
 
 /** Takes the context menu's props: they go to the link. */
-function ChatRow({ c, lead, ...props }: { c: Chat; lead: React.ReactNode } & React.HTMLAttributes<HTMLElement>) {
+function ChatRow({ c, lead, subjects, ...props }: { c: Chat; lead: React.ReactNode; subjects: Subject[] } & React.HTMLAttributes<HTMLElement>) {
   const from = c.last && (c.last.mine ? 'You: ' : c.last.from && (c.kind !== 'chat' || c.original.includes(',')) ? `${c.last.from.split(' ')[0]}: ` : '')
   return (
     <Row
@@ -170,7 +174,11 @@ function ChatRow({ c, lead, ...props }: { c: Chat; lead: React.ReactNode } & Rea
       link={{ to: '/chats/$id', params: { id: c.id } }}
       lead={lead}
       name={c.name}
-      meta={shortTime(c.last?.time)}
+      meta={
+        <>
+          <Taught subjects={subjects} /> {shortTime(c.last?.time)}
+        </>
+      }
       sub={c.last && `${from}${c.last.text}`}
       unread={c.unread}
     />

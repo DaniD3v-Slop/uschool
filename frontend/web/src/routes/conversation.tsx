@@ -18,6 +18,8 @@ import { ClassAssignments } from '@/routes/classwork'
 import { mediaSrc, safeHtml, webHref } from '@/lib/format'
 import { q, queryClient } from '@/lib/query'
 import { isOpen } from '@/lib/tasks'
+import { hueOf, tint } from '@/lib/subjects'
+import { useTeachers } from '@/lib/teachers'
 import type { Card, Message } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
@@ -49,6 +51,7 @@ function Conversation({
   const channel = teams.data?.flatMap((t) => t.channels.map((c) => ({ ...c, team: t.name }))).find((c) => c.id === id)
   const title = chat?.name ?? (channel ? `${channel.team} · ${channel.name}` : '')
   const kind = chat?.kind ?? (channel ? 'channel' : 'chat')
+  const subjects = useTeachers().ofChat(chat ?? { kind, original: '' })
 
   const latest = useQuery(q.messages(id))
   const tasks = useQuery({ ...q.tasks(), enabled: !!channelTab?.teamId })
@@ -186,7 +189,14 @@ function Conversation({
           <ArrowLeft className="size-5" />
         </Link>
         {title && <Avatar name={title} kind={kind} className="size-8 text-xs" />}
-        <h1 className="min-w-0 flex-1 truncate font-semibold">{title}</h1>
+        <div className="flex min-w-0 flex-1 items-baseline gap-2">
+          <h1 className="min-w-0 truncate font-semibold">{title}</h1>
+          {subjects.map((s) => (
+            <Link key={s.id} to="/subjects/$id" params={{ id: String(s.id) }} className="shrink-0 text-sm font-medium text-(--subject-line) hover:underline" style={tint(hueOf(s))}>
+              {s.name}
+            </Link>
+          ))}
+        </div>
         {channelTab?.teamId && <CourseSearch course={`teams:${channelTab.teamId}`} />}
         {channelTab?.teamId && (
           <button
