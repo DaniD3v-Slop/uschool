@@ -1,6 +1,5 @@
 package vip.danidev.uschool.ui
 
-import androidx.compose.material.icons.filled.CalendarMonth
 import android.content.Intent
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -54,7 +53,6 @@ fun MoreList(nav: NavHostController) {
         Column(modifier) {
             listOf(
                 Triple("Absences", Icons.Filled.EventBusy, Nav.Absences),
-                Triple("Timetable", Icons.Filled.CalendarMonth, Nav.Timetable()),
                 Triple("Books", Icons.AutoMirrored.Filled.MenuBook, Nav.Books),
                 Triple("Settings", Icons.Filled.Settings, Nav.Settings),
             ).forEach { (label, icon, route) ->

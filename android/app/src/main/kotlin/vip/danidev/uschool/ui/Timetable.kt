@@ -113,7 +113,7 @@ private val longDay = DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.UK)
 /** Any week of the own timetable or of a class, teacher or room, lessons in their subject's color, as on the website. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TimetableScreen(route: Nav.Timetable, nav: NavHostController, back: () -> Unit) {
+fun TimetableScreen(route: Nav.Timetable, nav: NavHostController, back: (() -> Unit)?) {
     val now by rememberNow()
     val today = now.toLocalDate()
     // on a weekend the next week is the interesting one

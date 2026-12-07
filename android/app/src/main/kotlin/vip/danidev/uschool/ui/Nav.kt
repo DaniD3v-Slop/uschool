@@ -12,6 +12,7 @@ import kotlinx.serialization.Serializable
 object Nav {
     @Serializable data object Chats
     @Serializable data object Courses
+    @Serializable data object Schedule
     @Serializable data object Tasks
     @Serializable data object Mail
     @Serializable data object More
@@ -42,7 +43,7 @@ object Nav {
 @Composable
 fun Nav(nav: NavHostController) {
     val back: () -> Unit = { nav.popBackStack() }
-    NavHost(nav, startDestination = Nav.Chats) {
+    NavHost(nav, startDestination = Nav.Courses) {
         navigation<Nav.Chats>(startDestination = Nav.ChatList) {
             composable<Nav.ChatList> { ChatList(open = { nav.navigate(Nav.Chat(it.id, it.name)) }) }
             composable<Nav.Chat> { ChatScreen(it.toRoute(), back) }
@@ -59,6 +60,12 @@ fun Nav(nav: NavHostController) {
             composable<Nav.MoodleAssignment> { MoodleAssignmentScreen(it.toRoute(), back) }
             composable<Nav.TeamsAssignment> { TeamsAssignmentScreen(it.toRoute(), back) }
         }
+        navigation<Nav.Schedule>(startDestination = Nav.Timetable()) {
+            // the tab's own timetable has no way back, the ones opened from it do
+            composable<Nav.Timetable> { TimetableScreen(it.toRoute(), nav, back.takeIf { _ -> it.toRoute<Nav.Timetable>() != Nav.Timetable() }) }
+            composable<Nav.MoodleAssignment> { MoodleAssignmentScreen(it.toRoute(), back) }
+            composable<Nav.TeamsAssignment> { TeamsAssignmentScreen(it.toRoute(), back) }
+        }
         navigation<Nav.Tasks>(startDestination = Nav.TaskList) {
             composable<Nav.TaskList> { TaskList(nav) }
             composable<Nav.TeamsAssignment> { TeamsAssignmentScreen(it.toRoute(), back) }
@@ -72,9 +79,6 @@ fun Nav(nav: NavHostController) {
         navigation<Nav.More>(startDestination = Nav.MoreList) {
             composable<Nav.MoreList> { MoreList(nav) }
             composable<Nav.Absences> { AbsencesScreen(back) }
-            composable<Nav.Timetable> { TimetableScreen(it.toRoute(), nav, back) }
-            composable<Nav.MoodleAssignment> { MoodleAssignmentScreen(it.toRoute(), back) }
-            composable<Nav.TeamsAssignment> { TeamsAssignmentScreen(it.toRoute(), back) }
             composable<Nav.Books> { BooksScreen(nav) }
             composable<Nav.Book> { BookScreen(it.toRoute(), back) }
             composable<Nav.Settings> { SettingsScreen(back) }

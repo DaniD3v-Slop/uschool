@@ -32,10 +32,12 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Assignment
 import androidx.compose.material.icons.automirrored.outlined.Assignment
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.Mail
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.School
+import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Chat
 import androidx.compose.material.icons.outlined.Mail
 import androidx.compose.material.icons.outlined.MoreHoriz
@@ -177,10 +179,11 @@ private fun SignIn(redirect: MutableStateFlow<android.net.Uri?>) {
 private data class Tab(val route: Any, val type: KClass<*>, val label: String, val on: ImageVector, val off: ImageVector)
 
 private val tabs = listOf(
-    Tab(Nav.Chats, Nav.Chats::class, "Chats", Icons.Filled.Chat, Icons.Outlined.Chat),
     Tab(Nav.Courses, Nav.Courses::class, "Courses", Icons.Filled.School, Icons.Outlined.School),
-    Tab(Nav.Tasks, Nav.Tasks::class, "Assignments", Icons.AutoMirrored.Filled.Assignment, Icons.AutoMirrored.Outlined.Assignment),
+    Tab(Nav.Schedule, Nav.Schedule::class, "Timetable", Icons.Filled.CalendarMonth, Icons.Outlined.CalendarMonth),
+    Tab(Nav.Tasks, Nav.Tasks::class, "Tasks", Icons.AutoMirrored.Filled.Assignment, Icons.AutoMirrored.Outlined.Assignment),
     Tab(Nav.Mail, Nav.Mail::class, "Mail", Icons.Filled.Mail, Icons.Outlined.Mail),
+    Tab(Nav.Chats, Nav.Chats::class, "Chats", Icons.Filled.Chat, Icons.Outlined.Chat),
     Tab(Nav.More, Nav.More::class, "More", Icons.Filled.MoreHoriz, Icons.Outlined.MoreHoriz),
 )
 
@@ -209,7 +212,7 @@ private fun Shell(opened: MutableStateFlow<Intent?>) {
             "chat" -> Nav.Chats to Nav.Chat(id, intent.getStringExtra(Open.NAME).orEmpty())
             "mail" -> Nav.Mail to Nav.MailThread(id)
             "task" -> Nav.Tasks to taskRoute(id)
-            "timetable" -> Nav.More to Nav.Timetable(date = id)
+            "timetable" -> Nav.Schedule to Nav.Timetable(date = id)
             else -> return@LaunchedEffect
         }
         nav.navigate(tab) {
