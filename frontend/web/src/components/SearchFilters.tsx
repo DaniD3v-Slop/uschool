@@ -1,5 +1,6 @@
 // Filters typed into a search field, as in Discord (AI-written): typing offers `subject:`, `kind:`, `from:`, `after:`
-// and `before:`, then their values; picked filters stay words of the query and show as chips that take them out.
+// and `before:` at every new word, then their values, and Ctrl+Space asks for them; picked filters stay words of the
+// query and show as chips that take them out.
 import { useState, type KeyboardEvent, type ReactNode } from 'react'
 import { X } from 'lucide-react'
 import { hueOf, tint, useSubjectIndex } from '@/lib/subjects'
@@ -47,8 +48,9 @@ const filterOf = (w: string) => {
  */
 export function useSearchFilters(text: string, setText: (t: string) => void, { subjects: withSubjects = true } = {}) {
   const [focused, setFocused] = useState(false)
-  const [at, setAt] = useState(0)
+  const [at, setAt] = useState<number | null>(null)
   const [closed, setClosed] = useState<string | null>(null)
+  const [asked, setAsked] = useState<string | null>(null)
   const subjects = useSubjectIndex()
   const teachers = useTeachers()
   const keys = KEYS.filter((k) => withSubjects || k.key !== 'subject')
@@ -57,10 +59,19 @@ export function useSearchFilters(text: string, setText: (t: string) => void, { s
   const [typedKey, typedValue] = word.includes(':') ? word.split(/:(.*)/s) : [undefined, word]
   const lower = typedValue.toLowerCase()
 
+  const words = text.split(/\s+/).filter(Boolean)
+  // a key takes one value, so used keys go
+  const unused = keys.filter((k) => !words.some((w) => filterOf(w)?.key === k.key))
+  // Ctrl+Space asked for the filters while a plain word was typed: they come after it
+  const append = asked === text && typedKey === undefined && !!word && !unused.some((k) => k.key.startsWith(lower))
+  // offered at a fresh word without being asked: Enter still opens the results until an arrow picks one
+  const idle = typedKey === undefined && !word && asked !== text
+
   let options: Option[] = []
   if (typedKey === undefined) {
-    if (!text.trim() || word)
-      options = keys.filter((k) => k.key.startsWith(lower)).map((k) => ({ word: `${k.key}:`, label: `${k.key}:`, hint: k.hint }))
+    options = unused
+      .filter((k) => append || k.key.startsWith(lower))
+      .map((k) => ({ word: `${k.key}:`, label: `${k.key}:`, hint: k.hint }))
   } else if (typedKey === 'subject' && withSubjects) {
     options = subjects.list
       .map((s) => ({ s, value: s.untis[0] ?? s.name }))
@@ -96,26 +107,30 @@ export function useSearchFilters(text: string, setText: (t: string) => void, { s
   options = options.slice(0, 8)
 
   const open = focused && options.length > 0 && closed !== text
-  const pickAt = Math.min(at, options.length - 1)
+  const pickAt = Math.min(at ?? (idle ? -1 : 0), options.length - 1)
 
   const pick = (o: Option) => {
-    const rest = word ? text.slice(0, text.length - word.length) : text
+    const rest = append ? `${text} ` : word ? text.slice(0, text.length - word.length) : text
     setText(rest + o.word + (o.word.endsWith(':') ? '' : ' '))
-    setAt(0)
+    setAt(null)
   }
 
-  /** Arrows, Enter and Tab work the menu while it is open; true when the key was taken. */
+  /** Arrows, Enter and Tab work the menu while it is open, Ctrl+Space opens it; true when the key was taken. */
   const onKey = (e: KeyboardEvent) => {
-    if (!open) return false
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') setAt((pickAt + (e.key === 'ArrowDown' ? 1 : options.length - 1)) % options.length)
-    else if (e.key === 'Enter' || e.key === 'Tab') pick(options[pickAt])
+    const step = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0
+    if (e.key === ' ' && e.ctrlKey) {
+      setClosed(null)
+      setAsked(text)
+    } else if (!open) return false
+    else if (step) setAt(pickAt < 0 ? (step > 0 ? 0 : options.length - 1) : (pickAt + step + options.length) % options.length)
+    else if (e.key === 'Enter' && pickAt >= 0) pick(options[pickAt])
+    else if (e.key === 'Tab') pick(options[Math.max(pickAt, 0)])
     else if (e.key === 'Escape') setClosed(text)
     else return false
     e.preventDefault()
     return true
   }
 
-  const words = text.split(/\s+/).filter(Boolean)
   const filters = words.map(filterOf).filter((f) => !!f && (f.key !== 'subject' || withSubjects))
   const remove = (i: number) => {
     const shown = words.filter((w) => filterOf(w) && (filterOf(w)!.key !== 'subject' || withSubjects))
