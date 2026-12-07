@@ -48,10 +48,13 @@ pub const CHAT_MEMBERS: Kind = kind("microsoft", "chat-members", DAY);
 pub const TEAMS: Kind = kind("microsoft", "teams", DAY);
 pub const MAIL: Kind = kind("microsoft", "mail", MINUTE);
 pub const ASSIGNMENTS: Kind = kind("microsoft", "assignments", 5 * MINUTE);
+pub const ASSIGNMENT: Kind = kind("microsoft", "assignment", 5 * MINUTE);
 pub const MOODLE_COURSES: Kind = kind("moodle", "courses", HOUR);
 pub const MOODLE_COURSE: Kind = kind("moodle", "course", 5 * MINUTE);
 pub const MOODLE_GRADES: Kind = kind("moodle", "grades", 5 * MINUTE);
 pub const MOODLE_TASKS: Kind = kind("moodle", "tasks", 5 * MINUTE);
+pub const MOODLE_ASSIGNMENT: Kind = kind("moodle", "assignment", 5 * MINUTE);
+pub const MOODLE_CHOICE: Kind = kind("moodle", "choice", 5 * MINUTE);
 pub const UNTIS_WEEK: Kind = kind("untis", "week", MINUTE);
 pub const UNTIS_ELEMENTS: Kind = kind("untis", "elements", DAY);
 

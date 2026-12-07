@@ -162,7 +162,7 @@ pub struct GradeRow {
     graded_at: Option<String>,
 }
 
-#[derive(Serialize, ToSchema)]
+#[derive(Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 #[schema(as = moodle::Assignment)]
 pub struct Assignment {
@@ -189,7 +189,7 @@ pub struct Assignment {
     pub feedback: Option<Feedback>,
 }
 
-#[derive(Serialize, ToSchema)]
+#[derive(Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 #[schema(as = moodle::Submission)]
 pub struct Submission {
@@ -204,7 +204,7 @@ pub struct Submission {
     pub text: String,
 }
 
-#[derive(Serialize, ToSchema)]
+#[derive(Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 #[schema(as = moodle::Feedback)]
 pub struct Feedback {
@@ -214,7 +214,7 @@ pub struct Feedback {
     pub files: Vec<FileLink>,
 }
 
-#[derive(Serialize, ToSchema)]
+#[derive(Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 #[schema(as = moodle::Choice)]
 pub struct Choice {
@@ -232,7 +232,7 @@ pub struct Choice {
     pub unanswered: Vec<String>,
 }
 
-#[derive(Serialize, ToSchema)]
+#[derive(Serialize, Deserialize, ToSchema)]
 #[schema(as = moodle::ChoiceOption)]
 pub struct ChoiceOption {
     pub id: i64,
@@ -245,7 +245,7 @@ pub struct ChoiceOption {
     pub people: Vec<String>,
 }
 
-#[derive(Serialize, ToSchema)]
+#[derive(Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 #[schema(as = moodle::Publication)]
 pub struct Publication {
@@ -256,7 +256,7 @@ pub struct Publication {
 }
 
 /// An own file; everyone in the course sees it.
-#[derive(Serialize, ToSchema)]
+#[derive(Serialize, Deserialize, ToSchema)]
 #[schema(as = moodle::Own)]
 pub struct Own {
     /// The file id: `moodle:pub:{cmid}:{id}`.
@@ -267,7 +267,7 @@ pub struct Own {
 }
 
 /// A file everyone in the course sees.
-#[derive(Serialize, ToSchema)]
+#[derive(Serialize, Deserialize, ToSchema)]
 #[schema(as = moodle::Shared)]
 pub struct Shared {
     /// The file id: `moodle:pub:{cmid}:{id}`.
@@ -560,6 +560,23 @@ impl Moodle {
             .ok_or_else(|| not_found("Assignment"))
     }
 
+    /// An assignment with the user's submission; `course` 0 searches all courses.
+    pub async fn assignment(&self, user: UserId, cmid: i64, course: i64) -> Result<Assignment> {
+        let this = self.clone();
+        let fetch = async move {
+            let (a, name) = this.find_assignment(user, cmid, course).await?;
+            this.describe_assignment(user, &a, &name).await
+        };
+        self.stored.get(user, &cache::MOODLE_ASSIGNMENT, &cmid.to_string(), fetch).await
+    }
+
+    /// The assignment as it is after the user changed it, stored for the next read.
+    pub async fn changed_assignment(&self, user: UserId, a: &ws::Assignment, course: &str) -> Result<Assignment> {
+        let out = self.describe_assignment(user, a, course).await?;
+        self.stored.put(user, &cache::MOODLE_ASSIGNMENT, &a.cmid.to_string(), &out).await?;
+        Ok(out)
+    }
+
     pub async fn describe_assignment(&self, user: UserId, a: &ws::Assignment, course: &str) -> Result<Assignment> {
         let status = self.get(user, &ws::SubmissionStatus { assignid: a.id }).await?;
         let number = |name| a.config("file", name).parse::<i64>().ok().filter(|n| *n >= 0);
@@ -626,6 +643,12 @@ impl Moodle {
     }
 
     pub async fn choice(&self, user: UserId, cmid: i64, course: i64) -> Result<Choice> {
+        let this = self.clone();
+        let fetch = async move { this.fetch_choice(user, cmid, course).await };
+        self.stored.get(user, &cache::MOODLE_CHOICE, &cmid.to_string(), fetch).await
+    }
+
+    async fn fetch_choice(&self, user: UserId, cmid: i64, course: i64) -> Result<Choice> {
         let c = self.find_choice(user, cmid, course).await?;
         let options_query = ws::ChoiceOptions { choiceid: c.id };
         let (me, opts, results) = tokio::try_join!(self.userid(user), self.get(user, &options_query), async {
@@ -704,7 +727,7 @@ impl Moodle {
             return Err(Error::bad("Pick one option").of(Service::Moodle));
         }
 
-        let out = self.run(user, course, &ws::SubmitChoice { choiceid: c.id, responses }).await?;
+        let out = self.run(user, course, cmid, &ws::SubmitChoice { choiceid: c.id, responses }).await?;
         super::check("Choice", &out.warnings)
     }
 

@@ -177,6 +177,18 @@ async fn sync(app: &App, user: UserId) -> Result<()> {
     teams.and(moodle).and(index)
 }
 
+/// Stores the page of assignment `id`, as in [`tasks::Task::id`].
+async fn open_assignment(app: &App, user: UserId, id: &str) -> Result<()> {
+    match id.split(':').collect::<Vec<_>>()[..] {
+        ["teams", class, id] => app.ms.get(user).await?.assignment(class, id).await.map(drop),
+        ["moodle", course, cmid] => {
+            let (course, cmid) = (course.parse().unwrap_or(0), cmid.parse().unwrap_or(0));
+            app.moodle.assignment(user, cmid, course).await.map(drop)
+        }
+        _ => Ok(()),
+    }
+}
+
 /// Fills the cache with what the pages show first, so they open without waiting on the school's services.
 async fn warm(app: &App, user: UserId) {
     let ms = async {
@@ -193,8 +205,19 @@ async fn warm(app: &App, user: UserId) {
         }
         Ok(())
     };
-    let (ms, timetable, courses, tasks) = tokio::join!(ms, timetable, courses, tasks::list(app, user));
-    for r in [ms, timetable, courses, tasks.map(drop)] {
+    // Opening an assignment asks Moodle twice for seconds each, so the open ones are stored too.
+    let tasks = async {
+        let page = tasks::list(app, user).await?;
+        let open: Vec<String> =
+            page.items.into_iter().filter(|t| matches!(t.state, tasks::TaskState::Open)).map(|t| t.id).collect();
+        for ids in open.chunks(4) {
+            let opened = futures_util::future::join_all(ids.iter().map(|id| open_assignment(app, user, id))).await;
+            opened.into_iter().collect::<Result<()>>()?;
+        }
+        Ok(())
+    };
+    let (ms, timetable, courses, tasks) = tokio::join!(ms, timetable, courses, tasks);
+    for r in [ms, timetable, courses, tasks] {
         if let Err(e) = r
             && !e.is(Code::NotConnected)
         {

@@ -7,7 +7,7 @@ use bytes::{Bytes, BytesMut};
 use futures_util::{Stream, StreamExt};
 use percent_encoding::utf8_percent_encode;
 use reqwest::Method;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use url::Url;
 use utoipa::ToSchema;
@@ -28,7 +28,7 @@ const CHUNK: usize = 5 * 1024 * 1024;
 static DRIVE_ITEM: LazyLock<regex::Regex> =
     LazyLock::new(|| regex::Regex::new(r"^drives/([^/]+)/items/([^/]+)$").expect("static regex"));
 
-#[derive(Serialize, ToSchema)]
+#[derive(Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 #[schema(as = microsoft::Assignment)]
 pub struct Assignment {
@@ -45,7 +45,7 @@ pub struct Assignment {
     pub web_url: Option<String>,
 }
 
-#[derive(Serialize, ToSchema)]
+#[derive(Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 #[schema(as = microsoft::AssignmentDetail)]
 pub struct Detail {
@@ -63,7 +63,7 @@ pub struct Detail {
     pub late_allowed: Option<bool>,
 }
 
-#[derive(Serialize, ToSchema)]
+#[derive(Serialize, Deserialize, ToSchema)]
 #[schema(as = microsoft::Submission)]
 pub struct Submission {
     pub id: String,
@@ -75,7 +75,7 @@ pub struct Submission {
     pub points: Option<f64>,
 }
 
-#[derive(Serialize, ToSchema)]
+#[derive(Serialize, Deserialize, ToSchema)]
 #[schema(as = microsoft::Resource)]
 pub struct Resource {
     pub id: Option<String>,
@@ -185,6 +185,18 @@ impl Microsoft {
     }
 
     pub async fn assignment(&self, class: &str, id: &str) -> Result<Detail> {
+        let (this, class_, id_) = (self.arc(), class.to_owned(), id.to_owned());
+        let fetch = async move { this.fetch_assignment(&class_, &id_).await };
+        self.cache.get(self.user, &cache::ASSIGNMENT, &format!("{class}:{id}"), fetch).await
+    }
+
+    /// Drops the stored assignment after the user changed it, and the list that shows its status.
+    async fn changed(&self, class: &str, id: &str) -> Result<()> {
+        self.cache.drop_key(self.user, &cache::ASSIGNMENT, &format!("{class}:{id}")).await?;
+        self.cache.drop_key(self.user, &cache::ASSIGNMENTS, "").await
+    }
+
+    async fn fetch_assignment(&self, class: &str, id: &str) -> Result<Detail> {
         let path = ["classes", class, "assignments", id];
         let subs_path = ["classes", class, "assignments", id, "submissions"];
         let (classes, mut a, subs) = tokio::try_join!(
@@ -305,28 +317,33 @@ impl Microsoft {
             "displayName": item["name"],
             "fileUrl": self.graph_url(&["drives", drive, "items", item_id], None).as_str(),
         }});
-        let res = self.edu(Method::POST, &[&base[..], &["resources"]].concat(), Some(resource)).await?;
-        Ok(self.resource(&res.json_capped().await?))
+        let res = self.edu(Method::POST, &[&base[..], &["resources"]].concat(), Some(resource)).await;
+        self.changed(class, id).await?;
+        Ok(self.resource(&res?.json_capped().await?))
     }
 
     pub async fn remove_file(&self, class: &str, id: &str, resource: &str) -> Result<()> {
         let sub = self.my_submission(class, id).await?;
         let sid = sub["id"].as_str().unwrap_or_default();
-        self.edu(
-            Method::DELETE,
-            &["classes", class, "assignments", id, "submissions", sid, "resources", resource],
-            None,
-        )
-        .await?;
-        Ok(())
+        let res = self
+            .edu(
+                Method::DELETE,
+                &["classes", class, "assignments", id, "submissions", sid, "resources", resource],
+                None,
+            )
+            .await;
+        self.changed(class, id).await?;
+        res.map(drop)
     }
 
     pub async fn turn_in(&self, class: &str, id: &str, undo: bool) -> Result<()> {
         let sub = self.my_submission(class, id).await?;
         let sid = sub["id"].as_str().unwrap_or_default();
         let action = if undo { "unsubmit" } else { "submit" };
-        self.edu(Method::POST, &["classes", class, "assignments", id, "submissions", sid, action], None).await?;
-        self.cache.drop_key(self.user, &cache::ASSIGNMENTS, "").await
+        let res =
+            self.edu(Method::POST, &["classes", class, "assignments", id, "submissions", sid, action], None).await;
+        self.changed(class, id).await?;
+        res.map(drop)
     }
 
     /// The SharePoint page of a Graph drive item (how assignment files are stored).

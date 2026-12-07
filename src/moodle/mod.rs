@@ -309,14 +309,17 @@ impl Moodle {
         Ok(moodle::ws::parse::<F>(&body)?)
     }
 
-    /// Calls that change something in `course` skip the cache and drop the stored answers they make wrong.
-    async fn run<F: Function>(&self, user: UserId, course: i64, f: &F) -> Result<F::Output> {
+    /// Calls that change something of activity `cmid` in `course` skip the cache and drop the stored answers they
+    /// make wrong.
+    async fn run<F: Function>(&self, user: UserId, course: i64, cmid: i64, f: &F) -> Result<F::Output> {
         let out = self.with_token(user, |token| async move { self.client.call(&token, f).await }).await;
         self.refresh(user);
         let id = course.to_string();
         self.stored.drop_key(user, &cache::MOODLE_COURSE, &id).await?;
         self.stored.drop_key(user, &cache::MOODLE_GRADES, &id).await?;
         self.stored.drop_key(user, &cache::MOODLE_TASKS, "").await?;
+        self.stored.drop_key(user, &cache::MOODLE_ASSIGNMENT, &cmid.to_string()).await?;
+        self.stored.drop_key(user, &cache::MOODLE_CHOICE, &cmid.to_string()).await?;
         out
     }
 

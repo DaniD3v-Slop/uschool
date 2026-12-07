@@ -84,8 +84,7 @@ async fn assignment(
     Path(cmid): Path<i64>,
     Query(q): Query<CourseQuery>,
 ) -> Result<Json<Assignment>> {
-    let (a, course) = app.moodle.find_assignment(user, cmid, q.course).await?;
-    Ok(Json(app.moodle.describe_assignment(user, &a, &course).await?))
+    Ok(Json(app.moodle.assignment(user, cmid, q.course).await?))
 }
 
 /// Files to add are ids from `POST /api/v1/uploads`; files to remove are names. Without `text`, the online text
@@ -120,7 +119,7 @@ async fn change_submission(
     let taken = app.uploads.take(user, &change.add).await?;
     m.save_submission(user, &a, &taken, &change.remove, change.text).await?;
     Uploads::remove(&taken).await;
-    Ok(Json(m.describe_assignment(user, &a, &course).await?))
+    Ok(Json(m.changed_assignment(user, &a, &course).await?))
 }
 
 /// Hands the draft in for grading.
@@ -138,7 +137,7 @@ async fn submit(
 ) -> Result<Json<Assignment>> {
     let (a, course) = app.moodle.find_assignment(user, cmid, q.course).await?;
     app.moodle.submit_for_grading(user, &a).await?;
-    Ok(Json(app.moodle.describe_assignment(user, &a, &course).await?))
+    Ok(Json(app.moodle.changed_assignment(user, &a, &course).await?))
 }
 
 #[utoipa::path(
