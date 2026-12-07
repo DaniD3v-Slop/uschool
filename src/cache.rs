@@ -39,16 +39,17 @@ const fn kind(service: &'static str, name: &'static str, secs: u64) -> Kind {
 }
 
 const MINUTE: u64 = 60;
-const DAY: u64 = 24 * 60 * MINUTE;
+const HOUR: u64 = 60 * MINUTE;
+const DAY: u64 = 24 * HOUR;
 
 pub const ME: Kind = kind("microsoft", "me", 30 * DAY);
 pub const NAMES: Kind = kind("microsoft", "names", 30 * DAY);
 pub const CHAT_MEMBERS: Kind = kind("microsoft", "chat-members", DAY);
 pub const TEAMS: Kind = kind("microsoft", "teams", DAY);
-pub const MAIL: Kind = kind("microsoft", "mail", 0);
-pub const ASSIGNMENTS: Kind = kind("microsoft", "assignments", 0);
-pub const MOODLE_COURSES: Kind = kind("moodle", "courses", 0);
-pub const MOODLE_TASKS: Kind = kind("moodle", "tasks", 0);
+pub const MAIL: Kind = kind("microsoft", "mail", MINUTE);
+pub const ASSIGNMENTS: Kind = kind("microsoft", "assignments", 5 * MINUTE);
+pub const MOODLE_COURSES: Kind = kind("moodle", "courses", HOUR);
+pub const MOODLE_TASKS: Kind = kind("moodle", "tasks", 5 * MINUTE);
 pub const UNTIS_WEEK: Kind = kind("untis", "week", MINUTE);
 pub const UNTIS_ELEMENTS: Kind = kind("untis", "elements", DAY);
 

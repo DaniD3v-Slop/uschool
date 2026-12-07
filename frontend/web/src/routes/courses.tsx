@@ -73,9 +73,9 @@ function CourseList({ path, className }: { path: string; className?: string }) {
   const chats = useQuery(q.chats())
   const items = useMemo(() => courses.data?.items ?? [], [courses.data])
   const moodle = items.filter((c) => c.source === 'moodle')
-  // Every Moodle course is read as soon as the tab opens: it opens without waiting and the search covers its files.
-  const contents = useQueries({ queries: moodle.map((c) => moodleQ.course(moodleId(c))) })
   const [term, setTerm] = useState('')
+  // The filter covers the files of every Moodle course, so they are read once someone types.
+  const contents = useQueries({ queries: moodle.map((c) => ({ ...moodleQ.course(moodleId(c)), enabled: term.trim() !== '' })) })
   const [open, setOpen] = useState<Set<string>>(new Set())
   const navigate = useNavigate()
   const t = term.trim().toLowerCase()

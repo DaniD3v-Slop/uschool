@@ -242,7 +242,7 @@ async fn cached_lists_say_their_age_and_answer_if_none_match() {
     let res = s.get("/api/v1/tasks").await;
     assert_eq!(res.status(), 200);
     let header = |name: &str| res.headers()[name].to_str().unwrap().to_owned();
-    assert_eq!((header("age"), header("cache-control")), ("0".into(), "private, no-cache, max-age=0".into()));
+    assert_eq!((header("age"), header("cache-control")), ("0".into(), "private, no-cache, max-age=300".into()));
     let tag = header("etag");
     assert_eq!(asked().await, 1);
 
