@@ -226,7 +226,7 @@ impl Search {
 
         // The hashes of the nearest texts; without vectors, or when the embedder fails, none.
         let near = match &self.vectors {
-            Some(v) if !query.is_empty() => v.nearest(&self.db, &words).await.unwrap_or_else(|e| {
+            Some(v) if !query.is_empty() => v.nearest(&self.db, user, &words).await.unwrap_or_else(|e| {
                 tracing::warn!("search vectors: {e}");
                 vec![]
             }),

@@ -11,7 +11,7 @@ use tokio::sync::{Notify, watch};
 use url::Url;
 
 use crate::{
-    db::Db,
+    db::{Db, UserId},
     error::{Error, Result},
     microsoft::join,
 };
@@ -22,7 +22,7 @@ const DIMS: usize = 1024;
 /// Texts per embedding request.
 const BATCH: usize = 32;
 
-/// The nearest texts of all users a query reads; the user's own come out of them.
+/// The nearest texts of the user a query reads.
 const NEAREST: i64 = 400;
 
 /// The hash and text of every text with words, from both tables.
@@ -145,20 +145,23 @@ impl Vectors {
         Ok(out.into_iter().map(Vector::from).collect())
     }
 
-    /// The hashes of the texts nearest to `q`, nearest first.
-    pub async fn nearest(&self, db: &Db, q: &str) -> Result<Vec<Vec<u8>>> {
+    /// The hashes of the user's texts nearest to `q`, nearest first.
+    pub async fn nearest(&self, db: &Db, user: UserId, q: &str) -> Result<Vec<Vec<u8>>> {
         let model = &self.model;
         // Behind a batch of a running pass it waits: then the words alone answer.
         let v = self.embed(&[q], Some(Duration::from_secs(2))).await?.remove(0);
         let mut c = db.conn().await?;
         let tx = c.transaction().await?;
         // The index even while the table is small, and as many candidates as hashes asked for. The scan goes on past
-        // the vectors of other models until it has that many of `model`.
+        // the vectors of other models and other users' texts until it has that many.
         tx.batch_execute(
             "SET LOCAL hnsw.ef_search = 400; SET LOCAL hnsw.iterative_scan = relaxed_order; SET LOCAL enable_seqscan = off",
         )
         .await?;
-        let sql = "SELECT hash FROM embeddings WHERE model = $3 ORDER BY v <=> $1 LIMIT $2";
-        Ok(tx.query(sql, &[&v, &NEAREST, &model]).await?.iter().map(|r| r.get(0)).collect())
+        let sql = "SELECT hash FROM embeddings WHERE model = $3 AND hash IN (
+                       SELECT c.hash FROM chunks c JOIN items i ON i.doc_id = c.doc_id WHERE i.user_id = $4
+                       UNION ALL SELECT hash FROM book_pages WHERE user_id = $4)
+                   ORDER BY v <=> $1 LIMIT $2";
+        Ok(tx.query(sql, &[&v, &NEAREST, &model, &user]).await?.iter().map(|r| r.get(0)).collect())
     }
 }
