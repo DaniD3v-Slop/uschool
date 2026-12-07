@@ -22,6 +22,7 @@ import { hueOf, tint } from '@/lib/subjects'
 import { useTeachers } from '@/lib/teachers'
 import type { Card, Message } from '@/lib/types'
 import { cn } from '@/lib/utils'
+import { useSetting } from '@/lib/settings'
 
 export function ConversationPage() {
   const { id } = useParams({ from: '/shell/chats/$id' })
@@ -59,14 +60,7 @@ function Conversation({
     ? (tasks.data?.items ?? []).filter((t) => t.course.id === `teams:${channelTab.teamId}` && isOpen(t)).length
     : 0
   // open by default only where it fits next to the posts
-  const [panel, setPanel] = useState(() => {
-    const v = localStorage.getItem('tm-class-panel')
-    return v === null ? matchMedia('(min-width: 1024px)').matches : v === '1'
-  })
-  const togglePanel = (v: boolean) => {
-    localStorage.setItem('tm-class-panel', v ? '1' : '0')
-    setPanel(v)
-  }
+  const [panel, togglePanel] = useSetting('class-panel', matchMedia('(min-width: 1024px)').matches)
   const showPanel = !!channelTab?.teamId && panel
   const [older, setOlder] = useState<Message[]>([])
   const [cursor, setCursor] = useState<string | null | undefined>(undefined)

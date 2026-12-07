@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef } from 'react'
 import { closestCenter, DndContext, MouseSensor, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core'
 import { arrayMove, SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { Link, Outlet, useRouterState } from '@tanstack/react-router'
@@ -10,6 +10,7 @@ import { navKey, useGlobalShortcuts } from '@/components/Shortcuts'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { Kbd, useShortcutKeys } from '@/lib/shortcuts'
 import { q } from '@/lib/query'
+import { useSetting } from '@/lib/settings'
 import { indexing } from '@/lib/searchStatus'
 import { useServerEvents } from '@/lib/serverEvents'
 import type { Chat } from '@/lib/types'
@@ -35,39 +36,22 @@ const SHORTCUTS = 'shortcuts'
 const GAP = 'gap'
 const rail = [...nav.slice(0, -1).map((p) => p.to as string), GAP, SHORTCUTS, '/settings']
 
-/** The rail in the order dragged into in this browser, so a phone keeps its own pages' order; ids no longer in it are skipped. */
+/** The rail in the order dragged into; ids no longer in it are skipped. */
 function useNav() {
-  const [order, setOrder] = useState<string[]>(() => {
-    try {
-      return JSON.parse(localStorage.getItem(ORDER) ?? '[]')
-    } catch {
-      return []
-    }
-  })
+  const [order, setOrder] = useSetting<string[]>(ORDER, [])
   // entries not dragged yet keep their place after the dragged ones
   const rank = (id: string) => (order.includes(id) ? order.indexOf(id) : order.length + rail.indexOf(id))
   const ids = [...rail].sort((a, b) => rank(a) - rank(b))
   const items = ids.flatMap((id) => nav.filter((p) => p.to === id))
-  const save = (ids: string[]) => {
-    localStorage.setItem(ORDER, JSON.stringify(ids))
-    setOrder(ids)
-  }
-  return { ids, items, save }
+  return { ids, items, save: setOrder }
 }
 
 const WIDE = 'nav:wide'
 const NARROW_PX = 56
 const WIDE_PX = 184
 
-/** The rail shows icons only or icons with labels; dragging its edge snaps to the nearer one, kept in this browser. */
-function useWide() {
-  const [wide, setWide] = useState(() => localStorage.getItem(WIDE) === '1')
-  const snap = (w: boolean) => {
-    localStorage.setItem(WIDE, w ? '1' : '0')
-    setWide(w)
-  }
-  return [wide, snap] as const
-}
+/** The rail shows icons only or icons with labels; dragging its edge snaps to the nearer one. */
+const useWide = () => useSetting(WIDE, false)
 
 /** The gap itself can't be picked up, only dropped beside. */
 function Draggable({ id, children }: { id: string; children?: React.ReactNode }) {

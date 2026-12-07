@@ -2200,6 +2200,62 @@
         }
       }
     },
+    "/api/v1/settings": {
+      "get": {
+        "summary": "All of the user's settings by key.",
+        "operationId": "settings",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": {},
+                  "propertyNames": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ErrorBody"
+          }
+        }
+      }
+    },
+    "/api/v1/settings/{key}": {
+      "put": {
+        "summary": "Sets a setting; null removes it.",
+        "operationId": "set",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Saved"
+          },
+          "default": {
+            "$ref": "#/components/responses/ErrorBody"
+          }
+        }
+      }
+    },
     "/api/v1/subjects": {
       "get": {
         "summary": "The subjects and the WebUntis codes to link.",

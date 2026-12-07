@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { clsx, type ClassValue } from 'clsx'
 import { twMerge } from 'tailwind-merge'
+import { useSetting } from './settings'
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs))
@@ -21,19 +22,8 @@ export function mainChannel<T extends { original: string }>(channels: T[]): T | 
   return channels.find((c) => c.original === 'General' || c.original === 'Allgemein') ?? channels[0]
 }
 
-/** Whether something is unfolded, kept in this browser under `tm-open:{key}`; `initial` until first changed. */
-export function useStoredOpen(key: string, initial: boolean) {
-  const item = `tm-open:${key}`
-  const [open, setOpen] = useState(() => {
-    const v = localStorage.getItem(item)
-    return v === null ? initial : v === '1'
-  })
-  const set = (v: boolean) => {
-    localStorage.setItem(item, v ? '1' : '0')
-    setOpen(v)
-  }
-  return [open, set] as const
-}
+/** Whether something is unfolded, kept as setting `open:{key}`; `initial` until first changed. */
+export const useStoredOpen = (key: string, initial: boolean) => useSetting(`open:${key}`, initial)
 
 /** A text tab that switches a list's filter or a page's view; the chosen one is underlined. */
 export const tabClass = (active: boolean) =>

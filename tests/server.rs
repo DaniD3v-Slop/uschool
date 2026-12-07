@@ -202,3 +202,21 @@ async fn responses_carry_the_security_headers() {
     let plain = server(&["--public-url", "http://localhost:8788"]).await;
     assert_eq!(header(&plain.get("/healthz").await, "strict-transport-security"), "");
 }
+
+#[tokio::test]
+async fn settings_are_set_listed_and_removed() {
+    let s = server(&[]).await;
+    let put = |key: &str, body| json("PUT", &format!("/api/v1/settings/{key}"), body);
+    let all = async || body_json(s.get("/api/v1/settings").await).await;
+
+    assert_eq!(s.send(put("nav-order", json!(["mail", "chats"]))).await.status(), 204);
+    assert_eq!(s.send(put("book-page:12", json!(7))).await.status(), 204);
+    assert_eq!(s.send(put("book-page:12", json!(8))).await.status(), 204);
+    assert_eq!(all().await, json!({"nav-order": ["mail", "chats"], "book-page:12": 8}));
+
+    assert_eq!(s.send(put("nav-order", Value::Null)).await.status(), 204);
+    assert_eq!(all().await, json!({"book-page:12": 8}));
+
+    assert_eq!(s.send(put("Bad%20key", json!(1))).await.status(), 400);
+    assert_eq!(s.send(put("big", json!("x".repeat(5000)))).await.status(), 400);
+}

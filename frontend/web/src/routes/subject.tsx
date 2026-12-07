@@ -26,6 +26,7 @@ import { isoDay, names, oddParts, useComing, type Block } from '@/lib/timetable'
 import { cn } from '@/lib/utils'
 import { useOpenChat } from './chats'
 import { courseLink } from './courses'
+import { settingsQ } from '@/lib/settings'
 
 const weekday = new Intl.DateTimeFormat('en-GB', { weekday: 'short' })
 
@@ -255,7 +256,8 @@ function Teachers({ s }: { s: Subject }) {
 
 /** The page a book was last read at, with its chapter from the book's contents. */
 function useReading(ids: number[]) {
-  const at = ids.map((id) => ({ id, page: Number(localStorage.getItem(lastPageKey(id))) })).filter((b) => b.page > 1)
+  const settings = useQuery(settingsQ).data
+  const at = ids.map((id) => ({ id, page: Number(settings?.[lastPageKey(id)]) })).filter((b) => b.page > 1)
   const books = useQueries({ queries: at.map((b) => ({ queryKey: ['book', 'read', b.id], queryFn: () => booksApi.book(b.id), staleTime: 10 * 60_000 })) })
   return new Map(
     at.map((b, i) => {

@@ -16,6 +16,7 @@ import type { Channel, Course } from '@/lib/types'
 import { subjectTint, useSubjectIndex } from '@/lib/subjects'
 import { cn, mainChannel } from '@/lib/utils'
 import { Heading, HitRow, type Hit } from '@/routes/moodle'
+import { saveSetting, setting } from '@/lib/settings'
 
 const detailPath = /^\/(teams|moodle)\/[^/]+/
 
@@ -50,7 +51,7 @@ export function NoCourse() {
   const courses = useQuery(q.courses())
   const navigate = useNavigate()
   const items = courses.data?.items ?? []
-  const last = localStorage.getItem(LAST)
+  const last = setting<string>(LAST)
   const first = items.find((c) => c.id === last && courseLink(c)) ?? items.find((c) => !c.hidden && courseLink(c))
   useEffect(() => {
     const to = first && courseLink(first)
@@ -95,7 +96,7 @@ function CourseList({ path, className }: { path: string; className?: string }) {
   // the open course is the one to come back to, and its team starts expanded
   useEffect(() => {
     if (!active) return
-    localStorage.setItem(LAST, active)
+    if (setting(LAST) !== active) saveSetting(LAST, active)
     if (active.startsWith('teams:')) setOpen((s) => (s.has(active) ? s : new Set(s).add(active)))
   }, [active])
 

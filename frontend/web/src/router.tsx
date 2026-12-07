@@ -2,6 +2,8 @@ import type { MailSearch } from '@/routes/mail'
 import { createRootRoute, createRoute, createRouter, lazyRouteComponent, Outlet, redirect } from '@tanstack/react-router'
 import { AppShell } from '@/components/AppShell'
 import { RouteError } from '@/components/ErrorView'
+import { queryClient } from '@/lib/query'
+import { settingsQ } from '@/lib/settings'
 
 const rootRoute = createRootRoute({ component: Outlet })
 
@@ -26,7 +28,13 @@ const consentRoute = createRoute({
   component: lazyRouteComponent(() => import('@/routes/consent'), 'ConsentPage'),
 })
 
-const shellRoute = createRoute({ getParentRoute: () => rootRoute, id: 'shell', component: AppShell })
+// The rail and the pages start from the user's settings, so nothing jumps once they arrive.
+const shellRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  id: 'shell',
+  component: AppShell,
+  loader: () => queryClient.ensureQueryData(settingsQ).catch(() => undefined),
+})
 
 const indexRoute = createRoute({
   getParentRoute: () => shellRoute,

@@ -28,6 +28,7 @@ import {
 } from '@/lib/books'
 import { cn } from '@/lib/utils'
 import { useDebounced } from '@/lib/utils'
+import { saveSetting, setting } from '@/lib/settings'
 
 const activeBook = (path: string) => {
   const m = path.match(/^\/books\/(\d+)/)
@@ -53,7 +54,7 @@ export function BooksLayout() {
 export function NoBook() {
   const shelf = useQuery(booksQ.shelf())
   const navigate = useNavigate()
-  const last = Number(localStorage.getItem(LAST))
+  const last = Number(setting(LAST))
   const known = shelf.data?.books.some((b) => b.id === last)
   useEffect(() => {
     if (known && matchMedia('(min-width: 768px)').matches) void navigate({ to: '/books/$bookId', params: { bookId: String(last) }, replace: true })
@@ -235,13 +236,15 @@ function useZoom(
   column: React.RefObject<HTMLDivElement | null>,
   pageEls: React.RefObject<Map<number, HTMLDivElement>>,
 ) {
-  const [zoom, setZoomState] = useState(() => clampZoom(Number(localStorage.getItem('books:zoom')) || 1))
+  const [zoom, setZoomState] = useState(() => clampZoom(Number(setting('books:zoom')) || 1))
   const zoomRef = useRef(zoom)
   zoomRef.current = zoom
   const anchor = useRef<Anchor | null>(null)
   const live = useRef<{ anchor: Anchor | null; scale: number; timer: number } | null>(null)
 
-  useEffect(() => localStorage.setItem('books:zoom', String(zoom)), [zoom])
+  useEffect(() => {
+    if (zoom !== (Number(setting('books:zoom')) || 1)) saveSetting('books:zoom', zoom)
+  }, [zoom])
 
   const anchorAt = (cx: number, cy: number): Anchor | null => {
     let best: HTMLElement | null = null
@@ -399,7 +402,9 @@ function Reader({ bookId }: { bookId: string }) {
   const { zoom, setZoom, smaller, larger } = useZoom(root, columnRef, pageEls)
   const viewWidth = useWidth(root)
 
-  useEffect(() => localStorage.setItem(LAST, String(id)), [id])
+  useEffect(() => {
+    if (setting(LAST) !== id) saveSetting(LAST, id)
+  }, [id])
   useEffect(() => {
     setTerm(q ?? '')
     if (q) setPanel('search')
@@ -442,7 +447,7 @@ function Reader({ bookId }: { bookId: string }) {
     const key = `${id}:${p ?? ''}`
     if (started.current === key) return
     started.current = key
-    const target = p ?? Number(localStorage.getItem(lastPageKey(id)))
+    const target = p ?? Number(setting(lastPageKey(id)))
     if (p ? target >= 1 : target > 1) requestAnimationFrame(() => goTo(Math.min(target, pages.length)))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, p, pages.length])
@@ -460,7 +465,7 @@ function Reader({ bookId }: { bookId: string }) {
           const r = el.getBoundingClientRect()
           if (r.top <= mark && r.bottom > mark) {
             setCurrent(n)
-            localStorage.setItem(lastPageKey(id), String(n))
+            if (setting(lastPageKey(id)) !== n) saveSetting(lastPageKey(id), n)
             break
           }
         }

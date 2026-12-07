@@ -21,6 +21,7 @@ pub mod oauth;
 pub mod openapi;
 pub mod prefs;
 pub mod search;
+pub mod settings;
 pub mod store;
 pub mod subjects;
 pub mod tasks;
@@ -131,6 +132,7 @@ pub fn router(app: App) -> Router {
         .merge(account::routes())
         .merge(connections::routes())
         .merge(prefs::routes())
+        .merge(settings::routes())
         .merge(microsoft::routes::routes())
         .merge(untis::routes::routes())
         .merge(moodle::routes::routes())
