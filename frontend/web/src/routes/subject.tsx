@@ -19,7 +19,7 @@ import { isoDay, merged, mondayIn, timetableQ, type Lesson } from '@/lib/timetab
 import { TaskList } from '@/components/TaskList'
 import { worthDoing } from '@/lib/tasks'
 import { courseLink } from './courses'
-import { Editor, useParts } from './subjects'
+import { Editor, useParts } from '@/components/SubjectEditor'
 import { Teachers } from '@/components/Teachers'
 
 const when = new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })
