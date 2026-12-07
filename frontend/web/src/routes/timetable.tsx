@@ -60,14 +60,6 @@ function useNow() {
   return now
 }
 
-/** 7 -> "7 min", 65 -> "1 h 5 min", 3000 -> "2 days" */
-function span(min: number) {
-  if (min < 60) return `${min} min`
-  if (min < 24 * 60) return `${Math.floor(min / 60)} h${min % 60 ? ` ${min % 60} min` : ''}`
-  const days = Math.round(min / (24 * 60))
-  return days === 1 ? '1 day' : `${days} days`
-}
-
 /** Lessons of one day side by side where they overlap, as column index and count. */
 function lanes(lessons: Lesson[]) {
   const overlap = (a: Lesson, b: Lesson) => a.start < b.end && b.start < a.end
@@ -91,18 +83,6 @@ function useHue() {
     const subject = code ? index.untis(code) : undefined
     return { hue: subject ? hueOf(subject) : hueOf({ name: code || '?', hue: null }), subject }
   }
-}
-
-function NextLesson({ lessons, now }: { lessons: Lesson[]; now: Date }) {
-  const next = lessons.find((s) => !cancelled(s) && startOf(s) > now)
-  if (!next) return null
-  const min = Math.max(1, Math.ceil((startOf(next).getTime() - now.getTime()) / 60_000))
-  return (
-    <p className="truncate text-sm text-muted-foreground">
-      <span className="text-foreground">{next.subject || title(next)}</span> in <span className="font-mono text-primary">{span(min)}</span>
-      {next.rooms.length > 0 && <>, {names(next.rooms)}</>}
-    </p>
-  )
 }
 
 function Deadline({ t }: { t: Task }) {
@@ -492,7 +472,6 @@ export function TimetablePage() {
               </Button>
             </KeyTip>
           </div>
-          {own && <NextLesson lessons={lessons} now={now} />}
         </header>
 
         <nav className="flex gap-4 pb-2 md:hidden">
