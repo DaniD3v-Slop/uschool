@@ -1,96 +1,120 @@
-// One subject's page (AI-written): its lessons, exams, homework, open work, attendance, courses and books in one place.
+// One subject as a room (AI-written): its next lesson on the cover, what is due, its lessons, teachers, courses,
+// books and the mail its teachers sent; the subject itself is edited in place.
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useParams } from '@tanstack/react-router'
-import { Section } from '@/components/Section'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { BookOpen, ChevronLeft, Pencil } from 'lucide-react'
+import { Loader2, Pencil } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { ErrorView } from '@/components/ErrorView'
+import { Row } from '@/components/PrefList'
+import { Section } from '@/components/Section'
+import { Editor, useParts } from '@/components/SubjectEditor'
+import { TaskList } from '@/components/TaskList'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { absencesQ, clock } from '@/lib/absences'
 import { errorText } from '@/lib/api'
-import { booksQ } from '@/lib/books'
+import { booksQ, fold } from '@/lib/books'
+import { shortTime } from '@/lib/format'
 import { courseTitle } from '@/lib/moodle'
 import { q } from '@/lib/query'
 import { Kbd, useShortcutList } from '@/lib/shortcuts'
 import { hueOf, subjectsApi, subjectsQ, tint, type Subject } from '@/lib/subjects'
-import { isoDay, merged, mondayIn, timetableQ, type Lesson } from '@/lib/timetable'
-import { TaskList } from '@/components/TaskList'
 import { worthDoing } from '@/lib/tasks'
+import { useTeachers } from '@/lib/teachers'
+import { isoDay, names, useComing, type Lesson } from '@/lib/timetable'
+import { cn } from '@/lib/utils'
+import { useOpenChat } from './chats'
 import { courseLink } from './courses'
-import { Editor, useParts } from '@/components/SubjectEditor'
-import { Teachers } from '@/components/Teachers'
 
-const when = new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })
-const day = (iso: string) => when.format(new Date(`${iso}T12:00`))
+const weekday = new Intl.DateTimeFormat('en-GB', { weekday: 'short' })
+const dayMonth = (iso: string) => `${weekday.format(new Date(`${iso}T12:00`))} ${iso.slice(8, 10)}.${iso.slice(5, 7)}.`
 
-
-/** The subject's next lessons of this and the next week, from the own timetable. */
-function Lessons({ s }: { s: Subject }) {
-  const now = new Date()
-  // on a weekend the coming two weeks
-  const first = now.getDay() % 6 === 0 ? 1 : 0
-  const weeks = [useQuery(timetableQ.week('me', 0, mondayIn(first))), useQuery(timetableQ.week('me', 0, mondayIn(first + 1)))]
-  const today = isoDay(now)
-  const minute = now.getHours() * 60 + now.getMinutes()
-  const mine = (l: Lesson) => s.untis.includes(l.subject) && (l.date > today || (l.date === today && l.end > minute))
-  const lessons = merged(weeks.flatMap((w) => w.data?.lessons ?? []).filter(mine))
-  if (weeks.some((w) => w.isPending)) return <Skeleton className="h-16 rounded-lg" />
-  if (!lessons.length) return <p className="text-sm text-muted-foreground">No lessons in the next two weeks</p>
-  return (
-    <ul className="space-y-1 text-sm">
-      {lessons.slice(0, 6).map((l) => (
-        <li key={`${l.date}${l.start}${l.subject}`} className="flex gap-3">
-          <span className="w-28 shrink-0 text-muted-foreground">{day(l.date)}</span>
-          <span className="w-24 shrink-0 font-mono">
-            {clock(l.start)}–{clock(l.end)}
-          </span>
-          <span className={l.state === 'cancelled' ? 'text-muted-foreground line-through' : ''}>
-            {l.subject} {l.rooms.map((r) => r.name).join(', ')} · {l.teachers.map((t) => t.name).join(', ')}
-          </span>
-          {l.state !== 'normal' && <span className="text-amber-400">{l.state === 'cancelled' ? 'Cancelled' : l.note || l.state}</span>}
-        </li>
-      ))}
-    </ul>
-  )
+/** Today, Tomorrow, else the weekday and date. */
+function dayName(iso: string) {
+  const d = new Date()
+  if (iso === isoDay(d)) return 'Today'
+  d.setDate(d.getDate() + 1)
+  return iso === isoDay(d) ? 'Tomorrow' : dayMonth(iso)
 }
 
 export function SubjectPage() {
   const { id } = useParams({ from: '/shell/subjects/$id' })
   const subjects = useQuery(subjectsQ.list())
-  const { parts } = useParts()
-  const courses = useQuery(q.courses())
-  const tasks = useQuery(q.tasks())
-  const books = useQuery(booksQ.shelf())
-  const agenda = useQuery(absencesQ.agenda())
-  const attendance = useQuery(absencesQ.attendance())
-  const qc = useQueryClient()
-  const navigate = useNavigate()
+  const s = subjects.data?.subjects.find((x) => String(x.id) === id)
+  if (subjects.isError) return <ErrorView error={subjects.error} retry={() => void subjects.refetch()} />
+  if (subjects.isPending) return <Skeleton className="m-6 h-40 rounded-lg" />
+  if (!s) return <p className="p-10 text-center text-muted-foreground">There is no such subject</p>
+  return <Room key={s.id} s={s} long={subjects.data.untis.find((c) => s.untis.includes(c.code))?.name} />
+}
+
+function Room({ s, long }: { s: Subject; long?: string }) {
+  const coming = useComing()
+  const lessons = coming.lessons.filter((l) => s.untis.includes(l.subject))
   const [editing, setEditing] = useState(false)
+  const navigate = useNavigate()
   useShortcutList([
     { keys: 'e', label: 'Edit the subject', run: () => setEditing((x) => !x) },
     { keys: 'u', label: 'All subjects', run: () => void navigate({ to: '/subjects' }) },
   ])
 
+  return (
+    <div className="tm-scroll h-full overflow-y-auto" style={tint(hueOf(s))}>
+      <header className="bg-(--subject-bg) px-4 pt-7 pb-6 md:px-8">
+        <div className="mx-auto max-w-5xl">
+          <div className="flex flex-wrap items-baseline gap-x-6 gap-y-2">
+            <h1 className="text-3xl font-semibold tracking-tight text-(--subject-text)">{s.name}</h1>
+            {lessons[0] && <Next l={lessons[0]} />}
+            <Button variant="ghost" size="sm" className="ml-auto self-center" onClick={() => setEditing(!editing)} aria-expanded={editing}>
+              <Pencil /> Edit <Kbd keys="e" className="ml-1 max-md:hidden" />
+            </Button>
+          </div>
+          {long && fold(long) !== fold(s.name) && <p className="mt-1 text-sm text-(--subject-text)/80">{long}</p>}
+        </div>
+      </header>
+
+      {editing && <Edit s={s} done={() => setEditing(false)} />}
+
+      <div className="mx-auto grid max-w-5xl gap-x-12 gap-y-10 px-4 py-8 md:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] md:px-8">
+        <Main s={s} />
+        <aside className="space-y-10">
+          <Section title="Lessons">
+            <Lessons s={s} lessons={lessons} pending={coming.pending} />
+          </Section>
+          <Teachers s={s} />
+          <CoursesAndBooks s={s} />
+        </aside>
+      </div>
+    </div>
+  )
+}
+
+/** The next lesson as one line on the cover: day, time, room, teachers. */
+function Next({ l }: { l: Lesson }) {
+  const teachers = useTeachers()
+  const now = new Date()
+  const running = l.date === isoDay(now) && l.start <= now.getHours() * 60 + now.getMinutes()
+  return (
+    <p className="order-last flex w-full flex-wrap items-baseline gap-x-3 text-sm text-(--subject-text) md:order-none md:w-auto" aria-label="Next lesson">
+      <span>{running ? 'Now' : dayName(l.date)}</span>
+      <span className="font-mono text-lg font-medium">{clock(l.start)}</span>
+      <span className="font-mono">{names(l.rooms)}</span>
+      <span>{l.teachers.map((t) => teachers.get(t.name)?.name ?? t.name).join(', ')}</span>
+    </p>
+  )
+}
+
+/** The editor under the cover; saving or deleting refreshes the subjects. */
+function Edit({ s, done }: { s: Subject; done: () => void }) {
+  const subjects = useQuery(subjectsQ.list())
+  const { parts } = useParts()
+  const qc = useQueryClient()
+  const navigate = useNavigate()
   const list = subjects.data?.subjects ?? []
-  const s = list.find((x) => String(x.id) === id)
-  if (subjects.isError) return <ErrorView error={subjects.error} retry={() => void subjects.refetch()} />
-  if (subjects.isPending) return <Skeleton className="m-6 h-40 rounded-lg" />
-  if (!s) return <p className="p-10 text-center text-muted-foreground">No such subject</p>
-
-  const today = isoDay(new Date())
-  const exams = (agenda.data?.agenda.exams ?? []).filter((e) => s.untis.includes(e.subject) && e.date >= today)
-  const homework = (agenda.data?.agenda.homework ?? []).filter((h) => s.untis.includes(h.subject) && !h.completed && h.due >= today)
-  const work = (tasks.data?.items ?? []).filter((t) => s.courses.includes(t.course.id) && worthDoing(t))
-  const stats = (attendance.data?.subjects ?? []).filter((r) => r.subject === s.name || s.untis.includes(r.subject))
-  const ownCourses = (courses.data?.items ?? []).filter((c) => s.courses.includes(c.id))
-  const ownBooks = (books.data?.books ?? []).filter((b) => s.books.includes(String(b.id)))
-
   const run = async (action: () => Promise<unknown>, after?: () => void) => {
     try {
       await action()
-      setEditing(false)
+      done()
       after?.()
       await qc.invalidateQueries({ queryKey: ['subjects'] })
       await qc.invalidateQueries({ queryKey: ['absences', 'attendance'] })
@@ -98,63 +122,78 @@ export function SubjectPage() {
       toast.error(errorText(e))
     }
   }
+  return (
+    <div className="mx-auto max-w-5xl px-4 pt-6 md:px-8">
+      <Editor
+        value={{ name: s.name, hue: hueOf(s), untis: s.untis, courses: s.courses, books: s.books, hidden: s.hidden }}
+        parts={parts}
+        owner={(p) => list.find((o) => o.id !== s.id && o[p.kind].includes(p.key))}
+        onSave={(v) => run(() => subjectsApi.update(s.id, v))}
+        onDelete={() => run(() => subjectsApi.remove(s.id), () => void navigate({ to: '/subjects' }))}
+        onCancel={done}
+      />
+    </div>
+  )
+}
+
+/** What is due, coming exams and the teachers' mail; empty parts say so in one line below. */
+function Main({ s }: { s: Subject }) {
+  const tasks = useQuery(q.tasks())
+  const agenda = useQuery(absencesQ.agenda())
+  const inbox = useInfiniteQuery(q.mailList('inbox', ''))
+  const teachers = useTeachers()
+  const today = isoDay(new Date())
+
+  const homework = (agenda.data?.agenda.homework ?? []).filter((h) => s.untis.includes(h.subject) && !h.completed && h.due >= today)
+  const exams = (agenda.data?.agenda.exams ?? []).filter((e) => s.untis.includes(e.subject) && e.date >= today)
+  const work = (tasks.data?.items ?? []).filter((t) => s.courses.includes(t.course.id) && worthDoing(t))
+  const addresses = new Set(
+    teachers.codes
+      .filter((c) => teachers.subject(c)?.id === s.id)
+      .map((c) => teachers.get(c)?.address?.toLowerCase())
+      .filter(Boolean),
+  )
+  const mail = (inbox.data?.pages[0]?.messages ?? []).filter((m) => addresses.has(m.from.address.toLowerCase())).slice(0, 8)
+
+  const loading = tasks.isPending || agenda.isPending
+  const todo = homework.length + work.filter((t) => !t.hidden).length
+  const quiet = [!loading && !todo && 'Nothing to do.', inbox.data && !mail.length && 'No mail from its teachers in the inbox.'].filter(Boolean).join(' ')
 
   return (
-    <div className="tm-scroll mx-auto h-full max-w-3xl overflow-y-auto px-4 pb-10" style={tint(hueOf(s))}>
-      <div className="flex h-14 items-center gap-2">
-        <Button variant="ghost" size="icon-sm" asChild>
-          <Link to="/subjects" aria-label="All subjects">
-            <ChevronLeft />
-          </Link>
-        </Button>
-        <h1 className="flex-1 truncate text-xl font-semibold text-(--subject-text)">{s.name}</h1>
-        <span className="truncate font-mono text-sm text-muted-foreground">{s.untis.join(' ')}</span>
-        <Button variant="ghost" size="sm" onClick={() => setEditing(!editing)}>
-          <Pencil /> Edit <Kbd keys="e" className="ml-1" />
-        </Button>
-      </div>
-      <div className="h-1 rounded-full bg-(--subject-line)" />
-
-      {editing && (
-        <div className="mt-4">
-          <Editor
-            value={{ name: s.name, hue: hueOf(s), untis: s.untis, courses: s.courses, books: s.books, hidden: s.hidden }}
-            parts={parts}
-            owner={(p) => list.find((o) => o.id !== s.id && o[p.kind].includes(p.key))}
-            onSave={(v) => run(() => subjectsApi.update(s.id, v))}
-            onDelete={() => run(() => subjectsApi.remove(s.id), () => void navigate({ to: '/subjects' }))}
-            onCancel={() => setEditing(false)}
-          />
-        </div>
-      )}
-
-      {s.untis.length > 0 && (
-        <Section title="Lessons" className="mt-6">
-          <Lessons s={s} />
-        </Section>
-      )}
-      {s.untis.length > 0 && (
-        <Section title="Teachers" className="mt-6">
-          <Teachers subject={s} />
+    <div className="space-y-10">
+      {(loading || todo > 0) && (
+        <Section title="To do">
+          {loading ? (
+            <Skeleton className="h-24 rounded-lg" />
+          ) : (
+            <div className="-mx-3">
+              {homework.map((h) => (
+                <Row lead={null}
+                  key={h.id}
+                  className="px-3"
+                  name={h.text || 'Homework'}
+                  sub="Homework from WebUntis"
+                  end={<span className="shrink-0 text-xs text-muted-foreground">{dayMonth(h.due)}</span>}
+                  link={{ to: '/timetable', search: { week: h.due } }}
+                />
+              ))}
+              <TaskList items={work} bare />
+            </div>
+          )}
         </Section>
       )}
 
-      {(exams.length > 0 || homework.length > 0) && (
-        <Section title="Exams and homework" className="mt-6">
-          <ul className="space-y-1.5 text-sm">
+      {exams.length > 0 && (
+        <Section title="Exams">
+          <ul className="space-y-2 text-sm">
             {exams.map((e) => (
-              <li key={`e${e.id}`} className="flex gap-3">
-                <span className="w-28 shrink-0 text-muted-foreground">{day(e.date)}</span>
-                <span className="font-medium text-primary">{e.kind || 'Exam'}</span>
-                <span className="truncate">{e.name || e.text}</span>
-              </li>
-            ))}
-            {homework.map((h) => (
-              <li key={`h${h.id}`} className="flex gap-3">
-                <span className="w-28 shrink-0 text-muted-foreground">{day(h.due)}</span>
-                <span className="text-amber-400">Homework</span>
-                <span className="truncate" title={h.text}>
-                  {h.text}
+              <li key={e.id} className="flex items-baseline gap-3">
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-medium">{e.name || e.kind || 'Exam'}</span>
+                  {e.text && e.text !== e.name && <span className="block truncate text-[13px] text-muted-foreground">{e.text}</span>}
+                </span>
+                <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+                  {dayMonth(e.date)} {clock(e.start)}
                 </span>
               </li>
             ))}
@@ -162,72 +201,120 @@ export function SubjectPage() {
         </Section>
       )}
 
-      {s.courses.length > 0 && (
-        <Section title="Open work" className="mt-6">
-          {tasks.isPending ? (
-            <Skeleton className="h-16 rounded-lg" />
-          ) : work.some((t) => !t.hidden) ? (
-            <div className="-mx-3">
-              <TaskList items={work} />
-            </div>
-          ) : (
-            <p className="text-sm text-muted-foreground">Nothing open</p>
-          )}
-        </Section>
-      )}
-
-      {stats.map((r) => (
-        <Section key={r.subject} title="Attendance this semester" className="mt-6">
-          <p className="text-sm">
-            <span className="font-semibold tabular-nums">{r.percent == null ? '-' : `${Math.round(r.percent)} %`}</span>
-            <span className="text-muted-foreground">
-              {' '}
-              of {r.held} lessons; {r.excused} excused, {r.unexcused} unexcused
-            </span>
-            <Link to="/absences" className="ml-3 text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">
-              Absences
-            </Link>
-          </p>
-        </Section>
-      ))}
-
-      {(ownCourses.length > 0 || ownBooks.length > 0) && (
-        <Section title="Courses and books" className="mt-6">
-          <ul className="flex flex-wrap gap-2">
-            {ownCourses.map((c) => {
-              const to = courseLink(c)
-              const label = c.source === 'moodle' ? courseTitle(c).title : c.name
-              const cls = 'block rounded-md border border-(--subject-line) bg-(--subject-bg) px-3 py-1.5 text-sm'
-              return (
-                <li key={c.id}>
-                  {to ? (
-                    <Link {...to} className={cls}>
-                      {label} <span className="text-xs text-muted-foreground">{c.source === 'moodle' ? 'Moodle' : 'Teams'}</span>
-                    </Link>
-                  ) : (
-                    <span className={cls}>{label}</span>
-                  )}
-                </li>
-              )
-            })}
-            {ownBooks.map((b) => (
-              <li key={b.id}>
-                <Link
-                  to="/books/$bookId"
-                  params={{ bookId: String(b.id) }}
-                  className="flex items-center gap-1.5 rounded-md border border-(--subject-line) bg-(--subject-bg) px-3 py-1.5 text-sm"
-                >
-                  <BookOpen className="size-3.5" /> {b.name}
-                </Link>
-              </li>
+      {mail.length > 0 && (
+        <Section title="Mail from its teachers">
+          <div className="-mx-3">
+            {mail.map((m) => (
+              <Row lead={null}
+                key={m.id}
+                className="px-3"
+                name={m.subject || '(no subject)'}
+                sub={`${m.from.name} · ${m.preview}`}
+                meta={shortTime(m.time)}
+                unread={!m.read}
+                link={{ to: '/mail/$id', params: { id: m.id } }}
+              />
             ))}
-          </ul>
+          </div>
         </Section>
       )}
 
-      {!s.untis.length && !s.courses.length && !s.books.length && (
-        <p className="mt-10 text-center text-muted-foreground">Edit the subject to add its WebUntis codes, courses and books</p>
-      )}
+      {quiet && <p className="text-sm text-muted-foreground">{quiet}</p>}
     </div>
+  )
+}
+
+/** The coming lessons, cancelled ones struck out, and how much of the subject was attended. */
+function Lessons({ s, lessons, pending }: { s: Subject; lessons: Lesson[]; pending: boolean }) {
+  const attendance = useQuery(absencesQ.attendance())
+  const stats = (attendance.data?.subjects ?? []).find((r) => r.subject === s.name || s.untis.includes(r.subject))
+  if (!s.untis.length) return <p className="text-sm text-muted-foreground">Add its WebUntis codes under Edit to see its lessons</p>
+  if (pending) return <Skeleton className="h-24 rounded-lg" />
+  return (
+    <>
+      {lessons.length ? (
+        <ul className="space-y-1.5 text-sm tabular-nums">
+          {lessons.slice(0, 6).map((l) => (
+            <li key={`${l.date}${l.start}${l.subject}`} className={cn('flex gap-4', l.state === 'cancelled' && 'text-muted-foreground line-through')}>
+              <span className="w-20 shrink-0">{dayMonth(l.date)}</span>
+              <span className="shrink-0 font-mono text-muted-foreground">
+                {clock(l.start)}–{clock(l.end)}
+              </span>
+              <span className="min-w-0 flex-1 truncate text-right font-mono">{names(l.rooms)}</span>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="text-sm text-muted-foreground">None in the next two weeks</p>
+      )}
+      {stats?.percent != null && (
+        <p className="mt-3 text-sm text-muted-foreground">
+          Attended <span className="text-foreground tabular-nums">{Math.round(stats.percent)} %</span> of {stats.held} lessons this semester.{' '}
+          <Link to="/absences" className="underline underline-offset-4 hover:text-foreground">
+            Absences
+          </Link>
+        </p>
+      )}
+    </>
+  )
+}
+
+/** Who teaches it, with a chat or a mail to each. */
+function Teachers({ s }: { s: Subject }) {
+  const teachers = useTeachers()
+  const { open, opening } = useOpenChat()
+  const codes = teachers.codes.filter((c) => teachers.subject(c)?.id === s.id)
+  if (!codes.length) return null
+  return (
+    <Section title="Teachers">
+      <ul className="space-y-1 text-sm">
+        {codes.map((code) => {
+          const t = teachers.get(code)
+          return (
+            <li key={code} className="flex items-center gap-1">
+              <span className="min-w-0 flex-1 truncate">{t?.name ?? code}</span>
+              {t?.person && (
+                <Button variant="ghost" size="xs" disabled={!!opening} onClick={() => void open(t.person!)}>
+                  {opening === t.person && <Loader2 className="animate-spin" />} Chat
+                </Button>
+              )}
+              {t?.address && (
+                <Button variant="ghost" size="xs" asChild>
+                  <Link to="/mail" search={{ compose: true, to: `${t.name} <${t.address}>` }}>
+                    Mail
+                  </Link>
+                </Button>
+              )}
+            </li>
+          )
+        })}
+      </ul>
+    </Section>
+  )
+}
+
+function CoursesAndBooks({ s }: { s: Subject }) {
+  const courses = useQuery(q.courses())
+  const books = useQuery({ ...booksQ.shelf(), enabled: s.books.length > 0 })
+  const own = (courses.data?.items ?? []).filter((c) => s.courses.includes(c.id))
+  const shelf = (books.data?.books ?? []).filter((b) => s.books.includes(String(b.id)))
+  if (!own.length && !shelf.length) return null
+  const kind = (text: string) => <span className="shrink-0 text-xs text-muted-foreground">{text}</span>
+  return (
+    <Section title="Courses and books">
+      <div className="-mx-3">
+        {own.map((c) => {
+          const to = courseLink(c)
+          const name = c.source === 'moodle' ? courseTitle(c).title : c.name
+          const end = kind(c.source === 'moodle' ? 'Moodle' : 'Teams')
+          if (to?.to === '/moodle/$courseId') return <Row lead={null} key={c.id} className="px-3" name={name} end={end} link={{ to: to.to, params: to.params }} />
+          if (to) return <Row lead={null} key={c.id} className="px-3" name={name} end={end} link={{ to: to.to, params: to.params }} />
+          return <Row lead={null} key={c.id} className="px-3" name={name} end={end} />
+        })}
+        {shelf.map((b) => (
+          <Row lead={null} key={b.id} className="px-3" name={b.name} end={kind('Book')} link={{ to: '/books/$bookId', params: { bookId: String(b.id) } }} />
+        ))}
+      </div>
+    </Section>
   )
 }

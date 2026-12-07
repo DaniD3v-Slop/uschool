@@ -1,4 +1,4 @@
-import { queryOptions } from '@tanstack/react-query'
+import { queryOptions, useQuery } from '@tanstack/react-query'
 import { request } from './api'
 import type { Schemas } from './types'
 
@@ -56,4 +56,15 @@ export function merged(lessons: Lesson[]): Lesson[] {
     else out.push(s)
   }
   return out
+}
+
+/** The own lessons from now to the end of next week (on a weekend: the coming two weeks), blocks merged. */
+export function useComing() {
+  const now = new Date()
+  const first = now.getDay() % 6 === 0 ? 1 : 0
+  const weeks = [useQuery(timetableQ.week('me', 0, mondayIn(first))), useQuery(timetableQ.week('me', 0, mondayIn(first + 1)))]
+  const today = isoDay(now)
+  const minute = now.getHours() * 60 + now.getMinutes()
+  const lessons = merged(weeks.flatMap((w) => w.data?.lessons ?? [])).filter((l) => l.date > today || (l.date === today && l.end > minute))
+  return { lessons, pending: weeks.some((w) => w.isPending), error: weeks.find((w) => w.error)?.error }
 }

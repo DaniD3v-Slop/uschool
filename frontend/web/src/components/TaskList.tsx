@@ -19,9 +19,10 @@ function DueMark({ t }: { t: Task }) {
 }
 
 /** Each task opens in its own service's page; the menu's props go to the row. */
-function TaskRow({ t, ...menu }: { t: Task & { name: string } } & React.HTMLAttributes<HTMLElement>) {
-  const mark = subjectTint(useSubjectIndex().course(t.course.id))
-  const props = { ...menu, ...mark, className: cn('px-3', mark.className), lead: null, name: t.name, sub: t.course.name, end: <DueMark t={t} /> }
+function TaskRow({ t, bare, ...menu }: { t: Task & { name: string }; bare?: boolean } & React.HTMLAttributes<HTMLElement>) {
+  const subject = useSubjectIndex().course(t.course.id)
+  const mark = bare ? { className: '' } : subjectTint(subject)
+  const props = { ...menu, ...mark, className: cn('px-3', mark.className), lead: null, name: t.name, sub: bare ? undefined : t.course.name, end: <DueMark t={t} /> }
   if (t.source === 'moodle') {
     const { courseId, cmid } = moodleIds(t)
     return <Row {...props} link={{ to: '/moodle/$courseId', params: { courseId }, search: { a: cmid } }} />
@@ -30,6 +31,7 @@ function TaskRow({ t, ...menu }: { t: Task & { name: string } } & React.HTMLAttr
 }
 
 /** Tasks in the given order, hidden ones folded away. */
-export function TaskList({ items }: { items: Task[] }) {
-  return <PrefList kind="task" items={items.map((t) => ({ ...t, name: t.title }))} lead={() => null} row={(t) => <TaskRow t={t} />} />
+/** `bare` drops the subject's mark and the course name, for a list inside one subject. */
+export function TaskList({ items, bare }: { items: Task[]; bare?: boolean }) {
+  return <PrefList kind="task" items={items.map((t) => ({ ...t, name: t.title }))} lead={() => null} row={(t) => <TaskRow t={t} bare={bare} />} />
 }
