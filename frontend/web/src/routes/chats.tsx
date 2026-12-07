@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Loader2, MessageSquare } from 'lucide-react'
 import { toast } from 'sonner'
 import { Avatar } from '@/components/Avatar'
+import { RowsSkeleton } from '@/components/Skeletons'
 import { SearchField } from '@/components/SearchField'
 import { ErrorView } from '@/components/ErrorView'
 import { PrefList, Row } from '@/components/PrefList'
@@ -123,28 +124,38 @@ export function useOpenChat() {
   return { open, opening }
 }
 
-/** People of the school matching the search: a click opens a new chat with them. Who already has a chat with the
- * own one, named after them, is left out, since that chat is in the list above. */
+/** Characters and pause before the school's people are searched: shorter, it finds half the school. */
+const PEOPLE_FROM = 3
+const PEOPLE_PAUSE = 600
+/** People shown before "More people". */
+const PEOPLE_FIRST = 5
+
+/** People of the school matching the search, once the search is long enough and typing paused: a click opens a new
+ * chat with them. Who already has a chat with the own one, named after them, is left out, since that chat is in the
+ * list above. */
 function People({ term, chats }: { term: string; chats: Chat[] }) {
   const typed = term.trim()
-  const [search, setSearch] = useState(typed)
+  const [search, setSearch] = useState('')
+  const [all, setAll] = useState(false)
   useEffect(() => {
-    const t = setTimeout(() => setSearch(typed), 250)
+    const t = setTimeout(() => setSearch(typed), PEOPLE_PAUSE)
+    setAll(false)
     return () => clearTimeout(t)
   }, [typed])
-  const people = useQuery({ ...q.people(search), enabled: search.length >= 2, select: (l) => l.filter((p) => p.user) })
+  const people = useQuery({ ...q.people(search), enabled: search.length >= PEOPLE_FROM, select: (l) => l.filter((p) => p.user) })
   const { open, opening } = useOpenChat()
-  if (typed.length < 2) return null
+  if (typed.length < PEOPLE_FROM || search !== typed) return null
 
   const named = new Set(chats.filter((c) => c.kind === 'chat').map((c) => c.original.toLowerCase()))
-  const list = (people.data ?? []).filter((p) => !named.has(p.name.toLowerCase()))
-  if (list.length === 0 && (people.data?.length ?? 0) > 0) return null
+  const found = (people.data ?? []).filter((p) => !named.has(p.name.toLowerCase()))
+  if (found.length === 0 && (people.data?.length ?? 0) > 0) return null
+  const list = all ? found : found.slice(0, PEOPLE_FIRST)
 
   return (
     <section className="mt-3">
       <h3 className="px-2 pb-1 text-sm font-semibold text-muted-foreground">People</h3>
       {people.isError && <ErrorView error={people.error} retry={() => void people.refetch()} />}
-      {(people.isPending || search !== typed) && !list.length && <Skeleton className="mx-2 h-10" />}
+      {people.isPending && <RowsSkeleton count={2} lead="avatar" />}
       <PrefList
         kind="person"
         items={list}
@@ -160,7 +171,12 @@ function People({ term, chats }: { term: string; chats: Chat[] }) {
           />
         )}
       />
-      {people.isSuccess && search === typed && !list.length && <p className="px-2 py-2 text-sm text-muted-foreground">Nobody found</p>}
+      {found.length > list.length && (
+        <button className="px-2 py-1.5 text-sm text-muted-foreground hover:text-foreground" onClick={() => setAll(true)}>
+          {found.length - list.length} more people
+        </button>
+      )}
+      {people.isSuccess && !list.length && <p className="px-2 py-2 text-sm text-muted-foreground">Nobody found</p>}
     </section>
   )
 }
