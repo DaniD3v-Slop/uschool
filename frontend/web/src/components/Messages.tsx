@@ -1,8 +1,9 @@
 // The message view mail and chats share (AI-written): a thread with day lines, bubbles and attachments.
-import { Fragment, type ReactNode } from 'react'
+import { Fragment, useState, type ReactNode } from 'react'
 import { FileText, Paperclip, Video } from 'lucide-react'
 import { Avatar } from '@/components/Avatar'
 import { KeyTip } from '@/components/KeyTip'
+import { HtmlFile, isHtml } from '@/components/MailFrame'
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from '@/components/ui/context-menu'
 import { dayLabel, fileSize, longTime, webHref } from '@/lib/format'
 import { cn } from '@/lib/utils'
@@ -109,11 +110,13 @@ export function MessageBubble({
 
 export type Attachment = { name: string; type: string; size?: number | null; url?: string | null }
 
-/** A message's files as cards: a picture shows a thumbnail, a Teams recording a camera. `onOpen` takes the clicks the
- * file's link would get, when it returns true. */
-export function Attachments({ files, onOpen }: { files: Attachment[]; onOpen?: (f: Attachment) => boolean }) {
+/** A message's files as cards: a picture shows a thumbnail, a Teams recording a camera. An HTML file opens cleaned in a
+ * dialog instead of as a page. */
+export function Attachments({ files }: { files: Attachment[] }) {
+  const [page, setPage] = useState<Attachment | null>(null)
   return (
     <div className="mt-2 flex flex-wrap gap-2">
+      <HtmlFile file={page} onClose={() => setPage(null)} />
       {files.map((f, i) => {
         const image = f.url && f.type.startsWith('image/') && !f.type.includes('svg')
         const Icon = f.type === 'recording' ? Video : f.type.includes('/') ? Paperclip : FileText
@@ -140,7 +143,11 @@ export function Attachments({ files, onOpen }: { files: Attachment[]; onOpen?: (
             target="_blank"
             rel="noopener noreferrer"
             className={cn(cls, 'hover:bg-background')}
-            onClick={(e) => !e.ctrlKey && !e.metaKey && onOpen?.(f) && e.preventDefault()}
+            onClick={(e) => {
+              if (e.ctrlKey || e.metaKey || !isHtml(f)) return
+              e.preventDefault()
+              setPage(f)
+            }}
           >
             {body}
           </a>
