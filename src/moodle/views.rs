@@ -704,7 +704,7 @@ impl Moodle {
             return Err(Error::bad("Pick one option").of(Service::Moodle));
         }
 
-        let out = self.run(user, &ws::SubmitChoice { choiceid: c.id, responses }).await?;
+        let out = self.run(user, course, &ws::SubmitChoice { choiceid: c.id, responses }).await?;
         super::check("Choice", &out.warnings)
     }
 

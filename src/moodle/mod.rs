@@ -25,7 +25,7 @@ use sha2::{Digest, Sha256};
 use utoipa::ToSchema;
 
 use crate::{
-    cache::Cache,
+    cache::{self, Cache},
     config::Config,
     db::{Db, UserId},
     error::{Code, Error, Result, Service, truncate},
@@ -309,12 +309,14 @@ impl Moodle {
         Ok(moodle::ws::parse::<F>(&body)?)
     }
 
-    /// Calls that change something skip the cache and make the user's stored answers stale: pages still show them at
-    /// once and ask anew.
-    async fn run<F: Function>(&self, user: UserId, f: &F) -> Result<F::Output> {
+    /// Calls that change something in `course` skip the cache and drop the stored answers they make wrong.
+    async fn run<F: Function>(&self, user: UserId, course: i64, f: &F) -> Result<F::Output> {
         let out = self.with_token(user, |token| async move { self.client.call(&token, f).await }).await;
         self.refresh(user);
-        self.stored.outdate(user, SERVICE).await?;
+        let id = course.to_string();
+        self.stored.drop_key(user, &cache::MOODLE_COURSE, &id).await?;
+        self.stored.drop_key(user, &cache::MOODLE_GRADES, &id).await?;
+        self.stored.drop_key(user, &cache::MOODLE_TASKS, "").await?;
         out
     }
 

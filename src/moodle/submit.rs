@@ -52,7 +52,7 @@ impl Moodle {
             return Err(Error::bad(detail));
         }
 
-        let status = self.run(user, &ws::SubmissionStatus { assignid: a.id }).await?;
+        let status = self.run(user, a.course, &ws::SubmissionStatus { assignid: a.id }).await?;
         if !status.lastattempt.as_ref().is_some_and(|l| l.canedit.0) {
             return Err(Error::bad("This submission cannot be changed (closed, locked or already submitted)")
                 .of(Service::Moodle));
@@ -66,13 +66,13 @@ impl Moodle {
         if kept.is_empty() && add.is_empty() && blank(&new_text) {
             // Moodle refuses to save an empty submission, so removing everything removes the submission.
             let userid = self.userid(user).await?;
-            let out = self.run(user, &ws::RemoveSubmission { userid, assignid: a.id }).await?;
+            let out = self.run(user, a.course, &ws::RemoveSubmission { userid, assignid: a.id }).await?;
             return check("Remove", &out.warnings);
         }
 
         let mut plugindata = PluginData::default();
         if files_on {
-            let draft = self.run(user, &ws::UnusedDraft {}).await?.itemid;
+            let draft = self.run(user, a.course, &ws::UnusedDraft {}).await?.itemid;
             let mut spooled = vec![];
             let copied = async {
                 for f in &kept {
@@ -93,13 +93,13 @@ impl Moodle {
         if text_on {
             plugindata.onlinetext_editor = Some(Editor { text: new_text, format: 1, itemid: 0 });
         }
-        let warnings = self.run(user, &ws::SaveSubmission { assignmentid: a.id, plugindata }).await?;
+        let warnings = self.run(user, a.course, &ws::SaveSubmission { assignmentid: a.id, plugindata }).await?;
         check("Save", &warnings)
     }
 
     pub async fn submit_for_grading(&self, user: UserId, a: &ws::Assignment) -> Result<()> {
         let q = ws::SubmitForGrading { assignmentid: a.id, acceptsubmissionstatement: true };
-        check("Submit", &self.run(user, &q).await?)
+        check("Submit", &self.run(user, a.course, &q).await?)
     }
 
     /// Edits the user's publication files through Moodle's upload form, since the web service has no call for
