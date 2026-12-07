@@ -85,6 +85,8 @@ pub struct Microsoft {
     /// Ids of the mail folders a conversation view leaves out.
     mail_skip: Mutex<Vec<String>>,
     signed: mail::SignedCache,
+    chat_versions: tokio::sync::watch::Sender<chats::Versions>,
+    chat_watching: std::sync::atomic::AtomicBool,
 }
 
 /// Python's `quote(s, safe="")`: everything but letters, digits and `_.-~`.
@@ -186,6 +188,8 @@ impl Microsoft {
             device: Mutex::default(),
             mail_skip: Mutex::default(),
             signed: accounts.signed.clone(),
+            chat_versions: tokio::sync::watch::Sender::default(),
+            chat_watching: Default::default(),
         }
     }
 

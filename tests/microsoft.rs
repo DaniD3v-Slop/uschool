@@ -768,3 +768,36 @@ async fn mcp_lists_courses_and_checks_ids() {
     assert_eq!(res["result"]["isError"], true);
     assert_eq!(mock.received_requests().await.unwrap().len(), sent);
 }
+
+/// While a browser listens, the chat list is checked and changed conversations come as a `chats` event.
+#[tokio::test]
+async fn the_event_stream_names_chats_with_new_messages() {
+    use futures_util::StreamExt;
+
+    let mock = MockServer::start().await;
+    tokens(&mock).await;
+    let list = |last: &str| {
+        Mock::given(method("GET")).and(path("/chat/v1/users/ME/conversations")).respond_with(
+            ResponseTemplate::new(200).set_body_json(json!({"conversations": [
+                {"id": "19:a@thread.v2", "lastMessage": {"id": last}, "properties": {"consumptionhorizon": "1;1;1"}},
+                {"id": "19:b@thread.v2", "lastMessage": {"id": "7"}, "properties": {"consumptionhorizon": "7;7;7"}},
+            ]})),
+        )
+    };
+    list("1").up_to_n_times(1).mount(&mock).await;
+    list("2").mount(&mock).await;
+    let s = connected(&mock, Some("rt")).await;
+
+    let mut events = s.get("/api/v1/events").await.into_body().into_data_stream();
+    let chats = tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            let frame = String::from_utf8(events.next().await.unwrap().unwrap().to_vec()).unwrap();
+            if let Some(data) = frame.strip_prefix("event: chats\ndata: ") {
+                return serde_json::from_str::<Value>(data.trim_end()).unwrap();
+            }
+        }
+    })
+    .await
+    .expect("a chats event");
+    assert_eq!(chats, json!(["19:a@thread.v2"]));
+}

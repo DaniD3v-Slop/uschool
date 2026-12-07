@@ -11,6 +11,7 @@ use url::Url;
 use utoipa::ToSchema;
 
 mod read;
+mod watch;
 
 use super::{Capped, Microsoft, check, join, show, text};
 use crate::{
@@ -20,6 +21,7 @@ use crate::{
 };
 pub use read::{media_allowed, text_of};
 use read::{message, oid, preview};
+pub use watch::{Versions, chat_events};
 
 #[derive(Clone, Serialize, Deserialize, ToSchema)]
 #[schema(as = microsoft::Me)]
@@ -278,12 +280,7 @@ impl Microsoft {
     /// The chats as the chat service lists them, untitled ones with their other members.
     async fn list_chats(&self) -> Result<Vec<Listed>> {
         let my = self.me().await?.id;
-        let query = Some("view=msnp24Equivalent&pageSize=200");
-        let d: Value = self
-            .chat(Method::GET, |b| Ok(join(b, &["v1", "users", "ME", "conversations"], query)), None)
-            .await?
-            .json_capped()
-            .await?;
+        let d = self.conversations().await?;
 
         let mut out = vec![];
         for c in d["conversations"].as_array().into_iter().flatten() {
@@ -369,6 +366,15 @@ impl Microsoft {
             .filter(|o| !o.is_empty() && *o != my)
             .map(str::to_owned)
             .collect())
+    }
+
+    /// The chat service's list of conversations, newest first.
+    async fn conversations(&self) -> Result<Value> {
+        let query = Some("view=msnp24Equivalent&pageSize=200");
+        self.chat(Method::GET, |b| Ok(join(b, &["v1", "users", "ME", "conversations"], query)), None)
+            .await?
+            .json_capped()
+            .await
     }
 
     /// Untitled chats are named after up to four other members.

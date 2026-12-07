@@ -1,4 +1,4 @@
-// The server's events (AI-written): keeps the search status current.
+// The server's events (AI-written): keeps the search status and the chats current.
 import { useEffect } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { q } from './query'
@@ -18,6 +18,11 @@ export function useServerEvents() {
       qc.setQueryData(key, s)
       // Newly read files bring hits.
       if (before && (before.read !== s.read || before.syncing !== s.syncing)) void qc.invalidateQueries({ queryKey: ['search'] })
+    })
+    events.addEventListener('chats', (e) => {
+      const ids = JSON.parse((e as MessageEvent<string>).data) as string[]
+      void qc.invalidateQueries({ queryKey: q.chats().queryKey })
+      for (const id of ids) void qc.invalidateQueries({ queryKey: q.messages(id).queryKey })
     })
     return () => events.close()
   }, [qc])

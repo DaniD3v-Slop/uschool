@@ -182,8 +182,9 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * `search` events with the search.Status: one at once, then after each change. The stream ends when it falls
-         *     behind; the browser connects again. New kinds of events, such as new mail, join this stream.
+         * `search` events with the search.Status: one at once, then after each change. `chats` events with the ids of the
+         *     conversations that changed, checked every 15 seconds while a browser listens. The stream ends when it falls
+         *     behind; the browser connects again.
          */
         get: operations["events"];
         put?: never;
@@ -2525,7 +2526,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description `search` events */
+            /** @description `search` and `chats` events */
             200: {
                 headers: {
                     [name: string]: unknown;

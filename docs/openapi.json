@@ -368,11 +368,11 @@
     },
     "/api/v1/events": {
       "get": {
-        "summary": "`search` events with the search.Status: one at once, then after each change. The stream ends when it falls\nbehind; the browser connects again. New kinds of events, such as new mail, join this stream.",
+        "summary": "`search` events with the search.Status: one at once, then after each change. `chats` events with the ids of the\nconversations that changed, checked every 15 seconds while a browser listens. The stream ends when it falls\nbehind; the browser connects again.",
         "operationId": "events",
         "responses": {
           "200": {
-            "description": "`search` events",
+            "description": "`search` and `chats` events",
             "content": {
               "text/event-stream": {}
             }
