@@ -1,4 +1,5 @@
 import { QueryCache, QueryClient, infiniteQueryOptions, queryOptions, type InfiniteData, type Query } from '@tanstack/react-query'
+import { useSyncExternalStore } from 'react'
 import { api, ApiError, fetchAnew, renew, staleness } from './api'
 
 export const queryClient = new QueryClient({
@@ -29,8 +30,31 @@ async function renewStale(data: unknown, query: Query<unknown, unknown>) {
   queryClient.setQueryData(query.queryKey, parts === paged?.pages ? { ...paged, pages: next } : next[0])
 }
 
+let reloads = 0
+const reloadListeners = new Set<() => void>()
+const notifyReload = () => reloadListeners.forEach((f) => f())
+
 /** Fetches what is on screen again from the school's services, past the server's cache. */
-export const reload = () => fetchAnew(() => queryClient.refetchQueries({ type: 'active' }))
+export async function reload() {
+  reloads++
+  notifyReload()
+  try {
+    return await fetchAnew(() => queryClient.refetchQueries({ type: 'active' }))
+  } finally {
+    reloads--
+    notifyReload()
+  }
+}
+
+/** Whether a `reload` is running, from whichever key, gesture or button started it. */
+export const useReloading = () =>
+  useSyncExternalStore(
+    (f) => {
+      reloadListeners.add(f)
+      return () => reloadListeners.delete(f)
+    },
+    () => reloads > 0,
+  )
 
 export const q = {
   me: () => queryOptions({ queryKey: ['me'], queryFn: api.me, staleTime: 5 * 60_000 }),

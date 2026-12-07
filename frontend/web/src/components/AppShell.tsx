@@ -3,12 +3,13 @@ import { closestCenter, DndContext, MouseSensor, useSensor, useSensors, type Dra
 import { arrayMove, SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { Link, Outlet, useRouterState } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
-import { CalendarClock, CalendarX, ClipboardList, GraduationCap, Keyboard, Layers, Loader2, Mail, MessageSquare, RefreshCw, Search, Settings } from 'lucide-react'
+import { CalendarClock, CalendarX, ClipboardList, GraduationCap, Keyboard, Layers, Loader2, Mail, MessageSquare, Search, Settings } from 'lucide-react'
 import { blockClick } from '@/components/PrefList'
+import { PullToReload } from '@/components/PullToReload'
 import { navKey, useGlobalShortcuts } from '@/components/Shortcuts'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { Kbd, useShortcutKeys } from '@/lib/shortcuts'
-import { q, reload } from '@/lib/query'
+import { q } from '@/lib/query'
 import { indexing } from '@/lib/searchStatus'
 import { useServerEvents } from '@/lib/serverEvents'
 import type { Chat } from '@/lib/types'
@@ -29,13 +30,12 @@ const nav = [
 type NavItem = (typeof nav)[number]
 
 const ORDER = 'nav:order'
-const RELOAD = 'reload'
 const SHORTCUTS = 'shortcuts'
 /** The empty space that pushes what follows it to the bottom of the rail. */
 const GAP = 'gap'
-const rail = [...nav.slice(0, -1).map((p) => p.to as string), GAP, RELOAD, SHORTCUTS, '/settings']
+const rail = [...nav.slice(0, -1).map((p) => p.to as string), GAP, SHORTCUTS, '/settings']
 
-/** The rail in the order dragged into in this browser, so a phone keeps its own pages' order. */
+/** The rail in the order dragged into in this browser, so a phone keeps its own pages' order; ids no longer in it are skipped. */
 function useNav() {
   const [order, setOrder] = useState<string[]>(() => {
     try {
@@ -179,7 +179,6 @@ export function AppShell() {
   const busy = (to: string) => to === '/search' && indexing(searchStatus)
   useNotifications(chats.data)
   useShortcutKeys()
-  const [reloading, setReloading] = useState(false)
   const { ids, items, save } = useNav()
   // On phones a detail page covers the whole screen, without the bottom bar
   const path = useRouterState({ select: (s) => s.location.pathname })
@@ -196,22 +195,6 @@ export function AppShell() {
   const entry = (id: string) => {
     const i = items.findIndex((p) => p.to === id)
     if (i >= 0) return <RailLink item={items[i]} keys={navKey(i)} badge={badge(id)} active={covers(id, path)} busy={busy(id)} wide={wide} />
-    if (id === RELOAD)
-      return (
-        <RailTip wide={wide} label="Reload from school" keys="g r">
-          <button
-            onClick={() => {
-              setReloading(true)
-              void reload().finally(() => setReloading(false))
-            }}
-            aria-label="Reload from school"
-            className={row}
-          >
-            <RefreshCw className={cn('size-[22px] shrink-0', reloading && 'animate-spin')} strokeWidth={1.75} />
-            <Label wide={wide}>Reload</Label>
-          </button>
-        </RailTip>
-      )
     if (id === SHORTCUTS)
       return (
         <RailTip wide={wide} label="Keyboard shortcuts" keys="?">
@@ -252,7 +235,9 @@ export function AppShell() {
         <RailEdge wide={wide} snap={snap} />
       </nav>
       <main className="min-h-0 min-w-0 flex-1">
-        <Outlet />
+        <PullToReload>
+          <Outlet />
+        </PullToReload>
       </main>
       {help}
       <nav
