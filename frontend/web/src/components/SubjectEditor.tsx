@@ -133,6 +133,11 @@ export function Editor({
         </Button>
         <div className="flex-1" />
         {onDelete && (
+          <label className="flex items-center gap-2 px-2 text-sm text-muted-foreground">
+            <input type="checkbox" className="accent-primary" checked={v.hidden} onChange={(e) => setV({ ...v, hidden: e.target.checked })} /> Hidden
+          </label>
+        )}
+        {onDelete && (
           <Button type="button" variant="ghost" className="text-destructive" onClick={() => void onDelete()}>
             Delete
           </Button>
