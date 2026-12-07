@@ -2,6 +2,7 @@ package vip.danidev.uschool.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.Arrangement
@@ -22,14 +23,22 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AttachFile
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Tag
 import androidx.compose.material.icons.filled.VideoCall
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Badge
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
@@ -142,6 +151,10 @@ fun ChatScreen(route: Nav.Chat, back: () -> Unit) {
     val act = rememberAction()
     var draft by remember { mutableStateOf("") }
     var sending by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf<Message?>(null) }
+    // editing borrows the field: the unsent draft comes back afterwards
+    var kept by remember { mutableStateOf("") }
+    var deleting by remember { mutableStateOf<Message?>(null) }
     val list = rememberLazyListState()
 
     val context = LocalContext.current
@@ -167,10 +180,26 @@ fun ChatScreen(route: Nav.Chat, back: () -> Unit) {
                             }, Modifier.fillMaxWidth()) { Text("Older messages") }
                         }
                     }
-                    items(messages, key = { it.id }) { Bubble(it) }
+                    items(messages, key = { it.id }) { m ->
+                        Bubble(m, edit = {
+                            if (editing == null) kept = draft
+                            editing = m
+                            draft = html(m.html).text.trim()
+                        }, delete = { deleting = m })
+                    }
                 }
             }
             HorizontalDivider()
+            editing?.let {
+                Row(Modifier.fillMaxWidth().padding(start = 16.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Filled.Edit, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                    Text("Editing message", Modifier.weight(1f).padding(start = 8.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                    IconButton(onClick = {
+                        editing = null
+                        draft = kept
+                    }) { Icon(Icons.Filled.Close, "Stop editing") }
+                }
+            }
             Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(
                     value = draft,
@@ -185,27 +214,51 @@ fun ChatScreen(route: Nav.Chat, back: () -> Unit) {
                     modifier = Modifier.padding(start = 8.dp),
                     onClick = {
                         val text = draft
+                        val edited = editing
                         sending = true
                         act {
                             try {
-                                run("POST", path, buildJsonObject { put("text", JsonPrimitive(text)) })
-                                draft = ""
+                                val body = buildJsonObject { put("text", JsonPrimitive(text)) }
+                                if (edited == null) run("POST", path, body) else run("PUT", "$path/${enc(edited.id)}", body)
+                                draft = if (edited == null) "" else kept
+                                editing = null
                                 load.refresh()
                             } finally {
                                 sending = false
                             }
                         }
                     },
-                ) { Icon(Icons.AutoMirrored.Filled.Send, "Send") }
+                ) {
+                    if (editing == null) Icon(Icons.AutoMirrored.Filled.Send, "Send") else Icon(Icons.Filled.Check, "Save")
+                }
             }
         }
+    }
+
+    deleting?.let { m ->
+        AlertDialog(
+            onDismissRequest = { deleting = null },
+            title = { Text("Delete message?") },
+            text = { Text("It disappears for everyone in the chat.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    deleting = null
+                    act {
+                        run("DELETE", "$path/${enc(m.id)}")
+                        load.refresh()
+                    }
+                }) { Text("Delete") }
+            },
+            dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } },
+        )
     }
 }
 
 private val imgSrc = Regex("<img[^>]*src=\"([^\"]+)\"")
 
+/** One message; a long press on an own one offers editing and deleting it. */
 @Composable
-private fun Bubble(m: Message) {
+private fun Bubble(m: Message, edit: () -> Unit, delete: () -> Unit) {
     val api = LocalApi.current
     val context = LocalContext.current
     val open = rememberOpener()
@@ -215,11 +268,26 @@ private fun Bubble(m: Message) {
         horizontalAlignment = if (m.mine) Alignment.End else Alignment.Start,
     ) {
         if (!m.mine) Text(m.from, style = MaterialTheme.typography.labelMedium, color = colors.primary, modifier = Modifier.padding(start = 12.dp, bottom = 2.dp))
+        var menu by remember { mutableStateOf(false) }
+        val own = m.mine && !m.deleted
         Surface(
             color = if (m.mine) colors.primaryContainer else colors.surfaceContainerHigh,
             shape = RoundedCornerShape(20.dp),
-            modifier = Modifier.widthIn(max = 340.dp),
+            modifier = Modifier.widthIn(max = 340.dp).clip(RoundedCornerShape(20.dp)).combinedClickable(enabled = own, onLongClick = { menu = true }) {},
         ) {
+            DropdownMenu(menu, { menu = false }) {
+                // the new text replaces the whole message, so only text is editable
+                if (m.cards.isEmpty() && m.files.isEmpty()) {
+                    DropdownMenuItem({ Text("Edit") }, {
+                        menu = false
+                        edit()
+                    }, leadingIcon = { Icon(Icons.Filled.Edit, null) })
+                }
+                DropdownMenuItem({ Text("Delete") }, {
+                    menu = false
+                    delete()
+                }, leadingIcon = { Icon(Icons.Filled.Delete, null) })
+            }
             Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 m.subject?.takeIf { it.isNotBlank() }?.let { Text(it, fontWeight = FontWeight.Bold) }
                 when {
