@@ -6,6 +6,7 @@ import {
   Archive,
   ArrowLeft,
   Copy,
+  Download,
   Bold,
   Ellipsis,
   Forward,
@@ -30,7 +31,8 @@ import {
   X,
 } from 'lucide-react'
 import { toast } from 'sonner'
-import { Attachments, MessageBubble, MessageList } from '@/components/Messages'
+import { Dialog as DialogPrimitive } from 'radix-ui'
+import { type Attachment, Attachments, MessageBubble, MessageList } from '@/components/Messages'
 import { SearchField } from '@/components/SearchField'
 import { ErrorView } from '@/components/ErrorView'
 import { KeyTip } from '@/components/KeyTip'
@@ -374,6 +376,7 @@ function Bubble({
   const [quoted, setQuoted] = useState(false)
   const [details, setDetails] = useState(false)
   const [light, setLight] = useState(false)
+  const [page, setPage] = useState<Attachment | null>(null)
   const body = useMemo(() => mailHtml(mail.html, { images, collapse: !FORWARD.test(mail.subject), styled: true }), [mail.html, mail.subject, images])
   // Image attachments the text does not show (an iPhone forward drops the <img> tags): shown below it, logos and icons left out
   const shown = mail.files.filter(
@@ -442,7 +445,12 @@ function Bubble({
           ))}
         </div>
       )}
-      {mail.files.length > 0 && <Attachments files={mail.files} />}
+      {mail.files.length > 0 && <Attachments files={mail.files} onOpen={(f) => {
+            if (!isHtml(f)) return false
+            setPage(f)
+            return true
+          }} />}
+      <HtmlFile file={page} onClose={() => setPage(null)} />
     </MessageBubble>
   )
 }
@@ -462,6 +470,70 @@ const FRAME_DARK =
  * (no allow-scripts), and the CSP only lets in our attachment routes and data: images unless remote images are allowed.
  * The frame grows with its content.
  */
+const isHtml = (f: Attachment) => /^(text\/html|application\/xhtml\+xml)\b/i.test(f.type)
+
+/** The text of an HTML file in the charset its type or `<meta>` names, UTF-8 when it names none. */
+async function htmlText(res: Response): Promise<string> {
+  const bytes = await res.arrayBuffer()
+  const utf8 = new TextDecoder().decode(bytes)
+  const named = /charset=["']?([\w.:-]+)/i.exec(res.headers.get('Content-Type') ?? '')?.[1] ?? /<meta[^>]+charset=["']?([\w.:-]+)/i.exec(utf8)?.[1]
+  try {
+    return named ? new TextDecoder(named).decode(bytes) : utf8
+  } catch {
+    return utf8
+  }
+}
+
+/** A mailed HTML file, cleaned like a mail and shown in the same frame instead of on this site's origin. */
+function HtmlFile({ file, onClose }: { file: Attachment | null; onClose: () => void }) {
+  const [images, setImages] = useState(false)
+  const [light, setLight] = useState(true)
+  const html = useQuery({
+    queryKey: ['mail-html', file?.url],
+    enabled: !!file?.url,
+    staleTime: Infinity,
+    queryFn: async () => {
+      const res = await fetch(`${file!.url}${file!.url!.includes('?') ? '&' : '?'}download=true`)
+      if (!res.ok) throw new Error(`The file did not load (${res.status})`)
+      return htmlText(res)
+    },
+  })
+  const body = useMemo(() => html.data !== undefined && mailHtml(html.data, { images, collapse: false, styled: true }), [html.data, images])
+  const btn = 'grid size-9 place-items-center rounded-full bg-white/10 text-white/85 hover:bg-white/20 hover:text-white'
+
+  return (
+    <DialogPrimitive.Root open={!!file} onOpenChange={(o) => !o && onClose()}>
+      <DialogPrimitive.Portal>
+        <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/80" />
+        <DialogPrimitive.Content aria-describedby={undefined} className="fixed inset-3 z-50 flex flex-col gap-2 outline-none md:inset-x-[10%]">
+          <div className="flex items-center gap-2">
+            <DialogPrimitive.Title className="min-w-0 flex-1 truncate text-sm text-white/85">{file?.name}</DialogPrimitive.Title>
+            {body && body.blocked > 0 && (
+              <button className={cn(btn, 'flex w-auto gap-1.5 px-3 text-xs')} onClick={() => setImages(true)}>
+                <ImageOff className="size-3.5" /> Show images
+              </button>
+            )}
+            <button className={btn} onClick={() => setLight(!light)} aria-label={light ? 'Dark' : 'Original colors'}>
+              {light ? <Moon className="size-4" /> : <Sun className="size-4" />}
+            </button>
+            <a href={file?.url ?? undefined} download aria-label="Download" className={btn}>
+              <Download className="size-4" />
+            </a>
+            <DialogPrimitive.Close aria-label="Close" className={btn}>
+              <X className="size-4" />
+            </DialogPrimitive.Close>
+          </div>
+          <div className={cn('tm-scroll min-h-0 flex-1 overflow-y-auto rounded-lg p-4', light ? 'bg-white' : 'bg-background')}>
+            {html.isPending && <Loader2 className="mx-auto my-10 animate-spin text-muted-foreground" />}
+            {html.isError && <ErrorView error={html.error} retry={() => void html.refetch()} />}
+            {body && <MailFrame html={body.main + body.quoted} css={body.css} images={images} dark={!light} />}
+          </div>
+        </DialogPrimitive.Content>
+      </DialogPrimitive.Portal>
+    </DialogPrimitive.Root>
+  )
+}
+
 function MailFrame({ html, css, images, dark }: { html: string; css: string; images: boolean; dark: boolean }) {
   const ref = useRef<HTMLIFrameElement>(null)
   const [height, setHeight] = useState(0)

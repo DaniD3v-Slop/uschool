@@ -109,8 +109,9 @@ export function MessageBubble({
 
 export type Attachment = { name: string; type: string; size?: number | null; url?: string | null }
 
-/** A message's files as cards: a picture shows a thumbnail, a Teams recording a camera. */
-export function Attachments({ files }: { files: Attachment[] }) {
+/** A message's files as cards: a picture shows a thumbnail, a Teams recording a camera. `onOpen` takes the clicks the
+ * file's link would get, when it returns true. */
+export function Attachments({ files, onOpen }: { files: Attachment[]; onOpen?: (f: Attachment) => boolean }) {
   return (
     <div className="mt-2 flex flex-wrap gap-2">
       {files.map((f, i) => {
@@ -133,7 +134,14 @@ export function Attachments({ files }: { files: Attachment[] }) {
         )
         const cls = 'flex max-w-64 items-center gap-2.5 rounded-lg bg-background/60 p-1.5 pr-3 text-sm'
         return f.url ? (
-          <a key={i} href={webHref(f.url)} target="_blank" rel="noopener noreferrer" className={cn(cls, 'hover:bg-background')}>
+          <a
+            key={i}
+            href={webHref(f.url)}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={cn(cls, 'hover:bg-background')}
+            onClick={(e) => !e.ctrlKey && !e.metaKey && onOpen?.(f) && e.preventDefault()}
+          >
             {body}
           </a>
         ) : (
