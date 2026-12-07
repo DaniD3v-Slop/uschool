@@ -38,6 +38,7 @@ use crate::{
     config::{AppAuth, Config},
     db::{Db, UserId, now},
     error::{Code, Error, Result, truncate},
+    oauth::Scope,
     store,
 };
 
@@ -284,7 +285,7 @@ pub fn routes() -> Router<App> {
 
 /// Guards every route that needs the app login and hands the user on as a request extension.
 pub async fn require(State(app): State<App>, jar: CookieJar, mut req: Request, next: Next) -> Response {
-    match app.auth.session(&app.db, &jar).await {
+    match signed_in(&app, &jar, req.headers()).await {
         Ok(Some(session)) => {
             req.extensions_mut().insert(session);
             req.extensions_mut().insert(session.user);
@@ -293,6 +294,15 @@ pub async fn require(State(app): State<App>, jar: CookieJar, mut req: Request, n
         Ok(None) => login_required().into_response(),
         Err(e) => e.into_response(),
     }
+}
+
+/// The session cookie's user, or an OAuth access token's with the `app` scope (the Android app). A token has no
+/// session id: it ends when its grant does.
+async fn signed_in(app: &App, jar: &CookieJar, headers: &HeaderMap) -> Result<Option<Session>> {
+    let token = headers.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()?.strip_prefix("Bearer "));
+    let (Some(token), Some(oauth)) = (token, &app.oauth) else { return app.auth.session(&app.db, jar).await };
+    let access = oauth.access(&app.db, token).await?;
+    Ok(access.filter(|a| a.scopes.contains(&Scope::App)).map(|a| Session { user: a.user, id: None }))
 }
 
 #[derive(Deserialize)]

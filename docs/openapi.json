@@ -5366,7 +5366,7 @@
           },
           "redirectHost": {
             "type": "string",
-            "description": "Where the answer goes."
+            "description": "Where the answer goes: the redirect's host, or an app's scheme."
           },
           "scopes": {
             "type": "array",
@@ -5400,7 +5400,8 @@
           "classwork_write",
           "chats_write",
           "mail_write",
-          "absences_write"
+          "absences_write",
+          "app"
         ]
       },
       "search.Found": {

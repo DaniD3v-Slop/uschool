@@ -202,7 +202,8 @@ fn name(name: Option<String>) -> String {
     if name.is_empty() { "Unnamed app".to_owned() } else { name }
 }
 
-/// Redirect URIs go to https or to this computer, without a fragment (OAuth 2.1).
+/// Redirect URIs go to https, to this computer, or to an app's reverse domain name scheme (RFC 8252 7.1), without a
+/// fragment (OAuth 2.1).
 fn check_redirects(uris: &[String]) -> Result<(), String> {
     if uris.is_empty() || uris.len() > MAX_REDIRECTS {
         return Err(format!("Give 1 to {MAX_REDIRECTS} redirect URIs"));
@@ -212,10 +213,14 @@ fn check_redirects(uris: &[String]) -> Result<(), String> {
             && Url::parse(uri).is_ok_and(|u| {
                 u.fragment().is_none()
                     && u.username().is_empty()
-                    && (u.scheme() == "https" && u.host().is_some() || u.scheme() == "http" && is_loopback(&u))
+                    && (u.scheme() == "https" && u.host().is_some()
+                        || u.scheme() == "http" && is_loopback(&u)
+                        || u.scheme().contains('.') && u.host().is_none())
             });
         if !ok {
-            return Err(format!("Redirect URIs must be https or loopback URLs of at most {MAX_REDIRECT_LEN} bytes"));
+            return Err(format!(
+                "Redirect URIs must be https, loopback or reverse domain name URLs of at most {MAX_REDIRECT_LEN} bytes"
+            ));
         }
     }
     Ok(())
@@ -314,10 +319,12 @@ mod tests {
     }
 
     #[test]
-    fn redirects_are_https_or_loopback_and_loopback_ports_vary() {
+    fn redirects_are_https_loopback_or_app_schemes_and_loopback_ports_vary() {
         let ok = |u: &str| check_redirects(&[u.to_owned()]).is_ok();
         assert!(ok("https://app.example/cb") && ok("http://127.0.0.1:33418/cb") && ok("http://localhost/cb"));
+        assert!(ok("example.app:/cb"));
         assert!(!ok("http://app.example/cb") && !ok("https://app.example/cb#x") && !ok("myapp://cb"));
+        assert!(!ok("example.app://host/cb") && !ok("example.app:/cb#x"));
         assert!(check_redirects(&[]).is_err());
 
         let c = Client {

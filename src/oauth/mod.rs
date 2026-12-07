@@ -63,10 +63,12 @@ pub enum Scope {
     ChatsWrite,
     MailWrite,
     AbsencesWrite,
+    /// Everything the website does, on `/api/v1`: the Android app.
+    App,
 }
 
 impl Scope {
-    const ALL: [Self; 14] = [
+    const ALL: [Self; 15] = [
         Self::Tasks,
         Self::Courses,
         Self::Chats,
@@ -81,6 +83,7 @@ impl Scope {
         Self::ChatsWrite,
         Self::MailWrite,
         Self::AbsencesWrite,
+        Self::App,
     ];
 
     pub fn name(self) -> &'static str {
@@ -99,6 +102,7 @@ impl Scope {
             Self::ChatsWrite => "chats_write",
             Self::MailWrite => "mail_write",
             Self::AbsencesWrite => "absences_write",
+            Self::App => "app",
         }
     }
 
@@ -115,7 +119,7 @@ impl Scope {
 
     /// Write scopes act on the school account; the consent page leaves them unticked.
     pub fn writes(self) -> bool {
-        matches!(self, Self::ClassworkWrite | Self::ChatsWrite | Self::MailWrite | Self::AbsencesWrite)
+        matches!(self, Self::ClassworkWrite | Self::ChatsWrite | Self::MailWrite | Self::AbsencesWrite | Self::App)
     }
 }
 
@@ -449,7 +453,7 @@ struct ConsentRequest {
     name: String,
     /// The host of the client's metadata document, which does vouch for the client; none for a registered client.
     site: Option<String>,
-    /// Where the answer goes.
+    /// Where the answer goes: the redirect's host, or an app's scheme.
     redirect_host: String,
     scopes: Vec<Choice>,
 }
@@ -495,11 +499,14 @@ fn gone() -> Error {
 async fn request(State(app): State<App>, user: UserId, Path(id): Path<String>) -> Result<axum::Json<ConsentRequest>> {
     let p = oauth(&app)?.pending.get(&id).filter(|p| p.user == user).ok_or_else(gone)?;
     let host = |u: &str| Url::parse(u).ok().and_then(|u| u.host_str().map(str::to_owned));
+    let scheme = || Url::parse(&p.redirect_uri).map(|u| u.scheme().to_owned()).unwrap_or_default();
+    // An app asking for `app` gets that or nothing; the MCP scopes would only confuse its consent.
+    let offered = if p.asked.contains(&Scope::App) { vec![Scope::App] } else { Scope::ALL.to_vec() };
     Ok(axum::Json(ConsentRequest {
         name: p.client.name.clone(),
         site: host(&p.client.id),
-        redirect_host: host(&p.redirect_uri).unwrap_or_default(),
-        scopes: Scope::ALL
+        redirect_host: host(&p.redirect_uri).unwrap_or_else(scheme),
+        scopes: offered
             .into_iter()
             .map(|scope| {
                 let ticked = if p.asked.is_empty() { !scope.writes() } else { p.asked.contains(&scope) };

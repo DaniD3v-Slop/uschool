@@ -29,6 +29,7 @@ export const AREAS: { label: string; reads: Scope[]; write?: Scope }[] = [
   { label: 'Mail', reads: ['mail'], write: 'mail_write' },
   { label: 'Absences', reads: ['absences'], write: 'absences_write' },
   { label: 'Books', reads: ['books'] },
+  { label: 'Everything', reads: [], write: 'app' },
 ]
 
 export const SCOPE_TEXT: Record<Scope, string> = {
@@ -46,6 +47,7 @@ export const SCOPE_TEXT: Record<Scope, string> = {
   chats_write: 'Send, edit and delete messages',
   mail_write: 'Send mail',
   absences_write: 'Write excuse reasons',
+  app: 'Everything the website can do (the uschool Android app)',
 }
 
 /** Scopes that act on the school accounts; the rest only read. */
@@ -57,7 +59,7 @@ export const SCOPES: Scope[] = [...AREAS.flatMap((a) => a.reads), ...WRITE_SCOPE
 /** The areas these scopes reach, such as "Classwork (write), Mail". */
 export const scopeSummary = (scopes: Scope[]) =>
   AREAS.filter((a) => [...a.reads, a.write].some((s) => s && scopes.includes(s)))
-    .map((a) => (a.write && scopes.includes(a.write) ? `${a.label} (write)` : a.label))
+    .map((a) => (a.reads.length && a.write && scopes.includes(a.write) ? `${a.label} (write)` : a.label))
     .join(', ')
 
 /** The lists that take an own name, a hidden flag and an own order. */

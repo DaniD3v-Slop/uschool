@@ -353,3 +353,59 @@ async fn signed_out_users_log_in_first_and_requests_stay_with_their_user() {
     assert_eq!(get(format!("/api/v1/oauth/requests/{id}"), &b).await.status(), 404);
     assert_eq!(get(format!("/api/v1/oauth/requests/{id}"), &a).await.status(), 200);
 }
+
+#[tokio::test]
+async fn an_app_token_signs_in_to_the_api_and_others_dont() {
+    let s = server(&[
+        "--app-auth",
+        "oidc",
+        "--oidc-issuer",
+        "https://idp.example",
+        "--oidc-client-id",
+        "school",
+        "--public-url",
+        "https://school.example",
+    ])
+    .await;
+    let c = s.app.db.conn().await.unwrap();
+    let sql = "INSERT INTO users (issuer, subject, name, created_at) VALUES ('i', 'a', 'Ada', 0) RETURNING id";
+    let user: i64 = c.query_one(sql, &[]).await.unwrap().get(0);
+    let grant = async |token: &str, scopes: &str| {
+        let sql = "INSERT INTO oauth_grants (user_id, client_id, client_name, scopes, created_at, used_at, access_hash,
+                   access_expires, refresh_hash, refresh_expires) VALUES ($1, 'c', 'App', $2, 0, 0, $3, 9999999999, $4, 9999999999)";
+        let hashes = (uschool::store::hash(token), uschool::store::hash(&format!("r-{token}")));
+        c.execute(sql, &[&user, &scopes, &hashes.0, &hashes.1]).await.unwrap();
+    };
+    grant("app-token", "app").await;
+    grant("mcp-token", "tasks courses").await;
+
+    let me = |token: &str| {
+        let auth = format!("Bearer {token}");
+        s.send(Request::get("/api/v1/me").header("authorization", auth).body(Body::empty()).unwrap())
+    };
+    let res = me("app-token").await;
+    assert_eq!(res.status(), 200);
+    assert_eq!(body_json(res).await["account"]["name"], "Ada");
+    assert_eq!(me("mcp-token").await.status(), 401);
+    assert_eq!(me("nope").await.status(), 401);
+
+    // An app token isn't an MCP grant.
+    let tools = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"});
+    let res = body_json(s.send(mcp("app-token", tools)).await).await;
+    assert_eq!(res["result"]["tools"], json!([]));
+}
+
+#[tokio::test]
+async fn an_app_is_offered_only_the_app_scope_and_named_by_its_scheme() {
+    let s = app().await;
+    let reg = json(
+        "POST",
+        "/oauth/register",
+        json!({"client_name": "Phone", "redirect_uris": ["vip.danidev.uschool:/oauth"]}),
+    );
+    let client = body_json(s.send(reg).await).await["client_id"].as_str().unwrap().to_owned();
+    let id = authorize(&s, &client, "vip.danidev.uschool:/oauth", "app").await;
+    let req = body_json(s.get(&format!("/api/v1/oauth/requests/{id}")).await).await;
+    assert_eq!(req["redirectHost"], "vip.danidev.uschool");
+    assert_eq!(req["scopes"], json!([{"scope": "app", "write": true, "ticked": true}]));
+}

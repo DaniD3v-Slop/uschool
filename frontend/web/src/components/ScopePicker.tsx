@@ -60,7 +60,7 @@ export function ScopePicker({ offered, picked, onChange }: { offered: Scope[]; p
               <div className={cn(SEGMENTS, 'shrink-0')} role="radiogroup" aria-label={area.label}>
                 {levels.map((l) => (
                   <button key={l} type="button" role="radio" aria-checked={level === l} className={segmentClass(level === l)} onClick={() => set(l)}>
-                    {l}
+                    {l === 'Write' && !reads.length ? 'Allow' : l}
                   </button>
                 ))}
               </div>

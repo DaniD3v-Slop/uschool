@@ -9,7 +9,7 @@ or is about that service.
 | 400 | `bad_request` | bad input (detail says what), or the service refused the request as malformed |
 | 400 | `login_refused` | the service rejected the login being saved (detail says why) |
 | 400 / 404 / 502 | `upstream` | the service answered with an error (detail is its message); 400 and 404 keep its status, the rest are 502 |
-| 401 | `login_required` | no app session: open `/auth/login` |
+| 401 | `login_required` | no app session (or no access token with the `app` scope): open `/auth/login` |
 | 403 | `forbidden` | a cross-origin write |
 | 403 | `login_refused` | the app login was refused (no `service`) |
 | 404 | `not_found` | no such route or item |
@@ -268,7 +268,7 @@ OAuth 2.1 for public clients (MCP authorization 2025-11-25): PKCE S256, `resourc
 |---|---|---|
 | GET | `/.well-known/oauth-protected-resource[/api/mcp]` | RFC 9728 metadata: `resource`, `authorization_servers` (`PUBLIC_URL`), `scopes_supported` |
 | GET | `/.well-known/oauth-authorization-server` | RFC 8414 metadata; `client_id_metadata_document_supported: true` |
-| POST | `/oauth/register` | RFC 7591: `{client_name?, redirect_uris}` (1 to 5, https or http loopback, no fragment): 201 `{client_id, ...}`; unused clients go after a day, and at 10,000 clients the least recently used one without a grant makes room |
+| POST | `/oauth/register` | RFC 7591: `{client_name?, redirect_uris}` (1 to 5, https, http loopback or an app's reverse domain name scheme such as `vip.danidev.uschool:/oauth`, no fragment): 201 `{client_id, ...}`; unused clients go after a day, and at 10,000 clients the least recently used one without a grant makes room |
 | GET | `/oauth/authorize` | `response_type=code`, `client_id`, `redirect_uri`, `code_challenge`, `code_challenge_method=S256`, `state?`, `scope?`, `resource?`: 303 to `/auth/login` when signed out, else to `/consent?request=`; a bad request (`state` over 1024 bytes too) is `400 bad_request` here, never sent on to the client |
 | POST | `/oauth/token` | form: `grant_type=authorization_code` (`code`, `client_id`, `code_verifier`, `redirect_uri?`) or `refresh_token` (`refresh_token`, `client_id`): `{access_token, token_type, expires_in, refresh_token, scope}` |
 | GET | `/api/v1/oauth/requests/{id}` | the consent page's request: `{name, site?, redirectHost, scopes: [{scope, write, ticked}]}`; 404 for another user's |
@@ -280,7 +280,7 @@ OAuth 2.1 for public clients (MCP authorization 2025-11-25): PKCE S256, `resourc
 
 A `client_id` is either an id from `/oauth/register` or the https URL of a client metadata document (public addresses only, no redirects, at most 16 KB, cached 10 minutes); `site` is its host. Loopback redirect URIs match on any port. Codes and consent requests last 10 minutes and work once. Access tokens last an hour; refresh tokens 30 days from their last use and rotate on every use, and a reused one ends the grant. Token errors are `{error, error_description}` (RFC 6749). A user keeps at most 50 grants; the least recently used goes first.
 
-Scopes: one read scope per kind (`tasks`, `courses`, `chats`, `messages`, `files`, `mail`, `people`, `absences`, `choices`, `books`) and one write scope per area for all its write tools: `classwork_write`, `chats_write`, `mail_write`, `absences_write`. The consent page ticks what the client asked for, or every read scope when it asked for none; the challenge's `scope` names the reads. Chats show their last message only with `messages`.
+Scopes: one read scope per kind (`tasks`, `courses`, `chats`, `messages`, `files`, `mail`, `people`, `absences`, `choices`, `books`) and one write scope per area for all its write tools: `classwork_write`, `chats_write`, `mail_write`, `absences_write`. `app` grants no tool: it signs the token in to `/api/v1` with `Authorization: Bearer`, like the session cookie (the Android app); such a request has no session id, so `DELETE /api/v1/sessions` signs every session out. The consent page ticks what the client asked for, or every read scope when it asked for none, and offers a client asking for `app` nothing else; the challenge's `scope` names the reads. Chats show their last message only with `messages`.
 
 Tools (written by an AI) answer compact text, one line per item. Items are named by refs `{kind}:{API v1 id}`, which `list` and `read` show as `ref=`:
 

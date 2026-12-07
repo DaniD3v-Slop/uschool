@@ -1891,7 +1891,7 @@ export interface components {
         "oauth.Request": {
             /** @description The client's own name; nothing vouches for it. */
             name: string;
-            /** @description Where the answer goes. */
+            /** @description Where the answer goes: the redirect's host, or an app's scheme. */
             redirectHost: string;
             scopes: components["schemas"]["oauth.Choice"][];
             /** @description The host of the client's metadata document, which does vouch for the client; none for a registered client. */
@@ -1901,7 +1901,7 @@ export interface components {
          * @description What a token may do: read one kind, or change things in an area of the school accounts (send, edit and delete alike).
          * @enum {string}
          */
-        "oauth.Scope": "tasks" | "courses" | "chats" | "messages" | "files" | "mail" | "people" | "absences" | "choices" | "books" | "classwork_write" | "chats_write" | "mail_write" | "absences_write";
+        "oauth.Scope": "tasks" | "courses" | "chats" | "messages" | "files" | "mail" | "people" | "absences" | "choices" | "books" | "classwork_write" | "chats_write" | "mail_write" | "absences_write" | "app";
         "search.Found": {
             hits: components["schemas"]["search.Hit"][];
             /** @description The `cursor` of the next page. */
