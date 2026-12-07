@@ -21,6 +21,8 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -81,7 +83,11 @@ fun BooksScreen(nav: NavHostController) {
                     items(shelf.books.filterNot { it.hidden }, key = { it.id }) { b ->
                         Column(Modifier.clickable { nav.navigate(Nav.Book(b.id, b.name)) }) {
                             Box(Modifier.fillMaxWidth().aspectRatio(0.71f).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh)) {
-                                if (b.cover) AsyncImage(api.url("/api/v1/books/${b.id}/cover.jpg"), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                                if (b.cover) {
+                                    AsyncImage(api.url("/api/v1/books/${b.id}/cover.jpg"), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                                } else {
+                                    Icon(Icons.AutoMirrored.Filled.MenuBook, null, Modifier.align(Alignment.Center).size(48.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
                             }
                             Text(b.name, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 6.dp))
                             if (b.state == "loading" && b.pages > 0) LinearProgressIndicator(progress = { b.done.toFloat() / b.pages }, Modifier.fillMaxWidth().padding(top = 4.dp))
