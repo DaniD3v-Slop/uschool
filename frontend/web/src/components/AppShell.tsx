@@ -15,7 +15,7 @@ import { useServerEvents } from '@/lib/serverEvents'
 import type { Chat } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
-const nav = [
+export const nav = [
   { to: '/search', label: 'Search', icon: Search },
   { to: '/timetable', label: 'Timetable', icon: CalendarClock },
   { to: '/subjects', label: 'Subjects', icon: Layers },
