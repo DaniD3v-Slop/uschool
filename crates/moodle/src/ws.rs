@@ -131,6 +131,7 @@ pub struct FileInfo {
     pub mimetype: Text,
     pub filesize: Option<u64>,
     pub timemodified: Option<i64>,
+    pub author: Text,
     pub isexternalfile: Flag,
 }
 

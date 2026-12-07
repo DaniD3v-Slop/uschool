@@ -54,8 +54,9 @@ struct SearchQuery {
 /// Full-text search over the downloaded books' text, at most 200 hits.
 #[utoipa::path(get, path = "/api/v1/books/search", params(SearchQuery), responses((status = 200, body = Vec<Hit>)))]
 async fn search(State(app): State<App>, user: UserId, Query(q): Query<SearchQuery>) -> Result<Json<Vec<Hit>>> {
-    let book = (q.book != 0).then_some(q.book);
-    Ok(Json(app.books.search(user, &q.q, book, 200).await?))
+    let book = [q.book];
+    let within = (q.book != 0).then_some(&book[..]);
+    Ok(Json(app.books.search(user, &q.q, within, within.is_some(), 200).await?))
 }
 
 #[utoipa::path(

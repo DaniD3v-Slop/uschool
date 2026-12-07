@@ -98,6 +98,8 @@ pub struct Change {
     pub mime: String,
     pub size: Option<u64>,
     pub modified: Option<String>,
+    /// Who put it up.
+    pub author: Option<String>,
     /// Changes with the content: Graph's content hash, else the time and size.
     pub version: String,
     pub gone: bool,
@@ -128,6 +130,7 @@ struct RawChange {
     name: String,
     size: Option<u64>,
     last_modified_date_time: Option<String>,
+    created_by: Option<Value>,
     file: Option<Value>,
     deleted: Option<Value>,
 }
@@ -272,7 +275,7 @@ impl Microsoft {
             }
             Some(_) => return Err(Error::upstream(Service::Microsoft, 502, "delta link leaves Graph")),
             None => {
-                let query = "$select=id,name,size,lastModifiedDateTime,file,folder,deleted";
+                let query = "$select=id,name,size,lastModifiedDateTime,createdBy,file,folder,deleted";
                 self.graph_url(&["drives", drive, "root", "delta"], Some(query))
             }
         };
@@ -294,6 +297,11 @@ impl Microsoft {
                     name: x.name,
                     size: x.size,
                     modified,
+                    author: x
+                        .created_by
+                        .as_ref()
+                        .and_then(|b| super::text(&b["user"]["displayName"]))
+                        .map(str::to_owned),
                     gone: x.deleted.is_some(),
                 }
             })

@@ -1705,6 +1705,8 @@ export interface components {
             gradedAt?: string | null;
         };
         "moodle.FileLink": {
+            /** @description Who put it up, where Moodle says. */
+            author?: string | null;
             /** @description The file id for `/api/v1/files/{id}`. */
             id: string;
             mime: string;
@@ -1870,6 +1872,8 @@ export interface components {
         "search.Hit": {
             /** @description Where in the file or book: `line 12`, `p. 3`, `slide 2`, `sheet 1`, the book's page label, or empty. */
             at: string;
+            /** @description Who put the file up, where Teams or Moodle say. */
+            author?: string | null;
             /** @description The course id of a file or task. */
             course?: string | null;
             /** @description The user hid the task, its course or the book. */
@@ -1887,6 +1891,7 @@ export interface components {
             place: string;
             /** @description Text around the match, marked with U+0002 and U+0003; empty when only the title matched. */
             snippet: string;
+            subject?: components["schemas"]["search.Subject"] | null;
             /** @description The own name of a task when one is set. */
             title: string;
         };
@@ -1931,6 +1936,14 @@ export interface components {
              * @description Files a later sync reads, also those that failed and wait to be tried again.
              */
             waiting: number;
+        };
+        "search.Subject": {
+            /**
+             * Format: int64
+             * @description As in `/api/v1/subjects`.
+             */
+            id: number;
+            name: string;
         };
         "subjects.Code": {
             code: string;

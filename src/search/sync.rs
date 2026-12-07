@@ -49,6 +49,7 @@ struct Entry<'a> {
     course: &'a str,
     place: &'a str,
     modified: Option<&'a str>,
+    author: Option<&'a str>,
     version: &'a str,
     size: Option<u64>,
 }
@@ -243,6 +244,7 @@ async fn team(db: &Db, user: UserId, ms: &Microsoft, team: &str, course: &str, n
                     course,
                     place: name,
                     modified,
+                    author: f.author.as_deref(),
                     version: &f.version,
                     size: f.size,
                 },
@@ -294,6 +296,7 @@ async fn moodle(db: &Db, user: UserId, courses: Vec<(i64, String, Result<Vec<Fil
                 course: &course,
                 place: &name,
                 modified: f.modified.as_deref(),
+                author: f.author.as_deref(),
                 version: &version,
                 size: Some(f.size),
             };
@@ -339,6 +342,7 @@ async fn assignments<'a>(db: &Db, user: UserId, prefix: &str, tasks: &'a [TaskTe
             course: &t.course,
             place: &t.course_name,
             modified: t.modified.as_deref(),
+            author: None,
             version,
             size: t.text.as_ref().map(|x| x.len() as u64),
         };
@@ -364,17 +368,18 @@ async fn assignments<'a>(db: &Db, user: UserId, prefix: &str, tasks: &'a [TaskTe
 
 /// Adds or updates a file or an assignment; a new version drops the old text.
 async fn put(tx: &Transaction<'_>, user: UserId, e: &Entry<'_>) -> Result<()> {
-    let sql = "INSERT INTO items AS i (user_id, ref, kind, parent, place, title, mime, modified, version, size)
-               VALUES ($1, $2, $10, $3, $4, $5, $6, $7, $8, $9)
+    let sql = "INSERT INTO items AS i (user_id, ref, kind, parent, place, title, mime, modified, version, size, author)
+               VALUES ($1, $2, $10, $3, $4, $5, $6, $7, $8, $9, $11)
                ON CONFLICT (user_id, ref) DO UPDATE SET parent = excluded.parent, place = excluded.place,
                    title = excluded.title, mime = excluded.mime, modified = excluded.modified, size = excluded.size,
+                   author = excluded.author,
                    doc_id = CASE WHEN i.version = excluded.version THEN i.doc_id END,
                    tries = CASE WHEN i.version = excluded.version THEN i.tries ELSE 0 END,
                    retry_at = CASE WHEN i.version = excluded.version THEN i.retry_at END,
                    refused = i.version = excluded.version AND i.refused, version = excluded.version";
     let size = e.size.map(|s| s as i64);
-    let params: [&(dyn ToSql + Sync); 10] =
-        [&user, &e.id, &e.course, &e.place, &e.title, &e.mime, &e.modified, &e.version, &size, &e.kind];
+    let params: [&(dyn ToSql + Sync); 11] =
+        [&user, &e.id, &e.course, &e.place, &e.title, &e.mime, &e.modified, &e.version, &size, &e.kind, &e.author];
     tx.execute(&tx.prepare_cached(sql).await?, &params).await?;
     Ok(())
 }

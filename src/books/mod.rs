@@ -621,13 +621,13 @@ impl Books {
         Ok(())
     }
 
-    /// Pages whose text has a hash in `near`, nearest first; the snippet is the page's start.
-    pub async fn near(&self, user: UserId, near: &[Vec<u8>], book: Option<i64>, limit: usize) -> Result<Vec<Hit>> {
+    /// Pages whose text has a hash in `near`, nearest first, in `books` if given; the snippet is the page's start.
+    pub async fn near(&self, user: UserId, near: &[Vec<u8>], books: Option<&[i64]>, limit: usize) -> Result<Vec<Hit>> {
         let sql = "SELECT p.book_id, p.n, p.label, substr(p.text, 1, 200), b.title
                    FROM unnest($1::bytea[]) WITH ORDINALITY x(hash, i) JOIN book_pages p ON p.hash = x.hash
                    JOIN books b ON b.user_id = p.user_id AND b.id = p.book_id
-                   WHERE p.user_id = $2 AND ($3::bigint IS NULL OR p.book_id = $3) ORDER BY x.i LIMIT $4";
-        let rows = self.db.conn().await?.query(sql, &[&near, &user, &book, &(limit as i64)]).await?;
+                   WHERE p.user_id = $2 AND ($3::bigint[] IS NULL OR p.book_id = ANY($3)) ORDER BY x.i LIMIT $4";
+        let rows = self.db.conn().await?.query(sql, &[&near, &user, &books, &(limit as i64)]).await?;
         Ok(rows
             .iter()
             .map(|r| Hit {
@@ -640,27 +640,34 @@ impl Books {
             .collect())
     }
 
-    /// Hits with the snippet marked by [`MARK_ON`] and [`MARK_OFF`] and the book's title: in one book by page, else by
-    /// relevance.
-    pub async fn search(&self, user: UserId, q: &str, book: Option<i64>, limit: usize) -> Result<Vec<Hit>> {
+    /// Hits in `books` if given, with the snippet marked by [`MARK_ON`] and [`MARK_OFF`] and the book's title, by page
+    /// or by relevance.
+    pub async fn search(
+        &self,
+        user: UserId,
+        q: &str,
+        books: Option<&[i64]>,
+        by_page: bool,
+        limit: usize,
+    ) -> Result<Vec<Hit>> {
         let query = fts_query(q);
         if query.is_empty() {
             return Ok(vec![]);
         }
-        let order = if book.is_some() { "n" } else { "score DESC" };
+        let order = if by_page { "n" } else { "score DESC" };
         // Ranked first, so only the hits get a headline.
         let sql = format!(
             "WITH q AS (SELECT to_tsquery('words', $1) AS q),
              hits AS (
                  SELECT p.id, p.n, ts_rank_cd(p.words, q.q) AS score FROM q, book_pages p
-                 WHERE p.words @@ q.q AND p.user_id = $2 AND ($3::bigint IS NULL OR p.book_id = $3)
+                 WHERE p.words @@ q.q AND p.user_id = $2 AND ($3::bigint[] IS NULL OR p.book_id = ANY($3))
                  ORDER BY {order} LIMIT $4)
              SELECT p.book_id, p.n, p.label, ts_headline('words', p.text, q.q, '{HEADLINE}'), b.title
              FROM q, hits h JOIN book_pages p ON p.id = h.id JOIN books b ON b.user_id = p.user_id AND b.id = p.book_id
              ORDER BY h.{order}"
         );
         let _turn = self.searches.acquire().await.expect("never closed");
-        let rows = self.db.conn().await?.query(&sql, &[&query, &user, &book, &(limit as i64)]).await?;
+        let rows = self.db.conn().await?.query(&sql, &[&query, &user, &books, &(limit as i64)]).await?;
         Ok(rows
             .iter()
             .map(|r| Hit {

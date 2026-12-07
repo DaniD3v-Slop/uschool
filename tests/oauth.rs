@@ -12,7 +12,7 @@ use serde_json::json;
 use wiremock::{Mock, MockServer, ResponseTemplate, matchers::path};
 
 /// tools/list in bytes; raise it only for a tool that earns its place.
-const SIZE_CAP: usize = 6000;
+const SIZE_CAP: usize = 6050;
 
 async fn app() -> Server {
     server(&["--public-url", "https://school.example"]).await

@@ -65,6 +65,8 @@ pub struct FileLink {
     pub mime: String,
     pub size: u64,
     pub modified: Option<String>,
+    /// Who put it up, where Moodle says.
+    pub author: Option<String>,
 }
 
 /// The files of the site; Moodle lists no others here.
@@ -77,6 +79,7 @@ fn links<'a>(html: &Html, files: impl IntoIterator<Item = &'a FileInfo>) -> Vec<
             mime: f.mimetype.0.clone(),
             size: f.filesize.unwrap_or(0),
             modified: iso(f.timemodified),
+            author: Some(f.author.0.clone()).filter(|a| !a.is_empty()),
         })
     };
     files.into_iter().filter_map(link).collect()

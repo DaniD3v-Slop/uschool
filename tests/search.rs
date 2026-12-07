@@ -75,9 +75,11 @@ fn page(mock: &MockServer, items: Value, link: &str) -> Value {
 }
 
 async fn first_delta(mock: &MockServer) {
+    let mut notes = file("f1", "notes.txt", "text/plain", "h1");
+    notes["createdBy"] = json!({"user": {"id": "u9", "displayName": "Anna Huber"}});
     let items = json!([
         {"id": "root", "name": "root", "folder": {}, "root": {}},
-        file("f1", "notes.txt", "text/plain", "h1"),
+        notes,
         file("f2", "Zellatmung slides.pptx", "application/vnd.ms-powerpoint", "h2"),
     ]);
     Mock::given(path(format!("{DRIVE}/root/delta")))
@@ -168,7 +170,7 @@ async fn files_are_found_by_name_and_text_in_teams_and_moodle() {
         found["hits"],
         json!([{"kind": "file", "id": "drive:b!d:f1", "title": "notes.txt", "course": "teams:t1", "place": "Bio 3A",
             "at": "line 1", "page": null, "snippet": "Zellen Das \u{2}Chlorophyll\u{3} fängt Licht",
-            "modified": "2026-11-02T10:00:00Z", "hidden": false}])
+            "modified": "2026-11-02T10:00:00Z", "hidden": false, "subject": null, "author": "Anna Huber"}])
     );
     // By name only, and across both services; the snippet is empty for a name.
     let found = search(&s, "q=zell").await;
@@ -197,12 +199,36 @@ async fn files_are_found_by_name_and_text_in_teams_and_moodle() {
     let res = body_json(s.send(mcp(token, call)).await).await;
     assert_eq!(
         res["result"]["content"][0]["text"],
-        "- zelle.txt (Biologie) ref=file:moodle:file:5/mod_resource/content/1/zelle.txt\n  line 1: **Mitochondrien** atmen"
+        "- zelle.txt (Biologie; changed 2023-11-14) ref=file:moodle:file:5/mod_resource/content/1/zelle.txt\n  line 1: **Mitochondrien** atmen"
     );
     let books = json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call",
         "params": {"name": "search", "arguments": {"query": "x", "kind": "book"}}});
     let res = body_json(s.send(mcp(token, books)).await).await;
     assert_eq!(res["result"]["isError"], true);
+}
+
+#[tokio::test]
+async fn hits_carry_their_subject_and_author_and_tags_narrow_them() {
+    let (mock, s) = both().await;
+    first_delta(&mock).await;
+    let bio = json!({"name": "Biologie", "untis": ["BIO"], "courses": ["teams:t1"]});
+    let bio = body_json(s.send(json("POST", "/api/v1/subjects", bio)).await).await;
+
+    let found = search(&s, "q=zell").await;
+    let tagged: Vec<_> =
+        found["hits"].as_array().unwrap().iter().map(|h| (&h["id"], &h["subject"], &h["author"])).collect();
+    let subject = json!({"id": bio, "name": "Biologie"});
+    assert_eq!(tagged.len(), 2);
+    assert!(tagged.contains(&(&json!("drive:b!d:f1"), &subject, &json!("Anna Huber"))));
+    assert!(tagged.contains(&(&json!("drive:b!d:f2"), &subject, &Value::Null)));
+
+    assert_eq!(ids(&search(&s, "q=zell%20from:huber").await), ["drive:b!d:f1"]);
+    // Tags alone list what has them; a subject is found by its WebUntis code too.
+    assert_eq!(ids(&search(&s, "q=subject:bio%20kind:file").await).len(), 2);
+    assert!(ids(&search(&s, "q=zell%20subject:Chemie").await).is_empty());
+    assert!(ids(&search(&s, "q=zell%20kind:task").await).is_empty());
+    assert!(ids(&search(&s, "q=zell%20after:3.11.2026").await).is_empty());
+    assert_eq!(ids(&search(&s, "q=zell%20before:2026-11-02").await).len(), 2);
 }
 
 #[tokio::test]
@@ -505,7 +531,7 @@ async fn assignments_are_found_by_title_and_instructions() {
         found["hits"],
         json!([{"kind": "task", "id": "teams:t1:a1", "title": "Protokoll", "course": "teams:t1", "place": "Bio 3A",
             "at": "", "page": null, "snippet": "Beschreibe die \u{2}Osmose\u{3} im Versuch", "modified": "2026-11-03T08:00:00Z",
-            "hidden": false}])
+            "hidden": false, "subject": null, "author": null}])
     );
     assert_eq!(ids(&search(&s, "q=zwiebelzelle&kind=task").await), ["moodle:7:30"]);
     assert!(ids(&search(&s, "q=zwiebelzelle&kind=file").await).is_empty());
@@ -528,7 +554,7 @@ async fn assignments_are_found_by_title_and_instructions() {
     let res = body_json(s.send(mcp(token, call)).await).await;
     assert_eq!(
         res["result"]["content"][0]["text"],
-        "- Mein Protokoll (Bio 3A) ref=task:teams:t1:a1\n  Beschreibe die **Osmose** im Versuch"
+        "- Mein Protokoll (Bio 3A; changed 2026-11-03) ref=task:teams:t1:a1\n  Beschreibe die **Osmose** im Versuch"
     );
 
     // Changed instructions are read again; a gone assignment leaves the index.

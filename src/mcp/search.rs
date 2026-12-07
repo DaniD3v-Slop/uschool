@@ -44,7 +44,7 @@ pub struct Search {
 #[tool_router(router = search_tools, vis = "pub(crate)")]
 impl Mcp {
     #[tool(
-        description = "Search course files, assignments and book pages by name and text, best first.",
+        description = "Search course files, assignments and book pages, best first. Tags: subject:X from:X after:/before:2026-11-03",
         annotations(read_only_hint = true)
     )]
     async fn search(&self, Extension(parts): Extension<Parts>, Parameters(p): Parameters<Search>) -> ToolResult {
@@ -89,10 +89,20 @@ impl Mcp {
             .hits
             .iter()
             .map(|h| {
+                let tags = [
+                    (!h.place.is_empty()).then(|| h.place.clone()),
+                    h.subject.as_ref().map(|s| format!("subject: {}", s.name)),
+                    h.author.as_ref().map(|a| format!("from: {a}")),
+                    h.modified.as_ref().map(|m| format!("changed {}", m.get(..10).unwrap_or(m))),
+                ];
+                let tags = tags.into_iter().flatten().collect::<Vec<_>>().join("; ");
+                let tags = if tags.is_empty() { String::new() } else { format!(" ({tags})") };
                 let mut line = match h.kind {
-                    Kind::File => format!("- {} ({}) ref=file:{}", h.title, h.place, h.id),
-                    Kind::Task => format!("- {} ({}) ref=task:{}", h.title, h.place, h.id),
-                    Kind::Book => format!("- {} p. {} ref=book:{} page={}", h.title, h.at, h.id, h.page.unwrap_or(1)),
+                    Kind::File => format!("- {}{tags} ref=file:{}", h.title, h.id),
+                    Kind::Task => format!("- {}{tags} ref=task:{}", h.title, h.id),
+                    Kind::Book => {
+                        format!("- {} p. {}{tags} ref=book:{} page={}", h.title, h.at, h.id, h.page.unwrap_or(1))
+                    }
                 };
                 if h.hidden {
                     line += " (hidden)";

@@ -4758,6 +4758,13 @@
           "size"
         ],
         "properties": {
+          "author": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Who put it up, where Moodle says."
+          },
           "id": {
             "type": "string",
             "description": "The file id for `/api/v1/files/{id}`."
@@ -5328,6 +5335,13 @@
             "type": "string",
             "description": "Where in the file or book: `line 12`, `p. 3`, `slide 2`, `sheet 1`, the book's page label, or empty."
           },
+          "author": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Who put the file up, where Teams or Moodle say."
+          },
           "course": {
             "type": [
               "string",
@@ -5367,6 +5381,17 @@
           "snippet": {
             "type": "string",
             "description": "Text around the match, marked with U+0002 and U+0003; empty when only the title matched."
+          },
+          "subject": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/search.Subject",
+                "description": "The user's subject that has the course or the book."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "title": {
             "type": "string",
@@ -5446,6 +5471,23 @@
             "format": "int32",
             "description": "Files a later sync reads, also those that failed and wait to be tried again.",
             "minimum": 0
+          }
+        }
+      },
+      "search.Subject": {
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "As in `/api/v1/subjects`."
+          },
+          "name": {
+            "type": "string"
           }
         }
       },
