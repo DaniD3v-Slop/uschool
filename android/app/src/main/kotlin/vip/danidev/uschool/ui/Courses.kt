@@ -16,6 +16,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.automirrored.filled.Assignment
 import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
 import androidx.compose.material.icons.filled.CheckCircle
@@ -79,7 +81,7 @@ fun CourseList(nav: NavHostController) {
                             val (source, id) = c.id.split(':', limit = 2)
                             if (source == "teams") nav.navigate(Nav.Team(id, c.name)) else nav.navigate(Nav.MoodleCourse(id.toLong(), c.name))
                         },
-                        leadingContent = { Avatar(c.name) },
+                        leadingContent = { Icon(if (c.source == "moodle") Icons.Filled.School else Icons.Filled.Groups, null) },
                         headlineContent = { Text(c.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
                         supportingContent = { Text(if (c.source == "moodle") "Moodle" else "Teams · ${c.channels.size} " + if (c.channels.size == 1) "channel" else "channels") },
                         trailingContent = c.grade?.let { { Text(it, style = MaterialTheme.typography.labelLarge) } },

@@ -3,8 +3,7 @@ import { RowsSkeleton } from '@/components/Skeletons'
 import { Empty } from '@/components/Empty'
 import { Link, Outlet, useNavigate, useRouterState } from '@tanstack/react-router'
 import { useQueries, useQuery } from '@tanstack/react-query'
-import { ChevronRight, GraduationCap, Hash } from 'lucide-react'
-import { Avatar } from '@/components/Avatar'
+import { ChevronRight, GraduationCap, Hash, Users } from 'lucide-react'
 import { SearchField } from '@/components/SearchField'
 import { ErrorView, FailedServices } from '@/components/ErrorView'
 import { PrefList, Row } from '@/components/PrefList'
@@ -148,7 +147,9 @@ function CourseList({ path, className }: { path: string; className?: string }) {
     c.source === 'moodle' ? (
       <span className="grid size-8 shrink-0 place-items-center rounded-sm border font-mono text-[10px] font-medium text-muted-foreground">{courseTitle(c).code}</span>
     ) : (
-      <Avatar name={c.name} className="size-8 rounded-sm text-xs" />
+      <span className="grid size-8 shrink-0 place-items-center rounded-sm border text-muted-foreground">
+        <Users className="size-4" />
+      </span>
     )
   const row = (c: Course, lead: React.ReactNode) =>
     c.source === 'moodle' ? (
