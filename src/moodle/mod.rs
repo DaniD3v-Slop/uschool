@@ -14,7 +14,7 @@ use std::{
         Arc,
         atomic::{AtomicU64, Ordering},
     },
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use axum::http::StatusCode;
@@ -36,6 +36,8 @@ use crate::{
 const SERVICE: &str = "moodle";
 const CACHE_TTL: Duration = Duration::from_secs(60);
 const CACHE_BYTES: u64 = 32 << 20;
+/// A Moodle call slower than this is logged.
+const SLOW: Duration = Duration::from_secs(2);
 
 #[derive(Serialize, Deserialize, Clone)]
 struct Login {
@@ -292,7 +294,14 @@ impl Moodle {
             .with_token(user, |token| {
                 let key = (user, generation, token.clone(), key.clone());
                 async move {
-                    let fetch = self.client.call_raw(&token, F::NAME, f);
+                    let fetch = async {
+                        let start = Instant::now();
+                        let out = self.client.call_raw(&token, F::NAME, f).await;
+                        if start.elapsed() > SLOW {
+                            tracing::warn!("moodle: {} took {:.1} s", F::NAME, start.elapsed().as_secs_f32());
+                        }
+                        out
+                    };
                     self.cache.try_get_with(key, fetch).await.map_err(|e| (*e).clone())
                 }
             })
