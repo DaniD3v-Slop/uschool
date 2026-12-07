@@ -185,8 +185,16 @@ async fn warm(app: &App, user: UserId) {
     };
     let week = app.untis.week(user, untis::week::Kind::Me, 0, untis::today());
     let timetable = async { tokio::try_join!(app.untis.elements(user), week).map(drop) };
-    let (ms, timetable, courses, tasks) = tokio::join!(ms, timetable, courses::list(app, user), tasks::list(app, user));
-    for r in [ms, timetable, courses.map(drop), tasks.map(drop)] {
+    // Moodle takes seconds for a course with many assignments, so every course page is stored before it is opened.
+    let courses = async {
+        let page = courses::list(app, user).await?;
+        for id in page.items.iter().filter_map(|c| c.id.strip_prefix("moodle:")?.parse().ok()) {
+            app.moodle.course(user, id).await?;
+        }
+        Ok(())
+    };
+    let (ms, timetable, courses, tasks) = tokio::join!(ms, timetable, courses, tasks::list(app, user));
+    for r in [ms, timetable, courses, tasks.map(drop)] {
         if let Err(e) = r
             && !e.is(Code::NotConnected)
         {

@@ -232,6 +232,14 @@ impl Cache {
         Ok(())
     }
 
+    /// Marks everything stored under a prefix stale, so it is still shown but asked anew.
+    pub async fn outdate(&self, user: UserId, prefix: &str) -> Result<()> {
+        let prefix = format!("{prefix}:%");
+        let sql = "UPDATE cache SET fetched = 'epoch' WHERE user_id = $1 AND key LIKE $2";
+        self.db.conn().await?.execute(sql, &[&user, &prefix]).await?;
+        Ok(())
+    }
+
     /// Drops everything stored under a prefix such as `microsoft` or `microsoft:mail`, e.g. when the user
     /// disconnects a service.
     pub async fn forget(&self, user: UserId, prefix: &str) -> Result<()> {

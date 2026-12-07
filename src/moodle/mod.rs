@@ -309,11 +309,12 @@ impl Moodle {
         Ok(moodle::ws::parse::<F>(&body)?)
     }
 
-    /// Calls that change something skip the cache and make the user's cached answers stale.
+    /// Calls that change something skip the cache and make the user's stored answers stale: pages still show them at
+    /// once and ask anew.
     async fn run<F: Function>(&self, user: UserId, f: &F) -> Result<F::Output> {
         let out = self.with_token(user, |token| async move { self.client.call(&token, f).await }).await;
         self.refresh(user);
-        self.stored.forget(user, SERVICE).await?;
+        self.stored.outdate(user, SERVICE).await?;
         out
     }
 
