@@ -79,6 +79,7 @@ impl Mcp {
             q: &p.query,
             kinds: &kinds,
             course: course.as_deref(),
+            subject: None,
             book,
             limit: p.limit.unwrap_or(10).clamp(1, 50),
             offset: p.cursor.unwrap_or(0),

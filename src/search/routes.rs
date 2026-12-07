@@ -23,6 +23,8 @@ struct SearchQuery {
     kind: Option<Kind>,
     /// Only this course's files and tasks (`teams:{team}` or `moodle:{course}`), hidden or not.
     course: Option<String>,
+    /// Only this subject's courses and books.
+    subject: Option<i64>,
     /// Only this book's pages.
     book: Option<i64>,
     /// At most 50.
@@ -41,6 +43,7 @@ async fn search(State(app): State<App>, user: UserId, Query(q): Query<SearchQuer
         q: &q.q,
         kinds: &kinds,
         course: q.course.as_deref(),
+        subject: q.subject,
         book: q.book,
         limit: q.limit.unwrap_or(20).clamp(1, 50),
         offset: q.cursor.unwrap_or(0),

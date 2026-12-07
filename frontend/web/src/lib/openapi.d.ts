@@ -3738,6 +3738,8 @@ export interface operations {
                 kind?: components["schemas"]["search.Kind"];
                 /** @description Only this course's files and tasks (`teams:{team}` or `moodle:{course}`), hidden or not. */
                 course?: string;
+                /** @description Only this subject's courses and books. */
+                subject?: number;
                 /** @description Only this book's pages. */
                 book?: number;
                 /** @description At most 50. */

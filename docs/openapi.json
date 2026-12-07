@@ -2060,6 +2060,16 @@
             }
           },
           {
+            "name": "subject",
+            "in": "query",
+            "description": "Only this subject's courses and books.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
             "name": "book",
             "in": "query",
             "description": "Only this book's pages.",

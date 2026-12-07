@@ -1,12 +1,14 @@
 // One subject's page (AI-written): its coming lessons, what is due, its teachers, the books being read, links to its
 // courses and books, and the editor for its name, color, codes, courses and books.
-import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useInfiniteQuery, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useParams } from '@tanstack/react-router'
 import { ChevronLeft, Loader2, Pencil } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
+import { Empty } from '@/components/Empty'
 import { ErrorView } from '@/components/ErrorView'
 import { Row } from '@/components/PrefList'
+import { SearchField } from '@/components/SearchField'
 import { Section } from '@/components/Section'
 import { Editor, useParts } from '@/components/SubjectEditor'
 import { TaskList } from '@/components/TaskList'
@@ -23,9 +25,10 @@ import { hueOf, subjectsApi, subjectsQ, tint, type Subject } from '@/lib/subject
 import { worthDoing } from '@/lib/tasks'
 import { useTeachers } from '@/lib/teachers'
 import { isoDay, names, oddParts, useComing, type Block } from '@/lib/timetable'
-import { cn } from '@/lib/utils'
+import { cn, useDebounced } from '@/lib/utils'
 import { useOpenChat } from './chats'
 import { courseLink } from './courses'
+import { HitRow, useCursor } from './search'
 import { settingsQ } from '@/lib/settings'
 
 const weekday = new Intl.DateTimeFormat('en-GB', { weekday: 'short' })
@@ -52,6 +55,10 @@ export function SubjectPage() {
 
 function Page({ s, long }: { s: Subject; long?: string }) {
   const [editing, setEditing] = useState(false)
+  const [text, setText] = useState('')
+  const term = useDebounced(text, 250)
+  const found = useInfiniteQuery(q.search(term, { subject: s.id }))
+  const cursor = useCursor(found.data?.pages.flatMap((p) => p.hits).length ?? 0, term)
   const navigate = useNavigate()
   useShortcutList([
     { keys: 'e', label: 'Edit the subject', run: () => setEditing((x) => !x) },
@@ -77,12 +84,50 @@ function Page({ s, long }: { s: Subject; long?: string }) {
 
       {editing && <Edit s={s} done={() => setEditing(false)} />}
 
-      <div className="space-y-8 px-2 pt-2">
-        <Lessons s={s} />
-        <Due s={s} />
-        <Teachers s={s} />
-        <Courses s={s} />
-      </div>
+      <SearchField
+        className="mb-4 px-2"
+        value={text}
+        onChange={setText}
+        placeholder={`Search ${s.name}`}
+        shortcut={`Search ${s.name}`}
+        onKeyDown={cursor.keys}
+      />
+
+      {term.trim().length >= 2 ? (
+        <Hits s={s} term={term} at={cursor.at} />
+      ) : (
+        <div className="space-y-8 px-2 pt-2">
+          <Lessons s={s} />
+          <Due s={s} />
+          <Teachers s={s} />
+          <Courses s={s} />
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** The subject's files, tasks and book pages that match the words. */
+function Hits({ s, term, at }: { s: Subject; term: string; at: number }) {
+  const found = useInfiniteQuery(q.search(term, { subject: s.id }))
+  const hits = found.data?.pages.flatMap((p) => p.hits) ?? []
+  if (found.error) return <ErrorView error={found.error} retry={() => void found.refetch()} />
+  if (found.isPending) return <Loader2 className="mx-auto mt-10 animate-spin text-muted-foreground" />
+  if (hits.length === 0) return <Empty>Nothing found in {s.name}</Empty>
+  return (
+    <div className="flex flex-col">
+      <ul className="flex flex-col gap-1">
+        {hits.map((h, i) => (
+          <li key={`${h.kind}:${h.id}:${h.page ?? ''}`}>
+            <HitRow hit={h} term={term} data-pick={i} data-active={at === i} />
+          </li>
+        ))}
+      </ul>
+      {found.hasNextPage && (
+        <Button variant="secondary" className="mt-3 self-center" disabled={found.isFetchingNextPage} onClick={() => void found.fetchNextPage()}>
+          More
+        </Button>
+      )}
     </div>
   )
 }

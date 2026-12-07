@@ -20,18 +20,8 @@ type Hit = Schemas['search.Hit']
 
 const TAG = /^\w+:\S*$/
 
-/** The word that narrows the search to a subject, as the server takes it. */
-const subjectTag = (s: Subject) => `subject:${s.untis[0] ?? s.name}`
-
-/** Puts a subject's tag into the query, or takes it out when it is there. */
-function toggled(text: string, s: Subject) {
-  const tag = subjectTag(s)
-  const rest = text.split(/\s+/).filter((w) => w && !w.startsWith('subject:'))
-  return [...rest, ...(text.split(/\s+/).includes(tag) ? [] : [tag])].join(' ')
-}
-
 /** Arrows move through the results, Enter opens the picked one. */
-function useCursor(count: number, reset: unknown) {
+export function useCursor(count: number, reset: unknown) {
   const [at, setAt] = useState(0)
   useEffect(() => setAt(0), [reset])
   const row = (i: number) => document.querySelector<HTMLElement>(`[data-pick="${i}"]`)
@@ -59,7 +49,7 @@ export function SearchPage() {
   }, [typed, term, course, navigate])
   const scope = useQuery({ ...q.courses(), enabled: !!course }).data?.items.find((c) => c.id === course)
 
-  const found = useInfiniteQuery(q.search(term, course))
+  const found = useInfiniteQuery(q.search(term, { course }))
   const pages = found.data?.pages ?? []
   const hits = pages.flatMap((p) => p.hits)
   const subjects = useSubjectIndex()
@@ -79,28 +69,6 @@ export function SearchPage() {
         placeholder={course ? 'Search this course' : 'Search or go to'}
         onKeyDown={cursor.keys}
       />
-      {!course && (
-        <div className="tm-scroll mt-2 flex shrink-0 gap-1 overflow-x-auto pb-1">
-          {subjects.list.map((s) => {
-            const on = text.split(/\s+/).includes(subjectTag(s))
-            return (
-              <button
-                key={s.id}
-                type="button"
-                onClick={() => setText(toggled(text, s))}
-                aria-pressed={on}
-                style={tint(hueOf(s))}
-                className={cn(
-                  'shrink-0 rounded-full px-2.5 py-0.5 text-xs font-medium text-(--subject-line) hover:bg-(--subject-bg)',
-                  on && 'bg-(--subject-bg) text-(--subject-text)',
-                )}
-              >
-                {s.name}
-              </button>
-            )
-          })}
-        </div>
-      )}
       {course && (
         <Link
           to="/search"
@@ -146,7 +114,7 @@ export function SearchPage() {
   )
 }
 
-type Picked = { 'data-pick': number; 'data-active': boolean }
+export type Picked = { 'data-pick': number; 'data-active': boolean }
 
 const ROW = 'flex gap-3 rounded-lg px-3 py-2.5 outline-none hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring data-[active=true]:bg-accent'
 
@@ -167,7 +135,7 @@ function PlaceRow({ place, ...pick }: { place: Place } & Picked) {
   )
 }
 
-function HitRow({ hit, term, subject, ...pick }: { hit: Hit; term: string; subject?: Subject } & Picked) {
+export function HitRow({ hit, term, subject, ...pick }: { hit: Hit; term: string; subject?: Subject } & Picked) {
   const book = hit.kind === 'book'
   const Icon = book ? BookOpen : hit.kind === 'task' ? ClipboardList : FileText
   const body = (

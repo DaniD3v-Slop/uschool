@@ -158,9 +158,9 @@ export const api = {
   oauthAllow: (id: string, scopes: Scope[]) => post<Schemas['oauth.Answer']>(`/api/v1/oauth/requests/${enc(id)}`, { scopes }),
   oauthDeny: (id: string) => request<Schemas['oauth.Answer']>(`/api/v1/oauth/requests/${enc(id)}`, { method: 'DELETE' }),
   searchStatus: () => request<Schemas['search.Status']>('/api/v1/search/status'),
-  search: (q: string, cursor?: number, course?: string) =>
+  search: (q: string, cursor?: number, scope: { course?: string; subject?: number } = {}) =>
     request<Schemas['search.Found']>(
-      `/api/v1/search?q=${enc(q)}${cursor ? `&cursor=${cursor}` : ''}${course ? `&course=${enc(course)}` : ''}`,
+      `/api/v1/search?q=${enc(q)}${cursor ? `&cursor=${cursor}` : ''}${scope.course ? `&course=${enc(scope.course)}` : ''}${scope.subject ? `&subject=${scope.subject}` : ''}`,
     ),
   grants: () => request<Schemas['oauth.Grant'][]>('/api/v1/oauth/grants'),
   changeGrant: (id: number, scopes: Scope[]) => put(`/api/v1/oauth/grants/${id}`, { scopes }),

@@ -79,10 +79,10 @@ export const q = {
       // searching keeps the list on screen until the result is there (not across folders)
       placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[1] === folder ? prev : undefined),
     }),
-  search: (term: string, course?: string) =>
+  search: (term: string, scope: { course?: string; subject?: number } = {}) =>
     infiniteQueryOptions({
-      queryKey: ['search', term, course],
-      queryFn: ({ pageParam }) => api.search(term, pageParam, course),
+      queryKey: ['search', term, scope.course, scope.subject],
+      queryFn: ({ pageParam }) => api.search(term, pageParam, scope),
       initialPageParam: 0,
       getNextPageParam: (last) => last.next ?? undefined,
       enabled: term.trim().length >= 2,

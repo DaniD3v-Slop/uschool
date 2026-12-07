@@ -74,12 +74,14 @@ impl Kind {
     pub const ALL: [Kind; 3] = [Kind::File, Kind::Task, Kind::Book];
 }
 
-/// What to look for and where; `course` and `book` narrow to one. The words may carry tags, such as `subject:Bio`
+/// What to look for and where; `course`, `subject` and `book` narrow to one. The words may carry tags, such as `subject:Bio`
 /// (see [`tags`]); with tags alone, the newest files and tasks that have them come first.
 pub struct Query<'a> {
     pub q: &'a str,
     pub kinds: &'a [Kind],
     pub course: Option<&'a str>,
+    /// A subject id; its courses and books, as with the tag.
+    pub subject: Option<i64>,
     pub book: Option<i64>,
     pub limit: usize,
     pub offset: usize,
@@ -191,11 +193,15 @@ impl Search {
         let syncing = self.syncing(user);
 
         let subjects = subjects::load(&self.db, user).await?;
-        let asked: Option<Vec<&subjects::Subject>> = tags.subject.as_deref().map(|t| {
-            let t = t.to_lowercase();
+        let tag = tags.subject.as_deref().map(str::to_lowercase);
+        let asked: Option<Vec<&subjects::Subject>> = (tag.is_some() || q.subject.is_some()).then(|| {
             subjects
                 .iter()
-                .filter(|s| s.name.to_lowercase() == t || s.untis.iter().any(|c| c.to_lowercase() == t))
+                .filter(|s| q.subject.is_none_or(|id| s.id == id))
+                .filter(|s| {
+                    tag.as_ref()
+                        .is_none_or(|t| s.name.to_lowercase() == *t || s.untis.iter().any(|c| c.to_lowercase() == *t))
+                })
                 .collect()
         });
         let courses = asked.as_ref().map(|a| a.iter().flat_map(|s| s.courses.iter().cloned()).collect());
