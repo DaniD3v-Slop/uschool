@@ -59,6 +59,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavHostController
 import coil3.compose.AsyncImage
+import coil3.compose.SubcomposeAsyncImage
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import vip.danidev.uschool.Book
@@ -113,6 +114,12 @@ private fun Cover(b: ShelfBook, modifier: Modifier) {
             }
         }
         Text(b.name, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 6.dp))
+        val state = when (b.state) {
+            "loading", "text" -> if (b.pages > 0) "Downloading ${100 * b.done / b.pages} %" else "Downloading…"
+            "error" -> b.error ?: "Download failed"
+            else -> null
+        }
+        state?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = if (b.state == "error") MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant) }
         if (b.state == "loading" && b.pages > 0) LinearProgressIndicator(progress = { b.done.toFloat() / b.pages }, Modifier.fillMaxWidth().padding(top = 4.dp))
     }
 }
@@ -159,14 +166,22 @@ fun BookScreen(route: Nav.Book, back: () -> Unit) {
                         scale = 1f
                         offset = Offset.Zero
                     }
+                    // while it downloads, pages past `done` aren't on the server yet
+                    val loading = b.state == "loading" || b.state == "text"
                     Column(Modifier.fillMaxSize()) {
+                        if (loading) LinearProgressIndicator(progress = { b.done.toFloat() / b.pages.size }, Modifier.fillMaxWidth())
                         HorizontalPager(pager, Modifier.weight(1f), userScrollEnabled = scale == 1f, beyondViewportPageCount = 1) { i ->
                             val p = b.pages[i]
                             Box(Modifier.fillMaxSize().transformable(zoom, canPan = { scale > 1f }), contentAlignment = Alignment.Center) {
-                                AsyncImage(
+                                if (loading && i >= b.done) {
+                                    Box(Modifier.fillMaxWidth().aspectRatio((p.w / p.h).toFloat()).background(MaterialTheme.colorScheme.surfaceContainerHigh), contentAlignment = Alignment.Center) {
+                                        Text("Downloading… ${100 * b.done / b.pages.size} %", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                } else {
+                                SubcomposeAsyncImage(
                                     api.url("/api/v1/books/${b.id}/pages/${i + 1}.svg"),
                                     "Page ${p.label}",
-                                    Modifier.fillMaxWidth().aspectRatio((p.w / p.h).toFloat()).background(Color.White).graphicsLayer {
+                                    modifier = Modifier.fillMaxWidth().aspectRatio((p.w / p.h).toFloat()).background(Color.White).graphicsLayer {
                                         if (i == pager.currentPage) {
                                             scaleX = scale
                                             scaleY = scale
@@ -174,7 +189,13 @@ fun BookScreen(route: Nav.Book, back: () -> Unit) {
                                             translationY = offset.y
                                         }
                                     },
+                                    error = {
+                                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                            Text("This page didn't load", color = Color.DarkGray)
+                                        }
+                                    },
                                 )
+                                }
                             }
                         }
                         Text(

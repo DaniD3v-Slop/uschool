@@ -379,6 +379,7 @@ data class ShelfBook(
     val state: String,
     val pages: Int = 0,
     val done: Int = 0,
+    val error: String? = null,
 )
 
 @Serializable
