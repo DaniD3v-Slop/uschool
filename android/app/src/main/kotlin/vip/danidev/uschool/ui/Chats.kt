@@ -144,7 +144,7 @@ fun Avatar(name: String, kind: String = "chat") {
 
 /** A chat, channel or meeting chat: older pages load at the top, the newest message is marked read. */
 @Composable
-fun ChatScreen(route: Nav.Chat, back: () -> Unit) {
+fun ChatScreen(route: Nav.Chat, back: () -> Unit, team: (String, String) -> Unit = { _, _ -> }) {
     val path = "/api/v1/microsoft/chats/${enc(route.id)}/messages"
     val older = remember { mutableStateOf<String?>(null) }
     val load = rememberLoad(route.id) { _ ->
@@ -169,7 +169,14 @@ fun ChatScreen(route: Nav.Chat, back: () -> Unit) {
         Notify.clear(context, Alert.Chats, route.id)
     }
 
-    Screen(route.name, back) { modifier ->
+    val channels = @Composable {
+        if (route.team.isNotEmpty()) {
+            androidx.compose.material3.IconButton(onClick = { team(route.team, route.teamName) }) {
+                Icon(Icons.Filled.Tag, "Channels and assignments")
+            }
+        }
+    }
+    Screen(route.name, back, channels) { modifier ->
         Column(modifier.fillMaxSize().imePadding()) {
             Loaded(load, Modifier.weight(1f)) { messages ->
                 LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp)) {

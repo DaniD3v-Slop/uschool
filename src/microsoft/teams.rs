@@ -186,8 +186,8 @@ fn shown(prefs: &Prefs, (kind, key): (Kind, &str), id: &str, name: &str, channel
 }
 
 impl Microsoft {
-    /// Teams with channels in the own order, else teams by shown name and channels in Microsoft's order. Microsoft's
-    /// list is cached 10 minutes; prefs apply at once.
+    /// Teams with channels in the own order, else teams by shown name and channels in Microsoft's order with General
+    /// first. Microsoft's list is cached 10 minutes; prefs apply at once.
     pub async fn teams(&self) -> Result<Vec<Team>> {
         let raw = self.teams_raw().await?;
         let prefs = Prefs::load(&self.db, self.user).await?;
@@ -196,6 +196,8 @@ impl Microsoft {
             .map(|t| {
                 let mut channels: Vec<Team> =
                     t.channels.iter().map(|(id, name)| shown(&prefs, (Kind::Channel, id), id, name, None)).collect();
+                // the first shown channel is the team's default: General until the user moves another one up
+                channels.sort_by_key(|c| !matches!(c.original.as_str(), "General" | "Allgemein"));
                 prefs.sort(Kind::Channel, &mut channels, |c| c.id.clone());
                 shown(&prefs, (Kind::Course, &format!("teams:{}", t.id)), &t.id, &t.name, Some(channels))
             })

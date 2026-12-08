@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Link, type RegisteredRouter, type ValidateLinkOptions } from '@tanstack/react-router'
 import { closestCenter, DndContext, MouseSensor, TouchSensor, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core'
 import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
-import { ChevronRight, Eye, EyeOff, Pencil } from 'lucide-react'
+import { ChevronRight, Eye, EyeOff, Pencil, Star } from 'lucide-react'
 import { toast } from 'sonner'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from '@/components/ui/context-menu'
@@ -304,6 +304,7 @@ export function PrefList<T extends PrefItem>({
   row,
   below,
   menu,
+  first,
 }: {
   kind: PrefKind
   /** The rows to show, in the server's order. */
@@ -320,6 +321,8 @@ export function PrefList<T extends PrefItem>({
   below?: (item: T) => React.ReactNode
   /** More entries for an item's right-click menu. */
   menu?: (item: T) => React.ReactNode
+  /** With `order`, the menu entry that moves a shown item to the top, e.g. "Make default". */
+  first?: string
 }) {
   // The dropped order until the saved one comes back.
   const [dropped, setDropped] = useState<{ from: T[]; ids: string[] }>()
@@ -336,10 +339,27 @@ export function PrefList<T extends PrefItem>({
   const hidden = items.filter((i) => i.hidden)
   const shownIds = shown.map((i) => String(i.id))
 
+  const toFirst = (id: string) => {
+    if (!order) return
+    setDropped({ from: listed, ids: [id, ...shownIds.filter((x) => x !== id)] })
+    void save(kind, () => api.setOrder(kind, moved(order, id, shownIds[0])))
+  }
+
   const rowOf = (item: T) => {
     const l = lead(item)
+    const id = String(item.id)
+    const entries = (
+      <>
+        {first && order && !item.hidden && shownIds[0] !== id && (
+          <ContextMenuItem onSelect={() => toFirst(id)}>
+            <Star /> {first}
+          </ContextMenuItem>
+        )}
+        {menu?.(item)}
+      </>
+    )
     return (
-      <PrefRow kind={kind} item={item} lead={l} nested={nested} menu={menu?.(item)}>
+      <PrefRow kind={kind} item={item} lead={l} nested={nested} menu={entries}>
         {row(item, l)}
       </PrefRow>
     )

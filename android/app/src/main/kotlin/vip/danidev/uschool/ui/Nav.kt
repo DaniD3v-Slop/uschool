@@ -17,7 +17,8 @@ object Nav {
     @Serializable data object More
 
     @Serializable data object ChatList
-    @Serializable data class Chat(val id: String, val name: String)
+    /** `team` and `teamName` are set for a channel, whose screen then links to the team's channels. */
+    @Serializable data class Chat(val id: String, val name: String, val team: String = "", val teamName: String = "")
     @Serializable data object CourseList
     @Serializable data class Team(val id: String, val name: String)
     @Serializable data class ChannelFiles(val team: String, val channel: String, val name: String)
@@ -48,7 +49,7 @@ fun Nav(nav: NavHostController) {
         navigation<Nav.Courses>(startDestination = Nav.CourseList) {
             composable<Nav.CourseList> { CourseList(nav) }
             composable<Nav.Team> { TeamScreen(it.toRoute(), nav) }
-            composable<Nav.Chat> { ChatScreen(it.toRoute(), back) }
+            composable<Nav.Chat> { ChatScreen(it.toRoute(), back) { t, name -> nav.navigate(Nav.Team(t, name)) } }
             composable<Nav.ChannelFiles> { ChannelFilesScreen(it.toRoute(), nav) }
             composable<Nav.DriveFolder> { DriveFolderScreen(it.toRoute(), nav) }
             composable<Nav.MoodleCourse> { MoodleCourseScreen(it.toRoute(), nav) }

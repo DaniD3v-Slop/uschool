@@ -12,6 +12,7 @@ import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
@@ -75,7 +76,8 @@ private fun moved(all: List<String>, id: String, over: String): List<String> {
 
 /**
  * A row whose long press offers Rename, Hide or Show and, with `order` (every id of the list in the server's order),
- * Move up and Move down among the `shown` ids; `extra` adds entries. `content` gets the modifier that clicks.
+ * Move up and Move down among the `shown` ids, and with `first` an entry of that name that moves it to the top; `extra`
+ * adds entries. `content` gets the modifier that clicks.
  */
 @Composable
 fun PrefRow(
@@ -84,6 +86,7 @@ fun PrefRow(
     refresh: () -> Unit,
     order: List<String>? = null,
     shown: List<String> = emptyList(),
+    first: String? = null,
     extra: @Composable (close: () -> Unit) -> Unit = {},
     content: @Composable (Modifier) -> Unit,
 ) {
@@ -129,6 +132,12 @@ fun PrefRow(
                 change(Change(hidden = !p.hidden), buildJsonObject { put("hidden", JsonPrimitive(!p.hidden)) })
             }, leadingIcon = { Icon(if (p.hidden) Icons.Filled.Visibility else Icons.Filled.VisibilityOff, null) })
             val at = shown.indexOf(p.id)
+            if (first != null && order != null && at > 0) {
+                DropdownMenuItem({ Text(first) }, {
+                    menu = false
+                    move(-at)
+                }, leadingIcon = { Icon(Icons.Filled.Star, null) })
+            }
             if (order != null && at > 0) {
                 DropdownMenuItem({ Text("Move up") }, {
                     menu = false

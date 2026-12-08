@@ -85,7 +85,13 @@ fun CourseList(nav: NavHostController) {
                     p,
                     onClick = {
                         val (source, id) = c.id.split(':', limit = 2)
-                        if (source == "teams") nav.navigate(Nav.Team(id, p.name)) else nav.navigate(Nav.MoodleCourse(id.toLong(), p.name))
+                        val main = c.channels.prefs("channel") { Pref("channel", it.id, it.name, it.original, it.hidden) }
+                            .map { it.second }.let { all -> all.firstOrNull { !it.hidden } ?: all.firstOrNull() }
+                        when {
+                            source != "teams" -> nav.navigate(Nav.MoodleCourse(id.toLong(), p.name))
+                            main != null -> nav.navigate(Nav.Chat(main.id, "${p.name} › ${main.name}", id, p.name))
+                            else -> nav.navigate(Nav.Team(id, p.name))
+                        }
                     },
                     refresh = { load.refresh() },
                     order = inOrder,
@@ -152,11 +158,12 @@ fun TeamScreen(route: Nav.Team, nav: NavHostController) {
                 val order = all.map { it.id }
                 val shownIds = shown.map { it.second.id }
                 val row = @Composable { p: Pref, inOrder: List<String>? ->
-                    PrefRow(p, { nav.navigate(Nav.Chat(p.id, "${route.name} › ${p.name}")) }, { load.refresh() }, inOrder, shownIds) { modifier ->
+                    PrefRow(p, { nav.navigate(Nav.Chat(p.id, "${route.name} › ${p.name}", route.id, route.name)) }, { load.refresh() }, inOrder, shownIds, first = "Make default") { modifier ->
                         ListItem(
                             modifier = modifier,
                             leadingContent = { Icon(Icons.Filled.Tag, null) },
                             headlineContent = { Text(p.name) },
+                            supportingContent = if (p.id == shownIds.firstOrNull()) ({ Text("Default: opens with the team") }) else null,
                             trailingContent = {
                                 androidx.compose.material3.IconButton(onClick = { nav.navigate(Nav.ChannelFiles(route.id, p.id, p.name)) }) {
                                     Icon(Icons.Filled.Folder, "Files")

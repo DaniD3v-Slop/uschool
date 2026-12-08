@@ -114,7 +114,7 @@ A Teams folder item: `{id, name, folder, count, size, modified, webUrl}` (`count
 | GET | `/api/v1/microsoft/teams` | `Team[]` with channels, in the order and with the names of the course list (Microsoft's list is cached 10 min, prefs apply at once). A channel id opens with the chat routes |
 | GET | `/api/v1/microsoft/teams/{teamId}/channels/{channelId}/files` | the channel's folder: `{id, name, webUrl, items}`; its files and subfolders open with the files routes |
 
-Team and channel: `{id, name, original, hidden}`. `original` is always Microsoft's name (use it for logic such as finding the main channel `General` / `Allgemein`).
+Team and channel: `{id, name, original, hidden}`. `original` is always Microsoft's name.
 
 ## Own names, hidden flags and order
 
@@ -130,6 +130,8 @@ the hub; the school services never see them.
 - `kind`: `course`, `channel`, `chat`, `book`, `person` or `task`; anything else is `bad_request`. `id` is the item's id from its listing (`teams:{teamId}` or `moodle:{courseId}` for a course, a book id as a string, a person's `id`, a task's `id`); a bad one is `bad_request`.
 - Each list keeps at most 5000 items with a name, hidden flag or position per user; a change past that is `bad_request` and changes nothing.
 - Teams and Moodle courses share one order. Channels are ordered within their team: send one team's channels.
+  Without an own order a team's channels come in Microsoft's order with `General` / `Allgemein` first. The first
+  channel that isn't hidden is the team's default: it opens when the team is opened.
 - Listings carry the own name in `name`, the service's in `original`, and `hidden`. Hidden items are still listed; the website folds them away. A hidden team, channel or chat is never `unread`; a hidden team hides and mutes all its channels.
 - A person's own name also names their chats without a topic and shows as `from` of their messages.
 - The own name also shows in `course.name` of tasks, `className` of Teams assignments, `course` of Moodle's open to-dos and the MCP tools (teams and channels).

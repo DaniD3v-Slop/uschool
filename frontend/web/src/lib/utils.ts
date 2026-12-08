@@ -17,9 +17,9 @@ export function useDebounced<T>(value: T, ms: number) {
   return v
 }
 
-/** A team's main channel (the one a class opens with). */
-export function mainChannel<T extends { original: string }>(channels: T[]): T | undefined {
-  return channels.find((c) => c.original === 'General' || c.original === 'Allgemein') ?? channels[0]
+/** A team's default channel, the one it opens with: the first shown one, as the server puts General first. */
+export function mainChannel<T extends { hidden: boolean }>(channels: T[]): T | undefined {
+  return channels.find((c) => !c.hidden) ?? channels[0]
 }
 
 /** Whether something is unfolded, kept as setting `open:{key}`; `initial` until first changed. */

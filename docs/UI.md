@@ -136,7 +136,7 @@ Behavior as docs/MAIL.md describes. In short:
 
 - **C1** One list of Teams teams and Moodle courses (`/api/v1/courses`), subject color, filter field, own order,
   hidden ones folded at the end. A service in `failed` says so above the list.
-- **C2** A team opens its channels (own order, hidden folded); the main channel opens first.
+- **C2** A team opens at its default channel, the first shown one (General unless another is made default with *Make default*); its channels are listed in own order, hidden folded.
 - **C3** A Moodle course opens shaped like Moodle: sections that fold, modules with their type, dates, done state,
   restrictions; files open in one click; descriptions sanitized; page activities inline (`/api/v1/moodle/page`).
 - **C4** Moodle grades view: course total and graded items with feedback.

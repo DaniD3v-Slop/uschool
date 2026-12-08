@@ -129,18 +129,19 @@ function CourseList({ path, className }: { path: string; className?: string }) {
   )
 
   const isOpen = (c: Course) => !!t || open.has(c.id)
+  // a team that isn't showing opens at its default channel (with the class assignments next to it); the one showing folds
   const toggle = (c: Course) => {
-    const opening = !isOpen(c)
+    const channels = items.find((x) => x.id === c.id)?.channels ?? []
+    const here = channels.some((ch) => ch.id === activeChannel)
+    const opening = !here || !isOpen(c)
     setOpen((s) => {
       const n = new Set(s)
       if (opening) n.add(c.id)
       else n.delete(c.id)
       return n
     })
-    // opening a team shows its main channel (with the class assignments next to it)
-    const channels = c.channels ?? []
     const main = mainChannel(channels)
-    if (opening && main && !channels.some((ch) => ch.id === activeChannel)) void navigate({ to: '/teams/$id', params: { id: main.id } })
+    if (!here && main) void navigate({ to: '/teams/$id', params: { id: main.id } })
   }
 
   const lead = (c: Course) =>
@@ -180,6 +181,7 @@ function CourseList({ path, className }: { path: string; className?: string }) {
         nested
         items={c.channels}
         order={items.find((x) => x.id === c.id)?.channels?.map((ch) => ch.id)}
+        first="Make default"
         openHidden={!!t}
         lead={() => <Hash className="size-4 shrink-0" />}
         row={(ch, lead) => <Row nested link={{ to: '/teams/$id', params: { id: ch.id } }} lead={lead} name={ch.name} unread={unread.has(ch.id)} />}
