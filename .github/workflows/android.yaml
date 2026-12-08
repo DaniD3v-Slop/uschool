@@ -17,7 +17,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
-      - run: docker build -t uschool-android android
+      - run: docker build -t uschool-android -f android/Containerfile android
       # the release APK is signed with this key; without the secret each run signs with a new one, and the APK
       # doesn't install over an earlier one
       - name: Signing key
