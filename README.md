@@ -83,6 +83,8 @@ adb install -r android/out/uschool.apk
 
 The release is signed with the debug key in the `slop-evaluate-uschool-android-home` volume, so builds from that volume install over each other.
 
+CI (`.github/workflows/android.yaml`) builds the APK on every push that touches `android/` and attaches it to the run as `uschool-apk`. It signs with the secret `ANDROID_KEYSTORE` (a base64 `debug.keystore`); without it each run gets a new key and its APK doesn't install over another one.
+
 ## How it runs (galsever.com)
 
 - Home server `ghs`, Docker Compose project `school`, deployed by doco-cd (every commit on `main` goes live within about a minute).

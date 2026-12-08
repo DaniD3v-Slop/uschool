@@ -1,0 +1,40 @@
+name: Android
+
+on:
+  push:
+    paths: [android/**, .github/workflows/android.yaml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - run: docker build -t uschool-android android
+      # the release APK is signed with this key; without the secret each run signs with a new one, and the APK
+      # doesn't install over an earlier one
+      - name: Signing key
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+        run: |
+          mkdir -p android-home
+          if [ -n "$KEYSTORE" ]; then printf '%s' "$KEYSTORE" | base64 -d > android-home/debug.keystore; fi
+      - uses: actions/cache@v6
+        with:
+          path: gradle-home
+          key: gradle-${{ hashFiles('android/**/*.kts', 'android/gradle/**') }}
+          restore-keys: gradle-
+      - run: >
+          docker run --rm -v "$PWD/gradle-home:/gradle" -v "$PWD/android-home:/root/.android" -v "$PWD/android:/src" -w /src
+          uschool-android gradle --no-daemon -q assembleRelease
+      - uses: actions/upload-artifact@v7
+        with:
+          name: uschool-apk
+          path: android/app/build/outputs/apk/release/app-release.apk
