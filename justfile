@@ -82,6 +82,16 @@ backup: local-services
 
 # The database of the local instance; it keeps its data across rebuilds.
 # Its volume and the data volume keep the school-local-* names from before the rename.
+# A consent page link of `local` for a new test client; it works once, within ten minutes.
+consent-link:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    jar=$(mktemp)
+    trap 'rm "$jar"' EXIT
+    curl -sf -c "$jar" -o /dev/null -L http://127.0.0.1:8788/auth/login
+    client=$(curl -sf http://127.0.0.1:8788/oauth/register -H 'Content-Type: application/json' -d '{"client_name": "Claude Desktop", "redirect_uris": ["http://127.0.0.1:33418/callback"]}' | sed -E 's/.*"client_id":"([^"]+)".*/\1/')
+    curl -sf -b "$jar" -o /dev/null -w '%{redirect_url}\n' "http://127.0.0.1:8788/oauth/authorize?response_type=code&client_id=$client&redirect_uri=http%3A%2F%2F127.0.0.1%3A33418%2Fcallback&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256"
+
 local-services:
     # The default podman network has no DNS; the internal ones alone resolve no outside names.
     podman network exists uschool-local || podman network create uschool-local
