@@ -34,6 +34,9 @@ jobs:
       - run: >
           docker run --rm -v "$PWD/gradle-home:/gradle" -v "$PWD/android-home:/root/.android" -v "$PWD/android:/src" -w /src
           uschool-android gradle --no-daemon -q assembleRelease
+      # the container writes as root; the cache step hashes and saves these as the runner's user
+      - if: always()
+        run: sudo chown -R "$(id -u):$(id -g)" android gradle-home android-home
       - uses: actions/upload-artifact@v7
         with:
           name: uschool-apk
