@@ -4,8 +4,9 @@ import { Loader2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { ScopePicker } from '@/components/ScopePicker'
-import { api, errorText, type Scope } from '@/lib/api'
+import { api, errorText, WRITE_SCOPES, type Scope } from '@/lib/api'
 import type { Schemas } from '@/lib/types'
+import { cn, SEGMENTS, segmentClass } from '@/lib/utils'
 
 /** An app asks to use the MCP for this user: pick what it may do, then go back to the app. */
 export function ConsentPage() {
@@ -38,45 +39,80 @@ export function ConsentPage() {
 
   if (failed)
     return (
-      <Centered>
-        <p className="text-sm text-destructive">{failed}</p>
-      </Centered>
+      <Page>
+        <p className="py-16 text-center text-sm text-destructive">{failed}</p>
+      </Page>
     )
   if (!req)
     return (
-      <Centered>
-        <Loader2 className="animate-spin text-muted-foreground" />
-      </Centered>
+      <Page>
+        <Loader2 className="mx-auto my-16 animate-spin text-muted-foreground" />
+      </Page>
     )
 
+  const offered = req.scopes.map((c) => c.scope)
+  const reads = offered.filter((s) => !WRITE_SCOPES.has(s))
+  const same = (scopes: Scope[]) => scopes.length === picked.size && scopes.every((s) => picked.has(s))
+  const presets = [
+    { label: 'Read only', scopes: reads },
+    { label: 'Full access', scopes: offered },
+  ]
+  const changes = [...picked].filter((s) => WRITE_SCOPES.has(s)).length
+
   return (
-    <Centered>
-      <div className="flex w-full flex-col gap-5 rounded-xl bg-card p-5">
-        <div>
-          <h1 className="text-lg font-semibold">{req.name}</h1>
-          <p className="text-sm text-muted-foreground">
-            {req.site ? `From ${req.site}` : 'Unverified app'}. It wants to act for you and sends you back to{' '}
-            <span className="font-medium text-foreground">{req.redirectHost}</span>.
+    <Page
+      footer={
+        <>
+          <p className="flex-1 text-xs text-muted-foreground">
+            {picked.size === 0 ? 'Pick at least one thing' : `${picked.size} of ${offered.length}${changes ? `, ${changes} that change things` : ''}`}
           </p>
-        </div>
-        <ScopePicker offered={req.scopes.map((c) => c.scope)} picked={[...picked]} onChange={(next) => setPicked(new Set(next))} />
-        <div className="flex gap-2">
-          <Button variant="secondary" className="flex-1" disabled={busy} onClick={() => void answer(false)}>
+          <Button variant="secondary" disabled={busy} onClick={() => void answer(false)}>
             Deny
           </Button>
-          <Button className="flex-1" disabled={busy || picked.size === 0} onClick={() => void answer(true)}>
+          <Button disabled={busy || picked.size === 0} onClick={() => void answer(true)}>
             {busy && <Loader2 className="animate-spin" />} Allow
           </Button>
+        </>
+      }
+    >
+      <header className="min-w-0">
+        <p className="text-sm text-muted-foreground">Connect an app</p>
+        <h1 className="mt-0.5 truncate text-xl font-semibold" title={req.name}>
+          {req.name}
+        </h1>
+        {/* an app known by its https address comes from that site; one that registered itself only names itself */}
+        <p className="mt-1 truncate text-sm text-muted-foreground">
+          {req.site ? `From ${req.site}` : 'Unverified app'} · returns to <span className="text-foreground">{req.redirectHost}</span>
+        </p>
+      </header>
+
+      <p className="text-sm text-muted-foreground">It acts as you on your school accounts. Change or remove it any time under Settings.</p>
+
+      {reads.length > 0 && reads.length < offered.length && (
+        <div className={cn(SEGMENTS, 'self-start')}>
+          {presets.map((p) => (
+            <button key={p.label} type="button" className={segmentClass(same(p.scopes))} onClick={() => setPicked(new Set(p.scopes))}>
+              {p.label}
+            </button>
+          ))}
         </div>
-      </div>
-    </Centered>
+      )}
+
+      <ScopePicker offered={offered} picked={[...picked]} onChange={(next) => setPicked(new Set(next))} />
+    </Page>
   )
 }
 
-function Centered({ children }: { children: React.ReactNode }) {
+/** The whole window scrolls (the app shell keeps the body still); the answer buttons stay at the bottom. */
+function Page({ children, footer }: { children: React.ReactNode; footer?: React.ReactNode }) {
   return (
-    <div className="flex min-h-full items-center justify-center p-6">
-      <div className="flex w-full max-w-sm flex-col items-center">{children}</div>
+    <div className="tm-scroll flex h-full flex-col overflow-y-auto">
+      <main className="mx-auto flex w-full max-w-md flex-1 flex-col gap-5 px-5 pt-10 pb-6">{children}</main>
+      {footer && (
+        <div className="sticky bottom-0 border-t bg-background/95 backdrop-blur">
+          <div className="mx-auto flex w-full max-w-md items-center gap-2 px-5 py-3">{footer}</div>
+        </div>
+      )}
     </div>
   )
 }

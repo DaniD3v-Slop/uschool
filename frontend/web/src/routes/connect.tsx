@@ -52,7 +52,7 @@ export function ConnectPage() {
   }
 
   return (
-    <div className="flex min-h-full items-center justify-center p-6">
+    <div className="tm-scroll grid h-full place-items-center overflow-y-auto p-6">
       <div className="flex w-full max-w-xs flex-col items-center gap-6 text-center">
         {pending && device?.userCode ? (
           <>
