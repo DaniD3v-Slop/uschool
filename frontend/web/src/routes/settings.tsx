@@ -8,7 +8,7 @@ import { Avatar } from '@/components/Avatar'
 import { ScopePicker } from '@/components/ScopePicker'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { api, errorText, SCOPES, type Scope, type Service } from '@/lib/api'
+import { api, errorText, SCOPES, scopeSummary, type Service } from '@/lib/api'
 import { shortTime } from '@/lib/format'
 import { q, queryClient } from '@/lib/query'
 import { cn, useDebounced } from '@/lib/utils'
@@ -390,29 +390,6 @@ function DeleteAccount() {
   )
 }
 
-/** Scope names short enough for a chip; the full text shows on hover. */
-const SCOPE_SHORT: Record<Scope, string> = {
-  tasks: 'Assignments',
-  courses: 'Courses',
-  chats: 'Chat list',
-  messages: 'Messages',
-  files: 'Files',
-  mail: 'Mail',
-  people: 'People',
-  absences: 'Absences',
-  choices: 'Choices',
-  books: 'Books',
-  send: 'Send messages',
-  mail_send: 'Send mail',
-  edit: 'Edit messages',
-  delete: 'Delete messages',
-  upload: 'Upload files',
-  remove_file: 'Remove files',
-  toggle_turn_in: 'Turn in',
-  excuse: 'Excuse letter',
-  vote: 'Vote',
-}
-
 /** Apps that use the MCP for this user, each with its own scopes until it is disconnected. */
 function ConnectedApps() {
   const qc = useQueryClient()
@@ -451,7 +428,7 @@ function ConnectedApps() {
           >
             <span className="min-w-0 flex-1">
               <span className="block truncate font-medium">{g.name}</span>
-              <span className="block truncate text-sm text-muted-foreground">{g.scopes.map((s) => SCOPE_SHORT[s]).join(', ')}</span>
+              <span className="block truncate text-sm text-muted-foreground">{scopeSummary(g.scopes)}</span>
             </span>
             <span className="shrink-0 text-xs text-muted-foreground">{shortTime(new Date(g.usedAt * 1000).toISOString())}</span>
             <ChevronRight className={cn('size-4 shrink-0 text-muted-foreground transition-transform', open === g.id && 'rotate-90')} />

@@ -280,7 +280,7 @@ OAuth 2.1 for public clients (MCP authorization 2025-11-25): PKCE S256, `resourc
 
 A `client_id` is either an id from `/oauth/register` or the https URL of a client metadata document (public addresses only, no redirects, at most 16 KB, cached 10 minutes); `site` is its host. Loopback redirect URIs match on any port. Codes and consent requests last 10 minutes and work once. Access tokens last an hour; refresh tokens 30 days from their last use and rotate on every use, and a reused one ends the grant. Token errors are `{error, error_description}` (RFC 6749). A user keeps at most 50 grants; the least recently used goes first.
 
-Scopes: one read scope per kind (`tasks`, `courses`, `chats`, `messages`, `files`, `mail`, `people`, `absences`, `choices`, `books`) and one write scope per write tool, named like it. The consent page ticks what the client asked for, or every read scope when it asked for none; the challenge's `scope` names the reads. Chats show their last message only with `messages`.
+Scopes: one read scope per kind (`tasks`, `courses`, `chats`, `messages`, `files`, `mail`, `people`, `absences`, `choices`, `books`) and one write scope per area for all its write tools: `classwork_write`, `chats_write`, `mail_write`, `absences_write`. The consent page ticks what the client asked for, or every read scope when it asked for none; the challenge's `scope` names the reads. Chats show their last message only with `messages`.
 
 Tools (written by an AI) answer compact text, one line per item. Items are named by refs `{kind}:{API v1 id}`, which `list` and `read` show as `ref=`:
 
@@ -299,13 +299,13 @@ Tools (written by an AI) answer compact text, one line per item. Items are named
 | `list(kind, in?, query?, state?, since?, until?, cursor?, limit?)` | the kind's | `kind` one of `tasks courses chats messages files mail people absences choices books`; `in` a course (tasks, choices), chat or channel (messages), channel or folder (files) or mail folder; `state` `open` (tasks, absences; default) or `unread` (chats, mail); 30 lines, at most 100; a cursor line when there is more |
 | `search(query, kind?, in?, limit?, cursor?)` | `files`, `tasks`, `books` | the search above: `kind` `file`, `task` or `book`, without it the granted ones; `in` a course or book ref; 10 hits, at most 50, each with its ref (a book's with `page=`) and the snippet with `**` around the words |
 | `read(ref, page?)` | the ref's kind's | details with the refs inside; a chat or channel shows its newest messages; text files (text types, and code and data files by name) as text in 20000-character parts (`page`), other types by name only; a book's contents, or its page `page` |
-| `send(to, text)` | `send` | a Teams message to a chat, channel or person (opens the chat) |
-| `mail_send(to, subject, text, reply_to?)` | `mail_send` | a plain text mail; `reply_to` a mail ref, which also needs `mail` |
-| `edit(message, text)`, `delete(message)` | `edit`, `delete` | one of the user's own messages |
-| `upload(target, name, text \| from)` | `upload` | a file into the own work on a task or a publication (`target`), from `text` or copied from a file ref (`from`, which also needs `files`); Moodle replaces a file of the same name |
-| `remove_file(target, file)` | `remove_file` | a file of the own work on a task or publication (the `file=` that `read` shows) |
-| `toggle_turn_in(task)` | `toggle_turn_in` | turns in, or undoes a Teams turn in; Moodle can't undo |
-| `excuse(day, reason)` | `excuse` | the reason for an absence day in the excuse letter; stays local |
-| `vote(choice, options)` | `vote` | answers a Moodle choice with `option=` ids |
+| `send(to, text)` | `chats_write` | a Teams message to a chat, channel or person (opens the chat) |
+| `mail_send(to, subject, text, reply_to?)` | `mail_write` | a plain text mail; `reply_to` a mail ref, which also needs `mail` |
+| `edit(message, text)`, `delete(message)` | `chats_write` | one of the user's own messages |
+| `upload(target, name, text \| from)` | `classwork_write` | a file into the own work on a task or a publication (`target`), from `text` or copied from a file ref (`from`, which also needs `files`); Moodle replaces a file of the same name |
+| `remove_file(target, file)` | `classwork_write` | a file of the own work on a task or publication (the `file=` that `read` shows) |
+| `toggle_turn_in(task)` | `classwork_write` | turns in, or undoes a Teams turn in; Moodle can't undo |
+| `excuse(day, reason)` | `absences_write` | the reason for an absence day in the excuse letter; stays local |
+| `vote(choice, options)` | `classwork_write` | answers a Moodle choice with `option=` ids |
 
 `list` and `read` show with any read scope, `search` with `files`, `tasks` or `books`. `tools/list` stays under 6000 bytes, since clients send it to the model on every turn. Own display names and order apply; hidden items are listed, marked `(hidden)`.

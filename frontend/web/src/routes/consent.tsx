@@ -4,7 +4,7 @@ import { Loader2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { ScopePicker } from '@/components/ScopePicker'
-import { api, errorText, WRITE_SCOPES, type Scope } from '@/lib/api'
+import { api, AREAS, errorText, WRITE_SCOPES, type Scope } from '@/lib/api'
 import type { Schemas } from '@/lib/types'
 import { cn, SEGMENTS, segmentClass } from '@/lib/utils'
 
@@ -57,14 +57,14 @@ export function ConsentPage() {
     { label: 'Read only', scopes: reads },
     { label: 'Full access', scopes: offered },
   ]
-  const changes = [...picked].filter((s) => WRITE_SCOPES.has(s)).length
+  const writes = AREAS.filter((a) => a.write && picked.has(a.write)).map((a) => a.label)
 
   return (
     <Page
       footer={
         <>
           <p className="flex-1 text-xs text-muted-foreground">
-            {picked.size === 0 ? 'Pick at least one thing' : `${picked.size} of ${offered.length}${changes ? `, ${changes} that change things` : ''}`}
+            {picked.size === 0 ? 'Pick at least one area' : writes.length ? `Can make changes in ${writes.join(', ')}` : 'Can only read'}
           </p>
           <Button variant="secondary" disabled={busy} onClick={() => void answer(false)}>
             Deny

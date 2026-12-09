@@ -22,33 +22,43 @@ export type Connections = Schemas['Connections']
 /** What an app connected to the MCP may do. */
 export type Scope = Schemas['oauth.Scope']
 
+/** The parts of the school accounts an app may read, each kind on its own, and change: send, edit and delete alike. */
+export const AREAS: { label: string; reads: Scope[]; write?: Scope }[] = [
+  { label: 'Classwork', reads: ['tasks', 'courses', 'files', 'choices'], write: 'classwork_write' },
+  { label: 'Chats', reads: ['chats', 'messages', 'people'], write: 'chats_write' },
+  { label: 'Mail', reads: ['mail'], write: 'mail_write' },
+  { label: 'Absences', reads: ['absences'], write: 'absences_write' },
+  { label: 'Books', reads: ['books'] },
+]
+
 export const SCOPE_TEXT: Record<Scope, string> = {
-  tasks: 'See your assignments',
-  courses: 'See your teams and courses',
-  chats: 'See your chat list',
-  messages: 'Read chat and channel messages',
-  files: 'Read files in teams and courses',
-  mail: 'Read your mail',
-  people: 'Look up people at school',
-  absences: 'See your absences',
-  choices: 'See Moodle choices',
-  books: 'Read your school books',
-  send: 'Send chat messages',
-  mail_send: 'Send mail',
-  edit: 'Edit your chat messages',
-  delete: 'Delete your chat messages',
-  upload: 'Upload files to your assignments and Moodle publications',
-  remove_file: 'Remove files from your assignments',
-  toggle_turn_in: 'Turn assignments in and take them back',
-  excuse: 'Write reasons into your excuse letter',
-  vote: 'Answer Moodle choices',
+  tasks: 'Assignments',
+  courses: 'Teams and courses',
+  files: 'Files',
+  choices: 'Moodle choices',
+  chats: 'Chat list',
+  messages: 'Messages',
+  people: 'People at school',
+  mail: 'Mail',
+  absences: 'Absences',
+  books: 'School books',
+  classwork_write: 'Hand in files, turn in and answer choices',
+  chats_write: 'Send, edit and delete messages',
+  mail_write: 'Send mail',
+  absences_write: 'Write excuse reasons',
 }
 
 /** Scopes that act on the school accounts; the rest only read. */
-export const WRITE_SCOPES = new Set<Scope>(['send', 'mail_send', 'edit', 'delete', 'upload', 'remove_file', 'toggle_turn_in', 'excuse', 'vote'])
+export const WRITE_SCOPES = new Set<Scope>(AREAS.flatMap((a) => (a.write ? [a.write] : [])))
 
 /** Every scope, reads first. */
-export const SCOPES = Object.keys(SCOPE_TEXT) as Scope[]
+export const SCOPES: Scope[] = [...AREAS.flatMap((a) => a.reads), ...WRITE_SCOPES]
+
+/** The areas these scopes reach, such as "Classwork (write), Mail". */
+export const scopeSummary = (scopes: Scope[]) =>
+  AREAS.filter((a) => [...a.reads, a.write].some((s) => s && scopes.includes(s)))
+    .map((a) => (a.write && scopes.includes(a.write) ? `${a.label} (write)` : a.label))
+    .join(', ')
 
 /** The lists that take an own name, a hidden flag and an own order. */
 export type PrefKind = 'channel' | 'chat' | 'course' | 'book' | 'person' | 'task'

@@ -705,7 +705,7 @@ async fn mcp_upload_sends_text_to_the_upload_session() {
         .mount(&mock)
         .await;
     let s = connected(&mock, Some("rt")).await;
-    let token = mcp_tokens(&s, &["upload"]).await;
+    let token = mcp_tokens(&s, &["classwork_write"]).await;
     let token = token["access_token"].as_str().unwrap();
     let call = |args: Value| {
         mcp(
@@ -735,7 +735,7 @@ async fn mcp_lists_courses_and_checks_ids() {
     tokens(&mock).await;
     teams_mocks(&mock).await;
     let s = connected(&mock, Some("rt")).await;
-    let token = mcp_tokens(&s, &["courses", "files", "tasks", "toggle_turn_in", "edit"]).await;
+    let token = mcp_tokens(&s, &["courses", "files", "tasks", "classwork_write", "chats_write"]).await;
     let token = token["access_token"].as_str().unwrap();
 
     let init = json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {

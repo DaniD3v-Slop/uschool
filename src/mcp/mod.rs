@@ -105,7 +105,8 @@ impl ServerHandler for Mcp {
         context: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, ErrorData> {
         if self.router.has_route(&request.name) && !granted(&context, &request.name) {
-            let text = format!("Not granted: connect the app again and allow {}", request.name);
+            let needed = Scope::of_tool(&request.name).map_or_else(|| request.name.to_string(), |s| s.name().into());
+            let text = format!("Not granted: connect the app again and allow {needed}");
             return Ok(CallToolResult::error(vec![ContentBlock::text(text)]).into());
         }
         self.router.call(ToolCallContext::new(self, request, context)).await

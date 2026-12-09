@@ -1898,10 +1898,10 @@ export interface components {
             site?: string | null;
         };
         /**
-         * @description What a token may read (one scope per kind) and change (one per write tool).
+         * @description What a token may do: read one kind, or change things in an area of the school accounts (send, edit and delete alike).
          * @enum {string}
          */
-        "oauth.Scope": "tasks" | "courses" | "chats" | "messages" | "files" | "mail" | "people" | "absences" | "choices" | "books" | "send" | "mail_send" | "edit" | "delete" | "upload" | "remove_file" | "toggle_turn_in" | "excuse" | "vote";
+        "oauth.Scope": "tasks" | "courses" | "chats" | "messages" | "files" | "mail" | "people" | "absences" | "choices" | "books" | "classwork_write" | "chats_write" | "mail_write" | "absences_write";
         "search.Found": {
             hits: components["schemas"]["search.Hit"][];
             /** @description The `cursor` of the next page. */

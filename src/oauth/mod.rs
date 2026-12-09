@@ -44,7 +44,7 @@ const PENDING_TTL: Duration = Duration::from_secs(600);
 /// Per user; connecting one more app ends the least recently used grant.
 const MAX_GRANTS: i64 = 50;
 
-/// What a token may read (one scope per kind) and change (one per write tool).
+/// What a token may do: read one kind, or change things in an area of the school accounts (send, edit and delete alike).
 #[derive(Serialize, Deserialize, ToSchema, Clone, Copy, PartialEq, Eq, Debug)]
 #[serde(rename_all = "snake_case")]
 #[schema(as = oauth::Scope)]
@@ -59,19 +59,14 @@ pub enum Scope {
     Absences,
     Choices,
     Books,
-    Send,
-    MailSend,
-    Edit,
-    Delete,
-    Upload,
-    RemoveFile,
-    ToggleTurnIn,
-    Excuse,
-    Vote,
+    ClassworkWrite,
+    ChatsWrite,
+    MailWrite,
+    AbsencesWrite,
 }
 
 impl Scope {
-    const ALL: [Self; 19] = [
+    const ALL: [Self; 14] = [
         Self::Tasks,
         Self::Courses,
         Self::Chats,
@@ -82,15 +77,10 @@ impl Scope {
         Self::Absences,
         Self::Choices,
         Self::Books,
-        Self::Send,
-        Self::MailSend,
-        Self::Edit,
-        Self::Delete,
-        Self::Upload,
-        Self::RemoveFile,
-        Self::ToggleTurnIn,
-        Self::Excuse,
-        Self::Vote,
+        Self::ClassworkWrite,
+        Self::ChatsWrite,
+        Self::MailWrite,
+        Self::AbsencesWrite,
     ];
 
     pub fn name(self) -> &'static str {
@@ -105,37 +95,27 @@ impl Scope {
             Self::Absences => "absences",
             Self::Choices => "choices",
             Self::Books => "books",
-            Self::Send => "send",
-            Self::MailSend => "mail_send",
-            Self::Edit => "edit",
-            Self::Delete => "delete",
-            Self::Upload => "upload",
-            Self::RemoveFile => "remove_file",
-            Self::ToggleTurnIn => "toggle_turn_in",
-            Self::Excuse => "excuse",
-            Self::Vote => "vote",
+            Self::ClassworkWrite => "classwork_write",
+            Self::ChatsWrite => "chats_write",
+            Self::MailWrite => "mail_write",
+            Self::AbsencesWrite => "absences_write",
         }
     }
 
-    /// The write scope named like the write tool it allows.
+    /// The write scope a write tool needs.
     pub fn of_tool(tool: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|s| s.writes() && s.name() == tool)
+        match tool {
+            "upload" | "remove_file" | "toggle_turn_in" | "vote" => Some(Self::ClassworkWrite),
+            "send" | "edit" | "delete" => Some(Self::ChatsWrite),
+            "mail_send" => Some(Self::MailWrite),
+            "excuse" => Some(Self::AbsencesWrite),
+            _ => None,
+        }
     }
 
     /// Write scopes act on the school account; the consent page leaves them unticked.
     pub fn writes(self) -> bool {
-        matches!(
-            self,
-            Self::Send
-                | Self::MailSend
-                | Self::Edit
-                | Self::Delete
-                | Self::Upload
-                | Self::RemoveFile
-                | Self::ToggleTurnIn
-                | Self::Excuse
-                | Self::Vote
-        )
+        matches!(self, Self::ClassworkWrite | Self::ChatsWrite | Self::MailWrite | Self::AbsencesWrite)
     }
 }
 

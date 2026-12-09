@@ -5385,7 +5385,7 @@
       },
       "oauth.Scope": {
         "type": "string",
-        "description": "What a token may read (one scope per kind) and change (one per write tool).",
+        "description": "What a token may do: read one kind, or change things in an area of the school accounts (send, edit and delete alike).",
         "enum": [
           "tasks",
           "courses",
@@ -5397,15 +5397,10 @@
           "absences",
           "choices",
           "books",
-          "send",
-          "mail_send",
-          "edit",
-          "delete",
-          "upload",
-          "remove_file",
-          "toggle_turn_in",
-          "excuse",
-          "vote"
+          "classwork_write",
+          "chats_write",
+          "mail_write",
+          "absences_write"
         ]
       },
       "search.Found": {

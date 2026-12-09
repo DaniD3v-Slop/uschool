@@ -1,41 +1,15 @@
-// Picks what an MCP app may do (AI-written): scopes grouped by what they touch, each group on or off at once and
-// unfolded for single scopes.
-import { useEffect, useRef, useState } from 'react'
+// Picks what an MCP app may do (AI-written): one row per area of the school accounts, set to off, read or write at
+// once, and unfolded for the single kinds where an area has several.
+import { useState } from 'react'
 import { ChevronRight } from 'lucide-react'
-import { SCOPE_TEXT, WRITE_SCOPES, type Scope } from '@/lib/api'
-import { cn } from '@/lib/utils'
+import { AREAS, SCOPE_TEXT, type Scope } from '@/lib/api'
+import { cn, SEGMENTS, segmentClass } from '@/lib/utils'
 
-const GROUPS: { label: string; scopes: Scope[] }[] = [
-  { label: 'Classwork', scopes: ['tasks', 'courses', 'files', 'choices', 'upload', 'remove_file', 'toggle_turn_in', 'vote'] },
-  { label: 'Chats', scopes: ['chats', 'messages', 'people', 'send', 'edit', 'delete'] },
-  { label: 'Mail', scopes: ['mail', 'mail_send'] },
-  { label: 'Absences', scopes: ['absences', 'excuse'] },
-  { label: 'Books', scopes: ['books'] },
-]
-
-function Box({ checked, mixed, onChange, label }: { checked: boolean; mixed?: boolean; onChange: (on: boolean) => void; label: string }) {
-  const ref = useRef<HTMLInputElement>(null)
-  useEffect(() => {
-    if (ref.current) ref.current.indeterminate = !!mixed
-  }, [mixed])
-  return (
-    <input
-      ref={ref}
-      type="checkbox"
-      aria-label={label}
-      checked={checked}
-      onChange={(e) => onChange(e.target.checked)}
-      className="size-4 shrink-0 cursor-pointer accent-[var(--primary)]"
-    />
-  )
-}
-
-const Changes = () => <span className="shrink-0 rounded-sm bg-amber-500/15 px-1.5 text-[11px] font-medium text-amber-400">Changes</span>
+type Level = 'Off' | 'Read' | 'Write'
 
 /** `offered` limits the list to what was asked for; a change hands over the whole new set. */
 export function ScopePicker({ offered, picked, onChange }: { offered: Scope[]; picked: Scope[]; onChange: (next: Scope[]) => void }) {
   const [open, setOpen] = useState<Set<string>>(new Set())
-  const set = (scopes: Scope[], on: boolean) => onChange(on ? [...new Set([...picked, ...scopes])] : picked.filter((s) => !scopes.includes(s)))
   const toggle = (label: string) =>
     setOpen((o) => {
       const n = new Set(o)
@@ -45,35 +19,63 @@ export function ScopePicker({ offered, picked, onChange }: { offered: Scope[]; p
 
   return (
     <div className="divide-y overflow-hidden rounded-lg border">
-      {GROUPS.map(({ label, scopes }) => {
-        const here = scopes.filter((s) => offered.includes(s))
-        if (!here.length) return null
-        const on = here.filter((s) => picked.includes(s))
-        const unfolded = open.has(label)
-        const summary = on.length === 0 ? 'Nothing' : on.length === here.length ? 'All' : `${on.length} of ${here.length}`
+      {AREAS.map((area) => {
+        const reads = area.reads.filter((s) => offered.includes(s))
+        const write = area.write && offered.includes(area.write) ? area.write : undefined
+        const all = write ? [...reads, write] : reads
+        if (!all.length) return null
+
+        const on = all.filter((s) => picked.includes(s))
+        const allReads = reads.every((s) => picked.includes(s))
+        const writing = !!write && picked.includes(write)
+        const level: Level | null =
+          on.length === 0 ? 'Off' : allReads && writing ? 'Write' : allReads && !writing ? 'Read' : null
+        const levels: Level[] = ['Off', ...(reads.length ? (['Read'] as const) : []), ...(write ? (['Write'] as const) : [])]
+        const rest = picked.filter((s) => !all.includes(s))
+        const set = (l: Level) => onChange(l === 'Off' ? rest : l === 'Read' ? [...rest, ...reads] : [...rest, ...all])
+        const pick = (s: Scope, v: boolean) => onChange(v ? [...picked, s] : picked.filter((x) => x !== s))
+
+        // An area with one kind says all there is with the switch.
+        const folds = reads.length > 1
+        const unfolded = folds && open.has(area.label)
+
         return (
-          <div key={label}>
-            <div className="flex items-center gap-3 pl-3">
-              <Box label={label} checked={on.length === here.length} mixed={on.length > 0 && on.length < here.length} onChange={(v) => set(here, v)} />
+          <div key={area.label}>
+            <div className="flex items-center gap-2 py-2 pr-3 pl-2">
               <button
                 type="button"
-                aria-expanded={unfolded}
-                onClick={() => toggle(label)}
-                className="flex min-w-0 flex-1 items-center gap-2 py-3 pr-3 text-left hover:bg-white/5"
+                disabled={!folds}
+                aria-expanded={folds ? unfolded : undefined}
+                onClick={() => toggle(area.label)}
+                className="-my-2 flex min-w-0 flex-1 items-center gap-1.5 self-stretch py-2 text-left enabled:hover:text-foreground"
               >
-                <span className="flex-1 text-sm font-medium">{label}</span>
-                {on.some((s) => WRITE_SCOPES.has(s)) && <Changes />}
-                <span className="text-xs text-muted-foreground tabular-nums">{summary}</span>
-                <ChevronRight className={cn('size-4 shrink-0 text-muted-foreground transition-transform', unfolded && 'rotate-90')} />
+                <ChevronRight
+                  className={cn('size-4 shrink-0 text-muted-foreground transition-transform', !folds && 'invisible', unfolded && 'rotate-90')}
+                />
+                <span className="min-w-0">
+                  <span className={cn('block text-sm font-medium', level === 'Off' && 'text-muted-foreground')}>{area.label}</span>
+                  {level === null && <span className="block text-xs text-muted-foreground">Custom</span>}
+                </span>
               </button>
+              <div className={cn(SEGMENTS, 'shrink-0')} role="radiogroup" aria-label={area.label}>
+                {levels.map((l) => (
+                  <button key={l} type="button" role="radio" aria-checked={level === l} className={segmentClass(level === l)} onClick={() => set(l)}>
+                    {l}
+                  </button>
+                ))}
+              </div>
             </div>
             {unfolded && (
               <div className="flex flex-col pb-2">
-                {here.map((s) => (
-                  <label key={s} className="flex cursor-pointer items-center gap-3 py-1.5 pr-3 pl-10 text-sm hover:bg-white/5">
-                    <Box label={SCOPE_TEXT[s]} checked={picked.includes(s)} onChange={(v) => set([s], v)} />
-                    <span className={cn('flex-1', !picked.includes(s) && 'text-muted-foreground')}>{SCOPE_TEXT[s]}</span>
-                    {WRITE_SCOPES.has(s) && <Changes />}
+                {all.map((s) => (
+                  <label key={s} className="flex cursor-pointer items-center gap-3 py-1.5 pr-3 pl-8 text-sm hover:bg-white/5">
+                    <input
+                      type="checkbox"
+                      checked={picked.includes(s)}
+                      onChange={(e) => pick(s, e.target.checked)}
+                      className="size-4 shrink-0 cursor-pointer accent-[var(--primary)]"
+                    />
+                    <span className={cn(!picked.includes(s) && 'text-muted-foreground')}>{SCOPE_TEXT[s]}</span>
                   </label>
                 ))}
               </div>

@@ -60,7 +60,7 @@ async fn a_token_sees_only_its_granted_tools() {
         "params": {"name": "send", "arguments": {"to": "chat:19:a@thread.v2", "text": "hi"}}});
     let res = body_json(s.send(mcp(token, call)).await).await;
     assert_eq!(res["result"]["isError"], true);
-    assert_eq!(res["result"]["content"][0]["text"], "Not granted: connect the app again and allow send");
+    assert_eq!(res["result"]["content"][0]["text"], "Not granted: connect the app again and allow chats_write");
 
     // `read` and `list` check the scope of the kind.
     for (name, arguments) in [("read", json!({"ref": "book:1"})), ("list", json!({"kind": "books"}))] {
@@ -84,15 +84,10 @@ async fn the_tool_list_stays_small() {
         "absences",
         "choices",
         "books",
-        "send",
-        "mail_send",
-        "edit",
-        "delete",
-        "upload",
-        "remove_file",
-        "toggle_turn_in",
-        "excuse",
-        "vote",
+        "classwork_write",
+        "chats_write",
+        "mail_write",
+        "absences_write",
     ];
     let token = mcp_tokens(&s, &all).await;
     let token = token["access_token"].as_str().unwrap();
@@ -115,14 +110,20 @@ async fn the_consent_page_ticks_what_the_client_asked_for_else_the_reads() {
     assert_eq!(client["client_name"], "Agent");
     assert_eq!(client["token_endpoint_auth_method"], "none");
 
-    let id = authorize(&s, client["client_id"].as_str().unwrap(), "http://127.0.0.1:5555/cb", "chats send bogus").await;
+    let id = authorize(
+        &s,
+        client["client_id"].as_str().unwrap(),
+        "http://127.0.0.1:5555/cb",
+        "chats chats_write send bogus",
+    )
+    .await;
     let req = body_json(s.get(&format!("/api/v1/oauth/requests/{id}")).await).await;
     assert_eq!(req["name"], "Agent");
     assert_eq!(req["site"], json!(null));
     assert_eq!(req["redirectHost"], "127.0.0.1");
     let ticked: Vec<_> =
         req["scopes"].as_array().unwrap().iter().filter(|c| c["ticked"] == true).map(|c| c["scope"].clone()).collect();
-    assert_eq!(ticked, ["chats", "send"]);
+    assert_eq!(ticked, ["chats", "chats_write"]);
 
     let id = authorize(&s, client["client_id"].as_str().unwrap(), "http://127.0.0.1:5555/cb", "").await;
     let req = body_json(s.get(&format!("/api/v1/oauth/requests/{id}")).await).await;
@@ -175,7 +176,7 @@ async fn a_code_needs_its_verifier_and_works_once() {
 #[tokio::test]
 async fn a_reply_needs_the_mail_it_quotes() {
     let s = app().await;
-    let tokens = mcp_tokens(&s, &["mail_send"]).await;
+    let tokens = mcp_tokens(&s, &["mail_write"]).await;
     let call = json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "mail_send",
         "arguments": {"to": ["a@school.example"], "text": "hi", "reply_to": "mail:AAMk"}}});
     let res = body_json(s.send(mcp(tokens["access_token"].as_str().unwrap(), call)).await).await;
@@ -250,11 +251,11 @@ async fn refresh_tokens_rotate_and_a_reused_one_ends_the_grant() {
 #[tokio::test]
 async fn the_website_lists_and_ends_grants() {
     let s = app().await;
-    let tokens = mcp_tokens(&s, &["files", "edit"]).await;
+    let tokens = mcp_tokens(&s, &["files", "chats_write"]).await;
     let grants = body_json(s.get("/api/v1/oauth/grants").await).await;
     assert_eq!(grants.as_array().unwrap().len(), 1);
     assert_eq!(grants[0]["name"], "Test");
-    assert_eq!(grants[0]["scopes"], json!(["files", "edit"]));
+    assert_eq!(grants[0]["scopes"], json!(["files", "chats_write"]));
 
     let id = grants[0]["id"].as_i64().unwrap();
     // New scopes hold for the token at once.
