@@ -141,7 +141,7 @@ private fun SignIn(redirect: MutableStateFlow<android.net.Uri?>) {
             Icon(Icons.Filled.School, null, Modifier.padding(8.dp), tint = MaterialTheme.colorScheme.primary)
             Text("uschool", style = MaterialTheme.typography.displaySmall)
             Text(
-                "Chats, courses, assignments, mail, absences and books of your school, from your uschool server.",
+                "Chats, courses, assignments, mail, absences and books, from your uschool server.",
                 textAlign = TextAlign.Center,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
