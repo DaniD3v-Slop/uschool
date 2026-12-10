@@ -6,13 +6,24 @@ RUN --mount=type=cache,target=/root/.npm npm ci --ignore-scripts --no-audit --no
 COPY frontend/web/ ./
 RUN npm run build
 
-FROM docker.io/library/rust:1-trixie AS server
+FROM docker.io/lukemathwalker/cargo-chef:latest-rust-1-trixie AS chef
 WORKDIR /src
+
+# The dependencies alone, so their layer outlives every change to the code.
+FROM chef AS plan
+COPY Cargo.toml Cargo.lock ./
+COPY crates crates
+COPY src src
+RUN cargo chef prepare --recipe-path recipe.json
+
+FROM chef AS server
+COPY --from=plan /src/recipe.json .
+RUN --mount=type=cache,target=/usr/local/cargo/registry cargo chef cook --release --locked -p uschool --recipe-path recipe.json
 COPY Cargo.toml Cargo.lock ./
 COPY crates crates
 COPY migrations migrations
 COPY src src
-RUN --mount=type=cache,target=/usr/local/cargo/registry --mount=type=cache,target=/src/target \
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
     cargo build --release --locked -p uschool && cp target/release/uschool / && mkdir /data
 
 # Only glibc and libgcc at run time: rustls needs nothing else (AI-written).

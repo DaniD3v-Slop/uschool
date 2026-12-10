@@ -39,3 +39,6 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+          # Keeps every stage's layers, the dependencies' too, between runs.
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
