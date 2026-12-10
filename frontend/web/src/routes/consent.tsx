@@ -21,7 +21,7 @@ export function ConsentPage() {
       .oauthRequest(id)
       .then((r) => {
         setReq(r)
-        setPicked(new Set(r.scopes.filter((c) => c.ticked).map((c) => c.scope)))
+        setPicked(new Set(r.scopes.filter((c) => c.ticked || r.scopes.length === 1).map((c) => c.scope)))
       })
       .catch((e) => setFailed(errorText(e)))
   }, [id])
@@ -58,25 +58,27 @@ export function ConsentPage() {
     { label: 'Full access', scopes: offered },
   ]
   const writes = AREAS.filter((a) => a.write && picked.has(a.write)).map((a) => a.label)
+  // The uschool app signs in as a whole: there is nothing to pick, only yes or no.
+  const app = offered.length === 1 && offered[0] === 'app'
 
   return (
     <Page
       footer={
         <>
           <p className="flex-1 text-xs text-muted-foreground">
-            {picked.size === 0 ? 'Pick at least one area' : writes.length ? `Can make changes in ${writes.join(', ')}` : 'Can only read'}
+            {app ? '' : picked.size === 0 ? 'Pick at least one area' : writes.length ? `Can make changes in ${writes.join(', ')}` : 'Can only read'}
           </p>
           <Button variant="secondary" disabled={busy} onClick={() => void answer(false)}>
-            Deny
+            {app ? 'Cancel' : 'Deny'}
           </Button>
-          <Button disabled={busy || picked.size === 0} onClick={() => void answer(true)}>
-            {busy && <Loader2 className="animate-spin" />} Allow
+          <Button disabled={busy || (!app && picked.size === 0)} onClick={() => void answer(true)}>
+            {busy && <Loader2 className="animate-spin" />} {app ? 'Sign in' : 'Allow'}
           </Button>
         </>
       }
     >
       <header className="min-w-0">
-        <p className="text-sm text-muted-foreground">Connect an app</p>
+        <p className="text-sm text-muted-foreground">{app ? 'Sign in to' : 'Connect an app'}</p>
         <h1 className="mt-0.5 truncate text-xl font-semibold" title={req.name}>
           {req.name}
         </h1>
@@ -86,19 +88,26 @@ export function ConsentPage() {
         </p>
       </header>
 
-      <p className="text-sm text-muted-foreground">It acts as you on your school accounts. Change or remove it any time under Settings.</p>
+      <p className="text-sm text-muted-foreground">
+        {app
+          ? 'It can do everything you can do here. Sign it out any time under Settings.'
+          : 'It acts as you on your school accounts. Change or remove it any time under Settings.'}
+      </p>
 
-      {reads.length > 0 && reads.length < offered.length && (
-        <div className={cn(SEGMENTS, 'self-start')}>
-          {presets.map((p) => (
-            <button key={p.label} type="button" className={segmentClass(same(p.scopes))} onClick={() => setPicked(new Set(p.scopes))}>
-              {p.label}
-            </button>
-          ))}
-        </div>
+      {!app && (
+        <>
+          {reads.length > 0 && reads.length < offered.length && (
+            <div className={cn(SEGMENTS, 'self-start')}>
+              {presets.map((p) => (
+                <button key={p.label} type="button" className={segmentClass(same(p.scopes))} onClick={() => setPicked(new Set(p.scopes))}>
+                  {p.label}
+                </button>
+              ))}
+            </div>
+          )}
+          <ScopePicker offered={offered} picked={[...picked]} onChange={(next) => setPicked(new Set(next))} />
+        </>
       )}
-
-      <ScopePicker offered={offered} picked={[...picked]} onChange={(next) => setPicked(new Set(next))} />
     </Page>
   )
 }
